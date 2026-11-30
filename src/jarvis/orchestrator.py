@@ -10,7 +10,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from . import host, secrets, tools
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
+from .dracula.gate import ContractGate
 from .policy import Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
 from .providers import Completion, ProviderError, Router, TextDelta, ToolCall
@@ -74,6 +75,10 @@ class Run:
     tainted: bool = False
     autonomy: str = "guarded"
     denied: bool = False  # the user said no: stop acting and let the model explain
+    # The allowance for this utterance (T1.3), built from the user's words and consulted
+    # before every tool call. Per-run rather than orchestrator state, because two runs must
+    # never share a grant.
+    gate: ContractGate = field(default_factory=ContractGate)
 
 
 @dataclass
@@ -111,17 +116,14 @@ class Orchestrator:
     def pending_approvals(self) -> list[dict[str, Any]]:
         return [p.payload for p in self._pending.values()]
 
-    def _granted_tools(self) -> frozenset[str]:
-        """Restricted tools the in-force Task Contract allows (T0.5).
+    def _granted_tools(self, run: Run) -> frozenset[str]:
+        """Restricted tools this run's Task Contract names (T0.5, T1.3).
 
-        No contract layer exists until T1.3, so this is empty and the restricted
-        tools (`files_write`, `shell_run`, `process_kill`) are unreachable. That
-        is the intended starting state: Appendix A allows them "only if the
-        plan's rules are met", and the rules are the contract. T1.3 replaces
-        this body with a lookup against the active contract; nothing else in the
-        orchestrator has to change.
+        Appendix A allows `files_write`, `shell_run` and `process_kill` "only if the
+        plan's rules are met", and the rules are the contract. A run with no contract
+        grants nothing, so the restricted tools stay unreachable by default.
         """
-        return frozenset()
+        return run.gate.grants()
 
     async def history_payload(self) -> list[dict[str, Any]]:
         """Transcript for the HUD: user and assistant text only."""
@@ -242,7 +244,14 @@ class Orchestrator:
         return SYSTEM_PROMPT.format(name=name, context=ctx, os=_OS_LABEL, os_notes=_OS_NOTES)
 
     async def run_headless(self, text: str, max_steps: int = 10) -> str:
-        """Run a goal in the background without full UI integration. Returns the final text."""
+        """Run a goal in the background without full UI integration. Returns the final text.
+
+        Headless runs are gated the same way as interactive ones: a scheduler fire is still
+        one utterance and gets no wider an allowance for being unattended. Background work
+        is, if anything, the case where an over-broad grant would go unnoticed longest.
+        """
+        gate = ContractGate()
+        gate.open_for(text)
         messages: list[dict[str, Any]] = [{"role": "user", "content": text}]
         schemas = tools.schemas()
         system = self._system_prompt(text)
@@ -257,10 +266,16 @@ class Orchestrator:
             if not completion.tool_calls:
                 break
             for call in completion.tool_calls:
-                tool = tools.resolve(call.name, granted=self._granted_tools())
+                tool = tools.resolve(call.name, granted=gate.grants())
                 if tool is None:
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
                                      "content": json.dumps({"error": f"Unknown tool {call.name}."})})
+                    continue
+                verdict = gate.check(tool.name, tool.effects)
+                if not verdict.allowed:
+                    messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
+                                     "content": json.dumps({"error": verdict.reason,
+                                                            "refused_by_contract": True})})
                     continue
                 try:
                     args = tool.validate(call.args)
@@ -292,12 +307,20 @@ class Orchestrator:
         await self._db(self.store.add_message, run.conversation_id, user_msg)
         await self._broadcast(msg("user.echo", text=text, run_id=run.id))
 
+        # T1.3: the allowance for this utterance, built from the user's own words before any
+        # tool can run. Opened here rather than in submit() so every entry point - interactive,
+        # headless, scheduled - passes through the same construction.
+        run.gate.open_for(text)
+
         # Fast-path: skip the LLM for simple unambiguous commands (FR-A7)
         from . import fast_path
         fp = fast_path.match(text)
         if fp:
-            tool = tools.resolve(fp.tool, granted=self._granted_tools())
-            if tool:
+            tool = tools.resolve(fp.tool, granted=self._granted_tools(run))
+            # The fast path is not exempt from the contract. A matched rule is still a tool
+            # call, so it passes the same check; an unmatched grant simply falls through to
+            # the model, which is what would have happened anyway.
+            if tool and run.gate.check(tool.name, tool.effects).allowed:
                 try:
                     args = tool.validate(fp.args)
                     await self._set_state("acting", fp.spoken)
@@ -390,9 +413,28 @@ class Orchestrator:
                 "content": json.dumps(payload, default=str, ensure_ascii=False)}
 
     async def _execute(self, run: Run, call: ToolCall) -> dict[str, Any]:
-        tool = tools.resolve(call.name, granted=self._granted_tools())
+        tool = tools.resolve(call.name, granted=self._granted_tools(run))
         if tool is None:
             return self._tool_message(call, {"error": f"Unknown tool {call.name}."}, is_error=True)
+        # T1.3 gate: the call must be something the user's own sentence asked for. This runs
+        # before validation and before the policy tiers, because an out-of-contract call is
+        # not a question about danger - a browser_click injected by a page is refused here
+        # whether or not clicking would have been auto-approved.
+        verdict = run.gate.check(tool.name, tool.effects)
+        if not verdict.allowed:
+            await self._db(self.store.add_audit, run_id=run.id, tool=tool.name, args=dict(call.args or {}),
+                           tier=int(tool.tier), decision="refused", decided_by="contract",
+                           status="refused", error=verdict.reason)
+            await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name,
+                                      tier=int(tool.tier), summary=tool.name, args=dict(call.args or {})))
+            await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0,
+                                      error=verdict.reason))
+            return self._tool_message(
+                call,
+                {"error": verdict.reason, "refused_by_contract": True,
+                 "note": "This tool does something the user's request did not ask for. Do not retry it. "
+                         "If it is genuinely needed, tell the user what you would need to do and why."},
+                is_error=True)
         if call.parse_error:
             return self._tool_message(call, {"error": f"Invalid call: {call.parse_error}. Send a JSON object."},
                                       is_error=True)

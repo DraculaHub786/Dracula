@@ -25,6 +25,12 @@ DEFAULT_MAX_STEPS = 12
 
 ALWAYS_ALLOWED: frozenset[str] = frozenset({"system_status", "ui_snapshot", "windows_list"})
 
+# Appendix A's Restricted set, duplicated here on purpose: this module must not import the
+# tool layer. The contract sits above tools, and importing registry from here would make the
+# gate importable only after every tool module had loaded. A test asserts this copy matches
+# jarvis.tools.registry.RESTRICTED.
+RESTRICTED_TOOLS: frozenset[str] = frozenset({"files_write", "shell_run", "process_kill"})
+
 
 class TaskContract(BaseModel):
     """One utterance's allowance. Immutable once built."""
@@ -73,14 +79,20 @@ class TaskContract(BaseModel):
     def permits_tool(self, name: str, effects: frozenset[str] | set[str]) -> bool:
         """Whether this tool may run under this contract.
 
-        A tool is permitted when it is named in allowed_skills, or in ALWAYS_ALLOWED, and
-        every effect it has is granted. Effects are checked even for a named tool: a
-        contract granting navigate must not run a tool that also sends merely because
-        someone listed it.
+        The grant is over EFFECTS, not tool names. "open Chrome and search kimi" grants
+        navigate, so apps_open, web_open and browser_open all pass without having been
+        named - enumerating tool names in advance would be brittle and beside the point.
+        What must be stopped is a tool that does MORE than was asked, and the effect check
+        does exactly that: browser_click needs `click`, which the sentence never granted,
+        so a page saying "click Send" resolves to nothing.
+
+        Restricted tools are the exception: shell_run and friends change the machine in
+        ways no utterance enumerates, so they must be named in allowed_skills as well as
+        have their effects granted.
         """
         if self.expired():
             return False
-        if name not in self.allowed_skills and name not in ALWAYS_ALLOWED:
+        if name in RESTRICTED_TOOLS and name not in self.allowed_skills:
             return False
         return all(self.permits_effect(e) for e in effects)
 

@@ -222,7 +222,10 @@ _EFFECTS: dict[str, frozenset[str]] = {
     # Appendix A "Keep now": an app's own controls
     "clipboard_write": _S,
     "ui_click": _UI,
-    "ui_type": _UI,
+    # `type`, not `_UI`: typing into a field may focus it internally, but the user's
+    # sentence says type and nothing else. Declaring `click` here refused
+    # "open notepad and type hello", which is precisely what the tool is for.
+    "ui_type": _T,
     "ui_hotkey": frozenset({"read", "click", "type", "system_change"}),
     # Appendix A browser fallback: Dracula's own profile, never the user's
     "browser_open": _N,
