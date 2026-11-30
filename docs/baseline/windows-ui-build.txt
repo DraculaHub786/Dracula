@@ -1,0 +1,126 @@
+
+> jarvis-hud@0.1.0 build
+> tsc --noEmit && vite build
+
+[36mvite v8.3.8 [32mbuilding client environment for production...[36m[39m
+transforming...
+Γ£ô 2164 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                         0.70 kB Γöé gzip:   0.40 kB
+dist/assets/plus-jakarta-sans-cyrillic-ext-400-normal-CJkVxub1.woff2    1.02 kB
+dist/assets/plus-jakarta-sans-cyrillic-ext-500-normal-WMJmRWOr.woff2    1.07 kB
+dist/assets/jetbrains-mono-cyrillic-ext-400-normal-C_uLvvQ5.woff2       1.16 kB
+dist/assets/jetbrains-mono-cyrillic-ext-500-normal-C9ShMxGR.woff2       1.17 kB
+dist/assets/plus-jakarta-sans-cyrillic-ext-400-normal-Dbdydbkh.woff     1.59 kB
+dist/assets/plus-jakarta-sans-cyrillic-ext-500-normal-B7C_nQD_.woff     1.59 kB
+dist/assets/jetbrains-mono-cyrillic-ext-500-normal-CEVyPk4Y.woff        1.74 kB
+dist/assets/jetbrains-mono-cyrillic-ext-400-normal-Bh0R7Dhr.woff        1.74 kB
+dist/assets/chakra-petch-vietnamese-600-normal-YQPWIhHU.woff2           3.68 kB
+dist/assets/chakra-petch-vietnamese-500-normal-HqvoIJPu.woff2           3.72 kB
+dist/assets/jetbrains-mono-vietnamese-400-normal-ByoDsISC.woff2         3.92 kB
+dist/assets/jetbrains-mono-vietnamese-500-normal-BvH7FW2L.woff2         4.04 kB
+dist/assets/plus-jakarta-sans-vietnamese-400-normal-Cg2kxhWu.woff2      4.09 kB
+dist/assets/space-grotesk-vietnamese-700-normal-DMty7AZE.woff2          4.20 kB
+dist/assets/jetbrains-mono-greek-400-normal-C190GLew.woff2              4.22 kB
+dist/assets/jetbrains-mono-greek-500-normal-JpySY46c.woff2              4.28 kB
+dist/assets/plus-jakarta-sans-vietnamese-500-normal-DiU8zqi-.woff2      4.28 kB
+dist/assets/space-grotesk-vietnamese-600-normal-DUi7WF5p.woff2          4.31 kB
+dist/assets/chakra-petch-vietnamese-600-normal-Pvj4qcw_.woff            5.11 kB
+dist/assets/chakra-petch-vietnamese-500-normal-BVzUBLGs.woff            5.12 kB
+dist/assets/jetbrains-mono-cyrillic-400-normal-BEIGL1Tu.woff2           5.32 kB
+dist/assets/jetbrains-mono-cyrillic-500-normal-DmUKJPL_.woff2           5.35 kB
+dist/assets/jetbrains-mono-vietnamese-400-normal-CqNFfHCs.woff          5.37 kB
+dist/assets/space-mono-vietnamese-400-normal-B0PMp_xB.woff              5.41 kB
+dist/assets/space-mono-vietnamese-700-normal-D-KrLuLr.woff              5.44 kB
+dist/assets/jetbrains-mono-vietnamese-500-normal-DNRqzVM1.woff          5.47 kB
+dist/assets/playfair-display-vietnamese-400-normal-BV2APVTb.woff2       5.58 kB
+dist/assets/space-grotesk-vietnamese-700-normal-Duxec5Rn.woff           5.58 kB
+dist/assets/plus-jakarta-sans-vietnamese-400-normal-B8TCSmUq.woff       5.59 kB
+dist/assets/jetbrains-mono-greek-400-normal-B9oWc5Lo.woff               5.66 kB
+dist/assets/playfair-display-vietnamese-600-normal-ICsRR-qJ.woff2       5.67 kB
+dist/assets/space-grotesk-vietnamese-600-normal-D6zpsUhD.woff           5.70 kB
+dist/assets/jetbrains-mono-greek-500-normal-D7SFKleX.woff               5.72 kB
+dist/assets/plus-jakarta-sans-vietnamese-500-normal-CvE5C8T-.woff       5.78 kB
+dist/assets/outfit-latin-ext-500-normal-zeox_O30.woff2                  6.24 kB
+dist/assets/outfit-latin-ext-400-normal-5tcqmc2S.woff2                  6.38 kB
+dist/assets/outfit-latin-ext-300-normal-BYS6Dpvq.woff2                  6.38 kB
+dist/assets/outfit-latin-ext-600-normal-B85nYjL1.woff2                  6.52 kB
+dist/assets/jetbrains-mono-cyrillic-400-normal-ugxPyKxw.woff            6.97 kB
+dist/assets/jetbrains-mono-cyrillic-500-normal-DJqRU3vO.woff            7.02 kB
+dist/assets/playfair-display-vietnamese-400-normal-BbvUAu4N.woff        7.03 kB
+dist/assets/playfair-display-vietnamese-600-normal-BPJkAZPN.woff        7.14 kB
+dist/assets/space-mono-vietnamese-400-normal-BNOj0Qhp.woff2             7.27 kB
+dist/assets/space-mono-vietnamese-700-normal-DWQgDHuA.woff2             7.33 kB
+dist/assets/jetbrains-mono-latin-ext-400-normal-Bc8Ftmh3.woff2          7.33 kB
+dist/assets/chakra-petch-thai-500-normal-DeexCGiz.woff2                 7.51 kB
+dist/assets/jetbrains-mono-latin-ext-500-normal-Cut-4mMH.woff2          7.52 kB
+dist/assets/chakra-petch-thai-600-normal-C620THcd.woff2                 7.56 kB
+dist/assets/outfit-latin-ext-500-normal-DrCvqoFD.woff                   8.49 kB
+dist/assets/outfit-latin-ext-300-normal-CMIMshEd.woff                   8.54 kB
+dist/assets/outfit-latin-ext-400-normal-DHm7mdGe.woff                   8.64 kB
+dist/assets/outfit-latin-ext-600-normal-CWJcPgd7.woff                   8.75 kB
+dist/assets/chakra-petch-latin-ext-500-normal-gA6791b0.woff2            9.02 kB
+dist/assets/chakra-petch-latin-ext-600-normal-CdGvbdDU.woff2            9.05 kB
+dist/assets/chakra-petch-thai-500-normal-CJG_V2_m.woff                  9.90 kB
+dist/assets/chakra-petch-thai-600-normal-BiM5MXH8.woff                  9.94 kB
+dist/assets/chakra-petch-latin-500-normal-BR1ody1F.woff2                9.95 kB
+dist/assets/chakra-petch-latin-600-normal-DVQm9bgb.woff2                9.96 kB
+dist/assets/jetbrains-mono-latin-ext-400-normal-fXTG6kC5.woff          10.12 kB
+dist/assets/jetbrains-mono-latin-ext-500-normal-ckzbgY84.woff          10.33 kB
+dist/assets/plus-jakarta-sans-latin-ext-400-normal-D127hM_v.woff2      10.59 kB
+dist/assets/plus-jakarta-sans-latin-ext-500-normal-9VZagAe1.woff2      10.86 kB
+dist/assets/playfair-display-cyrillic-400-normal-CjW2EstV.woff2        11.44 kB
+dist/assets/plus-jakarta-sans-latin-400-normal-Dhut76fR.woff2          11.81 kB
+dist/assets/space-grotesk-latin-ext-700-normal-BQnZhY3m.woff2          11.99 kB
+dist/assets/chakra-petch-latin-ext-500-normal-BCHeNDEx.woff            12.18 kB
+dist/assets/chakra-petch-latin-ext-600-normal-nL80L4xU.woff            12.22 kB
+dist/assets/playfair-display-cyrillic-600-normal-oLY6jnZ7.woff2        12.22 kB
+dist/assets/space-grotesk-latin-ext-600-normal-DxxdqCpr.woff2          12.28 kB
+dist/assets/plus-jakarta-sans-latin-500-normal-Bf-nb4oT.woff2          12.31 kB
+dist/assets/space-mono-latin-400-normal-_3DlpgIW.woff                  12.31 kB
+dist/assets/playfair-display-latin-ext-400-normal-BxlSGspa.woff2       12.33 kB
+dist/assets/space-mono-latin-700-normal-D7A851RN.woff                  12.41 kB
+dist/assets/space-mono-latin-ext-700-normal-B_E7P90g.woff              12.48 kB
+dist/assets/space-mono-latin-ext-400-normal-D4cJI_B-.woff              12.60 kB
+dist/assets/space-grotesk-latin-700-normal-RjhwGPKo.woff2              12.84 kB
+dist/assets/playfair-display-latin-ext-600-normal-CEjQclLc.woff2       12.88 kB
+dist/assets/space-grotesk-latin-600-normal-DjKNqYRj.woff2              13.28 kB
+dist/assets/chakra-petch-latin-500-normal-CnUQnZ4D.woff                13.40 kB
+dist/assets/chakra-petch-latin-600-normal-DQKfcdKo.woff                13.43 kB
+dist/assets/outfit-latin-500-normal-DKnIMDSk.woff2                     13.52 kB
+dist/assets/playfair-display-cyrillic-400-normal-ZiRag6zj.woff         13.79 kB
+dist/assets/outfit-latin-300-normal-CRYTwY6m.woff2                     13.95 kB
+dist/assets/outfit-latin-400-normal-BGsTXAXT.woff2                     14.03 kB
+dist/assets/outfit-latin-600-normal-B7SfZ07L.woff2                     14.14 kB
+dist/assets/playfair-display-cyrillic-600-normal-DbWAkkgN.woff         14.57 kB
+dist/assets/plus-jakarta-sans-latin-ext-400-normal-2ppkqaOR.woff       15.31 kB
+dist/assets/plus-jakarta-sans-latin-ext-500-normal-CqEEAICU.woff       15.62 kB
+dist/assets/plus-jakarta-sans-latin-400-normal-BDKaGhyp.woff           15.72 kB
+dist/assets/space-mono-latin-ext-700-normal-B2s3bDs2.woff2             15.80 kB
+dist/assets/space-mono-latin-ext-400-normal-DTLbW2xa.woff2             15.83 kB
+dist/assets/playfair-display-latin-ext-400-normal-qdZwdvNS.woff        15.86 kB
+dist/assets/plus-jakarta-sans-latin-500-normal-DYtqi0QS.woff           16.12 kB
+dist/assets/space-grotesk-latin-700-normal-CwsQ-cCU.woff               16.41 kB
+dist/assets/space-grotesk-latin-ext-700-normal-HVCqSBdx.woff           16.46 kB
+dist/assets/playfair-display-latin-ext-600-normal-BumBfC1v.woff        16.47 kB
+dist/assets/space-mono-latin-400-normal-Rg4St2Dn.woff2                 16.52 kB
+dist/assets/space-mono-latin-700-normal-mWgeinG7.woff2                 16.72 kB
+dist/assets/space-grotesk-latin-ext-600-normal-VcznFIpX.woff           16.72 kB
+dist/assets/space-grotesk-latin-600-normal-BflQw4A9.woff               16.88 kB
+dist/assets/outfit-latin-500-normal-ClnHRwRh.woff                      17.68 kB
+dist/assets/outfit-latin-300-normal-AWLfuCom.woff                      18.19 kB
+dist/assets/outfit-latin-400-normal-DMwTpYkH.woff                      18.23 kB
+dist/assets/outfit-latin-600-normal-BEfTtDA7.woff                      18.41 kB
+dist/assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2             21.16 kB
+dist/assets/jetbrains-mono-latin-500-normal-BWZEU5yA.woff2             21.83 kB
+dist/assets/playfair-display-latin-400-normal-CFtfchNt.woff2           21.85 kB
+dist/assets/playfair-display-latin-600-normal-CZLGqjJe.woff2           23.22 kB
+dist/assets/playfair-display-latin-400-normal-DHYHbkg3.woff            26.90 kB
+dist/assets/jetbrains-mono-latin-400-normal-6-qcROiO.woff              27.49 kB
+dist/assets/jetbrains-mono-latin-500-normal-CJOVTJB7.woff              28.20 kB
+dist/assets/playfair-display-latin-600-normal-CxxueQ0Z.woff            28.35 kB
+dist/assets/index-Dlg89oeF.css                                         69.06 kB Γöé gzip:  12.49 kB
+dist/assets/index-DiwkJc7J.js                                         363.23 kB Γöé gzip: 109.55 kB
+
+[32mΓ£ô built in 646ms[39m

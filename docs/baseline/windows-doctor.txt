@@ -1,0 +1,22 @@
+Jarvis 0.8.0 doctor - Windows
+
+[PASS] System          Windows 11 (10.0.26300), AMD64, Python 3.12.14
+[PASS] Tools           231 tools registered
+[PASS] Data folder     C:\Users\afjal\Documents\Mini-Projects\Dracula\data
+[PASS] HUD build       built
+[PASS] Window shell    pywebview 6.2.1
+[PASS] Key store       WinVaultKeyring stores and returns keys
+[PASS] Shell           PowerShell runs commands
+[PASS] Clipboard       read, write and non-ASCII text work
+[PASS] Foreground app  Code.exe - "DECISIONS.md - Dracula - Visual Studio Code"
+[PASS] Installed apps  219 installed apps found
+[PASS] Window list     5 windows listed
+[PASS] Volume          30%
+[PASS] System voices   11 English voices, default "Microsoft George - English (United Kingdom)"
+[PASS] Screen capture  captured 173 KB
+[PASS] Microphone      16 input device(s), e.g. Microsoft Sound Mapper - Input
+[SKIP] Accessibility   not needed on this OS
+[SKIP] Global hotkeys  registered when the app starts
+[PASS] Trash           deletions go to the Recycle Bin
+
+16 passed, 0 warnings, 0 failed.

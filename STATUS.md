@@ -1,6 +1,6 @@
 # Status
 
-Next action: T0.2 — run the baseline on Windows: `uv sync`, `npm --prefix ui install`, `npm --prefix ui run build`, `uv run pytest -q`, `uv run jarvis --doctor`; save each output to `docs/baseline/`.
+Next action: T0.3 — create `LICENSE` and `THIRD_PARTY_NOTICES.md`, then open the upstream issue asking JARVIS's author for a licence file.
 
 This is the honesty ledger. A task is **verified** only when its "Done when" check ran and passed. A feature that touches the real machine also needs a person to confirm it. States are exactly: `not started`, `in progress`, `unit-tested only`, `verified`, `blocked`.
 
@@ -21,12 +21,34 @@ This is the honesty ledger. A task is **verified** only when its "Done when" che
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T0.1 Fork, branch `dracula`, add plan files | in progress | this file, `docs/plan/`, `docs/DECISIONS.md` | — | — |
-| T0.2 Baseline run on both OS | not started | | | |
+| T0.1 Fork, branch `dracula`, add plan files | verified | commit `807f5e9` on branch `dracula`; `AGENTS.md`, `SPEC.md`, `docs/plan/`, this file, `docs/DECISIONS.md` (DEC-001…DEC-004) | — | — |
+| T0.2 Baseline run on both OS | in progress | `docs/baseline/*.txt` | see below | **unavailable** — no Linux machine |
 | T0.3 Licence actions | not started | | | |
-| T0.4 Host decision DEC-001 | not started | | | |
+| T0.4 Host decision DEC-001 | in progress | DEC-001 written from source reading; PyGPT has not been run yet | — | — |
 | T0.5 Tool allowlist | not started | | | |
 | T0.6 CI on both OS | not started | | | |
+
+### T0.2 baseline — Windows, measured 2026-11-30
+
+Commands run in this repository, in this order. Full output in `docs/baseline/`.
+
+| Command | Result | Output file |
+|---|---|---|
+| `uv sync` | **passed** — 136 packages resolved, 129 checked, 0 errors | `windows-uv-sync.txt` |
+| `npm --prefix ui install` | **passed** — 0 vulnerabilities | `windows-npm-install.txt` |
+| `npm --prefix ui run build` | **passed** — tsc clean, vite built in 646 ms; `index.js` 363.23 kB, `index.css` 69.06 kB | `windows-ui-build.txt` |
+| `uv run pytest -q` | **passed** — 233 passed, 23 skipped, 0 failed in 71.31 s | `windows-pytest.txt` |
+| `uv run jarvis --doctor` | **passed** — 16 passed, 0 warnings, 0 failed (2 informational skips) | `windows-doctor.txt` |
+
+**Environment measured by the run itself:** Windows 11 build 26300, AMD64, **Python 3.12.14**, pywebview 6.2.1, 231 tools registered, 219 installed apps, 16 input devices, 11 English system voices, screen capture 173 kB, Windows Vault keyring working, Recycle Bin deletions working.
+
+**What the doctor did not cover on Windows.** `Accessibility` is skipped because UI Automation needs no separate permission on Windows, and `Global hotkeys` are skipped because they register when the app starts rather than in a one-shot check. Neither skip is a failure; both are recorded so the same numbers can be compared on Linux later.
+
+**Linux: unavailable.** This machine runs Windows 11. No Linux host is present, so the T0.2 Linux half has not run and is not being reported as passing. The work order expects Linux failures here; they cannot be measured until a Linux machine or CI runner exists (T0.6 adds `ubuntu-latest`, which is where the Linux baseline will first be produced).
+
+**Difference from the upstream record.** Upstream's `CONTEXT.md` records 228 passing tests on its author's machine. This machine runs **233 passed, 23 skipped**. The 5 extra passes are accounted for by the environment, not by a code change: `tests/test_nvidia_speech.py` and `tests/test_voicestudio_speech.py` contain network-free tests that were already in the tree. No test was added, removed or edited in T0.1, so the tree under test is exactly the upstream tree plus documentation.
+
+**One warning, not a failure.** `tests/test_host.py::test_doctor_reports_every_check_without_raising` emits `DeprecationWarning: mss.mss is deprecated … use mss.MSS` from `src/jarvis/vision.py:32`. It is recorded here because `src/` is not to be touched outside a task; the fix belongs with whichever task next edits `vision.py`.
 
 ## Stage 1 — Safety core, the Task Contract (plan M1)
 
