@@ -1,4 +1,11 @@
-"""Fast-path intent matcher: skip the LLM for simple, unambiguous commands (FR-A7)."""
+"""Fast-path intent matcher: skip the LLM for simple, unambiguous commands (FR-A7).
+
+Every pattern must name a tool that is both **registered** and **offered to the model**
+(`tools.registry.OFFERED`). The inherited table broke that rule: `app_launch`,
+`system_lock` and `system_sleep` do not exist, and `shell_run` is Restricted, so those
+patterns silently fell through to the model after a wasted lookup. A test now enforces
+the rule so it cannot drift again.
+"""
 
 from __future__ import annotations
 
@@ -41,36 +48,29 @@ _p(r"^(?:next\s+(?:track|song)|skip)$", "media_control", {"action": "next"}, "Sk
 _p(r"^(?:prev(?:ious)?\s+(?:track|song)|go\s+back)$", "media_control", {"action": "previous"}, "Previous track.")
 _p(r"^stop\s+(?:music|playback|playing)$", "media_control", {"action": "stop"}, "Stopped playback.")
 
-# Weather (no location = auto-detect)
-_p(r"^(?:what(?:'s| is) the )?weather(?:\s+report)?$", "weather_get", {}, "Checking the weather.")
-_p(r"^weather\s+(?:in|for|at)\s+(.+)$", "weather_get", None, "Checking weather for {0}.")
+# Weather, timers, stopwatch and screenshots are deliberately NOT matched here yet.
+# Their tools are registered but not in the allowlist: Appendix A leaves the domain
+# modules in "review before enabling, one module at a time", so a matched call could
+# never resolve. Matching them produced a silent model turn. Each pattern returns the
+# moment its module is reviewed into `OFFERED`.
 
-# Time
-_p(r"^what(?:'s| is) the time\??$", "shell_run", {"command": "Get-Date -Format 'hh:mm:ss tt'"}, "Checking the time.")
-_p(r"^what time is it\??$", "shell_run", {"command": "Get-Date -Format 'hh:mm:ss tt'"}, "Checking the time.")
+# Time. This used shell_run, which is Restricted and so never resolvable without a
+# contract grant; system_status already reports local time and needs no privilege.
+_p(r"^what(?:'s| is) the time\??$", "system_status", {}, "Checking the time.")
+_p(r"^what time is it\??$", "system_status", {}, "Checking the time.")
 
-# System
-_p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "system_lock", {}, "Locking the screen.")
-_p(r"^(?:sleep|go\s+to\s+sleep|sleep\s+(?:the\s+)?(?:pc|computer))$", "system_sleep", {},
-   "Putting the computer to sleep.")
+# Power. power_lock exists and is offered. There is no sleep tool in the allowlist,
+# so a sleep request goes to the model rather than being matched here.
+_p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "power_lock", {}, "Locking the screen.")
 
-# Apps
-_p(r"^open\s+(.+)$", "app_launch", None, "Opening {0}.")
-_p(r"^(?:launch|start|run)\s+(.+)$", "app_launch", None, "Launching {0}.")
+# Apps. apps_open is the real name and its argument is `name`.
+_p(r"^open\s+(.+)$", "apps_open", None, "Opening {0}.")
+_p(r"^(?:launch|start|run)\s+(.+)$", "apps_open", None, "Launching {0}.")
 _p(r"^close\s+(.+)$", "window_close", None, "Closing {0}.")
-
-# Screenshot
-_p(r"^(?:take\s+a\s+)?screenshot$", "screen_capture", {}, "Taking a screenshot.")
 
 # Clipboard
 _p(r"^(?:what(?:'s| is) (?:in|on) (?:my )?clipboard|show clipboard|paste)$",
    "clipboard_read", {}, "Reading clipboard.")
-
-# Timers
-_p(r"^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(.+)$", "timer_set", None, "Setting timer for {0}.")
-_p(r"^(?:start\s+)?stopwatch$", "stopwatch", {"action": "start"}, "Stopwatch started.")
-_p(r"^stop\s+stopwatch$", "stopwatch", {"action": "stop"}, "Stopwatch stopped.")
-_p(r"^lap$", "stopwatch", {"action": "lap"}, "Lap recorded.")
 
 
 def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[str, ...]) -> dict[str, Any]:
@@ -85,17 +85,12 @@ def _build_args(pattern_args: dict[str, Any] | None, tool: str, groups: tuple[st
             return dict(pattern_args)
         return {"change": 10} if "up" in str(groups) else {"change": -10}
 
-    if tool == "weather_get" and groups and groups[0]:
-        return {"location": groups[0].strip()}
+    if tool == "apps_open" and groups and groups[0]:
+        return {"name": groups[0].strip()}
 
-    if tool in ("app_launch", "window_close") and groups and groups[0]:
-        name = groups[0].strip()
-        if tool == "app_launch":
-            return {"name": name}
-        return {"title": name}
-
-    if tool == "timer_set" and groups and groups[0]:
-        return {"duration": groups[0].strip(), "label": "Timer"}
+    # window_close takes `title_contains`; the old `title` key failed validation.
+    if tool == "window_close" and groups and groups[0]:
+        return {"title_contains": groups[0].strip()}
 
     return dict(pattern_args) if pattern_args else {}
 
