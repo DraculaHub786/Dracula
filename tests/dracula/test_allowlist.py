@@ -1,0 +1,103 @@
+"""T0.5 - the registry must expose only allowlisted tools.
+
+The model sees the schemas this module returns, and the orchestrator resolves
+every call through the same allowlist, so a tool that is not listed cannot be
+offered to the model and cannot be executed even if the model names it.
+
+Appendix A of the work order defines three groups:
+
+  keep      - offered and callable now
+  fallback  - offered and callable, but only as the documented separate-profile
+              browser fallback
+  restrict  - callable only when the Task Contract grants them explicitly, so
+              they are NOT offered by default
+
+Everything else is off by default, including the CDP Chrome tools, which cannot
+reach the user's real Chrome profile.
+"""
+
+from __future__ import annotations
+
+from jarvis import tools
+
+# Appendix A "Keep now" - 21 tools.
+KEEP = frozenset({
+    "system_status", "apps_search", "apps_open",
+    "windows_list", "window_focus", "window_set_state", "window_close",
+    "web_open",
+    "clipboard_read", "clipboard_write",
+    "power_lock",
+    "volume_set", "media_control",
+    "files_list", "files_search", "files_read", "files_open",
+    "ui_snapshot", "ui_click", "ui_type", "ui_hotkey",
+})
+
+# Appendix A "Keep as the separate-profile fallback only" - 8 tools.
+BROWSER_FALLBACK = frozenset({
+    "browser_open", "browser_snapshot", "browser_read", "browser_click",
+    "browser_type", "browser_press", "browser_navigate", "browser_tabs",
+})
+
+# Appendix A "Restrict" - callable only under an explicit contract grant.
+RESTRICTED = frozenset({"files_write", "shell_run", "process_kill"})
+
+# Appendix A "Remove from the default set" - must never be offered.
+REMOVED = frozenset({
+    "chrome_run_js", "chrome_list_tabs", "chrome_navigate", "chrome_get_content",
+    "chrome_screenshot", "chrome_click", "chrome_type",
+})
+
+
+def test_default_allowlist_is_exactly_keep_plus_browser_fallback():
+    expected = KEEP | BROWSER_FALLBACK
+    actual = tools.default_allowlist()
+    print(f"\nallowlisted: {len(actual)} of {len(tools.REGISTRY)} registered")
+    print(f"  keep      {len(KEEP)}")
+    print(f"  fallback  {len(BROWSER_FALLBACK)}")
+    print(f"  restricted, not offered {len(RESTRICTED)}")
+    assert actual == expected
+
+
+def test_every_allowlisted_name_exists_in_the_registry():
+    missing = sorted((KEEP | BROWSER_FALLBACK | RESTRICTED) - tools.REGISTRY.keys())
+    assert not missing, f"allowlist names that are not registered: {missing}"
+
+
+def test_exposed_schemas_equal_the_allowlist():
+    exposed = {s["name"] for s in tools.schemas()}
+    print(f"\nexposed to the model: {len(exposed)}")
+    assert exposed == KEEP | BROWSER_FALLBACK
+
+
+def test_chrome_run_js_is_not_exposed_and_cannot_be_resolved():
+    assert "chrome_run_js" not in {s["name"] for s in tools.schemas()}
+    assert tools.resolve("chrome_run_js") is None
+
+
+def test_every_removed_chrome_tool_is_unreachable():
+    for name in REMOVED:
+        assert name not in {s["name"] for s in tools.schemas()}, name
+        assert tools.resolve(name) is None, name
+
+
+def test_restricted_tools_are_not_offered_by_default():
+    exposed = {s["name"] for s in tools.schemas()}
+    assert not (RESTRICTED & exposed)
+    # They stay registered so a contract grant can reach them, but the default
+    # resolver refuses them.
+    for name in RESTRICTED:
+        assert name in tools.REGISTRY, name
+        assert tools.resolve(name) is None, name
+
+
+def test_a_granted_restricted_tool_can_be_resolved():
+    tool = tools.resolve("shell_run", granted=frozenset({"shell_run"}))
+    assert tool is not None and tool.name == "shell_run"
+
+
+def test_unlisted_tools_are_unreachable():
+    allowed = tools.default_allowlist() | RESTRICTED
+    unlisted = sorted(tools.REGISTRY.keys() - allowed)
+    assert len(unlisted) > 100  # the tree really does register many more
+    for name in unlisted[:20]:
+        assert tools.resolve(name) is None, name

@@ -37,7 +37,8 @@ def _platform() -> Result:
 def _tools() -> Result:
     from . import tools
 
-    return OK, f"{len(tools.REGISTRY)} tools registered"
+    return OK, (f"{len(tools.default_allowlist())} tools offered to the model, "
+                f"{len(tools.REGISTRY)} registered")
 
 
 def _data_dir() -> Result:

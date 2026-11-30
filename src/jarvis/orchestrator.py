@@ -111,6 +111,18 @@ class Orchestrator:
     def pending_approvals(self) -> list[dict[str, Any]]:
         return [p.payload for p in self._pending.values()]
 
+    def _granted_tools(self) -> frozenset[str]:
+        """Restricted tools the in-force Task Contract allows (T0.5).
+
+        No contract layer exists until T1.3, so this is empty and the restricted
+        tools (`files_write`, `shell_run`, `process_kill`) are unreachable. That
+        is the intended starting state: Appendix A allows them "only if the
+        plan's rules are met", and the rules are the contract. T1.3 replaces
+        this body with a lookup against the active contract; nothing else in the
+        orchestrator has to change.
+        """
+        return frozenset()
+
     async def history_payload(self) -> list[dict[str, Any]]:
         """Transcript for the HUD: user and assistant text only."""
         rows = await self._db(self.store.get_messages, await self.conversation_id(), 100)
@@ -231,13 +243,12 @@ class Orchestrator:
 
     async def run_headless(self, text: str, max_steps: int = 10) -> str:
         """Run a goal in the background without full UI integration. Returns the final text."""
-        settings = await self._db(self.store.get_settings)
         messages: list[dict[str, Any]] = [{"role": "user", "content": text}]
         schemas = tools.schemas()
         system = self._system_prompt(text)
         final_text = ""
-        for step in range(max_steps):
-            completion, route = await self._model_turn_headless(system, messages, schemas)
+        for _step in range(max_steps):
+            completion, _route = await self._model_turn_headless(system, messages, schemas)
             assistant: dict[str, Any] = {"role": "assistant", "content": completion.text}
             if completion.tool_calls:
                 assistant["tool_calls"] = [{"id": c.id, "name": c.name, "args": c.args} for c in completion.tool_calls]
@@ -246,14 +257,14 @@ class Orchestrator:
             if not completion.tool_calls:
                 break
             for call in completion.tool_calls:
-                tool = tools.REGISTRY.get(call.name)
+                tool = tools.resolve(call.name, granted=self._granted_tools())
                 if tool is None:
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
                                      "content": json.dumps({"error": f"Unknown tool {call.name}."})})
                     continue
                 try:
-                    args = tool.args_type(**call.args)
-                    result = await tool.fn(args)
+                    args = tool.validate(call.args)
+                    result = await tool.handler(args)
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": False,
                                      "content": json.dumps(result, default=str, ensure_ascii=False)[:8000]})
                 except Exception as exc:
@@ -262,7 +273,7 @@ class Orchestrator:
         return final_text
 
     async def _model_turn_headless(self, system: str, messages: list[dict[str, Any]],
-                                    schemas: list[dict[str, Any]]) -> tuple[Completion, 'Route']:
+                                    schemas: list[dict[str, Any]]) -> tuple[Completion, Route]:
         route = None
         completion = None
         async for event in self.router.stream(system, messages, schemas, "smart"):
@@ -285,7 +296,7 @@ class Orchestrator:
         from . import fast_path
         fp = fast_path.match(text)
         if fp:
-            tool = tools.REGISTRY.get(fp.tool)
+            tool = tools.resolve(fp.tool, granted=self._granted_tools())
             if tool:
                 try:
                     args = tool.validate(fp.args)
@@ -379,7 +390,7 @@ class Orchestrator:
                 "content": json.dumps(payload, default=str, ensure_ascii=False)}
 
     async def _execute(self, run: Run, call: ToolCall) -> dict[str, Any]:
-        tool = tools.REGISTRY.get(call.name)
+        tool = tools.resolve(call.name, granted=self._granted_tools())
         if tool is None:
             return self._tool_message(call, {"error": f"Unknown tool {call.name}."}, is_error=True)
         if call.parse_error:

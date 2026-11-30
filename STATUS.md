@@ -1,6 +1,6 @@
 # Status
 
-Next action: T0.5 — the tool allowlist. Add an allowlist so `schemas()` exposes only approved tools, remove `chrome_run_js` and the CDP Chrome tools from the default set, and write the test that asserts the exposed set equals the allowlist.
+Next action: T0.6 — CI on both operating systems. Add a GitHub Actions workflow that runs `pytest`, `ruff`, the HUD build and `jarvis --doctor` on `windows-latest` and `ubuntu-latest`, which is also where the T0.2 Linux baseline will first be produced.
 
 This is the honesty ledger. A task is **verified** only when its "Done when" check ran and passed. A feature that touches the real machine also needs a person to confirm it. States are exactly: `not started`, `in progress`, `unit-tested only`, `verified`, `blocked`.
 
@@ -25,8 +25,42 @@ This is the honesty ledger. A task is **verified** only when its "Done when" che
 | T0.2 Baseline run on both OS | in progress | `docs/baseline/*.txt` | see below | **unavailable** — no Linux machine |
 | T0.3 Licence actions | in progress | `LICENSE`, `THIRD_PARTY_NOTICES.md`, `scripts/licence_audit.py` and `docs/baseline/licence-audit.txt` exist. The upstream issue is **not filed** — it needs a GitHub account (Open questions #2). | — | — |
 | T0.4 Host decision DEC-001 | in progress | DEC-001 written from source reading; PyGPT has not been run yet | — | — |
-| T0.5 Tool allowlist | not started | | | |
+| T0.5 Tool allowlist | verified | `src/jarvis/tools/registry.py` gains `OFFERED`, `RESTRICTED`, `default_allowlist()` and `resolve()`; `schemas()` returns only allowlisted tools. `tests/dracula/test_allowlist.py` (8 checks) asserts the exposed set equals Appendix A exactly. Suite: **241 passed, 23 skipped, 0 failed**. Doctor: `29 tools offered to the model, 231 registered`. | **passed** | not run |
 | T0.6 CI on both OS | not started | | | |
+
+### T0.5 — the tool allowlist, measured 2026-11-30
+
+**What was wrong.** `schemas()` returned every tool in `REGISTRY` — 231 of them — so the model was offered the whole tree, including `chrome_run_js` (runs arbitrary script in a page) and the six other CDP Chrome tools. Those cannot reach the user's real Chrome profile at all: Chrome 136 and later ignore `--remote-debugging-port` on the default data directory, so the profile there is empty and the tools fail. They were dead weight that also widened the attack surface.
+
+**What now exists.** The allowlist lives in `src/jarvis/tools/registry.py`, next to the registry it governs, because it is a property of the tool set and not of any one caller:
+
+| Group | Count | Behaviour |
+|---|---|---|
+| `OFFERED` — Appendix A "Keep now" | 21 | Offered to the model and callable |
+| `OFFERED` — Appendix A "browser fallback" | 8 | Offered and callable, described as Dracula's own profile |
+| `RESTRICTED` — Appendix A "Restrict" (`files_write`, `shell_run`, `process_kill`) | 3 | Registered, **not offered**; callable only with an explicit contract grant |
+| `DYNAMIC` — runtime registrations | 0 at start | MCP tools a user configured; granted by `register_dynamic()` |
+| Everything else | 199 | Registered for inspection, never offered, never resolvable |
+
+`resolve(name, granted=…)` is now the only sanctioned way to reach a tool by name at execution time. It returns `None` for a name outside the allowlist even though the tool is still in `REGISTRY`, so a model that names a removed tool is refused rather than executed. The orchestrator's three lookups (`_execute`, the fast path, `run_headless`) all go through it.
+
+**The restricted three are deliberately unreachable today.** `_granted_tools()` returns an empty set and says why in its docstring: no Task Contract exists until T1.3, and Appendix A allows those tools "only if the plan's rules are met". T1.3 replaces that one method body; no other orchestrator change is needed. This is a real behaviour change — `shell_run` cannot be called until Stage 1 lands — and it is the intended reading of the work order, not an accident.
+
+**MCP tools would have broken, and no longer do.** MCP servers register tools at runtime, after import, so a static allowlist would have made every user-configured server unreachable. `register_dynamic()` is that one sanctioned path, called by `McpManager._register`, with `unregister_dynamic()` on server removal so a deleted server cannot stay resolvable. The policy fixtures in `tests/test_core.py` use the same function to model "a tool the contract granted" instead of the allowlist being widened to suit the tests.
+
+**Reporting is now honest about the difference.** The HUD integrations payload and `jarvis --doctor` both report offered *and* registered counts, so 29-of-231 is visible rather than the old claim of 231 usable tools.
+
+**Evidence.**
+
+| Check | Result | File |
+|---|---|---|
+| `uv run pytest -q` | **241 passed, 23 skipped, 0 failed** in 27.71 s (was 233/23 at T0.2; +8 from the new file) | `docs/baseline/windows-pytest-t05-allowlist.txt` |
+| `uv run jarvis --doctor` | **16 passed, 0 warnings, 0 failed**; `Tools 29 tools offered to the model, 231 registered` | `docs/baseline/windows-doctor.txt` |
+| `tests/dracula/test_allowlist.py` | 8 checks: exposed set equality, registry existence, removed Chrome tools unreachable, restricted tools not offered, a granted restricted tool resolves, unlisted tools unreachable | — |
+
+**Regression found and fixed during T0.5.** Routing every lookup through `resolve()` broke 7 orchestrator policy tests, because their fixtures register synthetic tools (`t_read`, `t_soft`, `t_hard`, `t_nuke`) directly into `REGISTRY` and the allowlist then refused them. Diagnosing it surfaced the MCP problem above, which had not been noticed. Both are fixed by `register_dynamic()` rather than by special-casing production code.
+
+**Two honesty notes.** First, `ruff` reports 125 findings across the inherited tree; 11 were in files T0.5 touched, 6 were auto-fixed and 2 dead-code findings in `run_headless` were hand-fixed. The 3 that remain in `orchestrator.py` are deliberate catch-alls (`BLE001`) in the run guard, the fast-path fallback and the tool-crash handler — narrowing them would let an unexpected exception kill a run. The tree-wide baseline is not clean and T0.5 does not claim to have cleaned it; that belongs to a dedicated task. Second, the Windows result is `unit-tested only` in spirit for the *policy* half: the allowlist is proved by tests, but no person has yet watched the HUD report 29 tools. That confirmation comes with the T0.4 run of the real app.
 
 ### T0.2 baseline — Windows, measured 2026-11-30
 

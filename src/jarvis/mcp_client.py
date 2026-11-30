@@ -20,7 +20,7 @@ from typing import Any
 from .config import DATA_DIR
 from .mcp_oauth import SIGN_IN_TIMEOUT_S, SignIns, TokenStore
 from .policy import Tier
-from .tools.registry import REGISTRY, Args, Tool, ToolError
+from .tools.registry import REGISTRY, Args, Tool, ToolError, register_dynamic, unregister_dynamic
 
 log = logging.getLogger(__name__)
 
@@ -113,6 +113,7 @@ class McpManager:
     def _unregister(self, server: _Server) -> None:
         for tool_name in server.tools:
             REGISTRY.pop(tool_name, None)
+            unregister_dynamic(tool_name)  # a removed server must not stay resolvable (T0.5)
         server.tools = []
 
     async def _notify(self) -> None:
@@ -222,4 +223,5 @@ class McpManager:
             handler=handler, summary=lambda a, n=remote_name, s=server.name: f"{s}: {n}",
             taints=True, sensitive=not read_only, raw_schema=schema,
         )
+        register_dynamic(name)  # the user configured this server, so its tools are resolvable (T0.5)
         server.tools.append(name)

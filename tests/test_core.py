@@ -18,7 +18,7 @@ from jarvis.orchestrator import Orchestrator, _trim_to_valid
 from jarvis.policy import Tier
 from jarvis.providers import Completion, ProviderError, Router, TextDelta, ToolCall
 from jarvis.store import Store
-from jarvis.tools.registry import REGISTRY, Args, Tool
+from jarvis.tools.registry import REGISTRY, Args, Tool, register_dynamic, unregister_dynamic
 
 
 class FakeProvider:
@@ -125,6 +125,7 @@ def test_tools():
             ran.append(f"{name}:{a.value}")
             return {"echo": a.value}
         REGISTRY[name] = Tool(name, name, EchoArgs, tier, handler, lambda a: f"{name} {a.value}", taints)
+        register_dynamic(name)  # these stand in for tools an in-force contract has granted (T0.5)
 
     add("t_read", Tier.T0, taints=True)
     add("t_soft", Tier.T1)
@@ -133,6 +134,7 @@ def test_tools():
     yield ran
     for n in ("t_read", "t_soft", "t_hard", "t_nuke"):
         REGISTRY.pop(n, None)
+        unregister_dynamic(n)
 
 
 class Harness:
@@ -277,6 +279,9 @@ def test_every_tool_schema_is_provider_safe():
 
 
 def test_real_tool_policy_classification():
+    # These three are Appendix A "Restrict": registered, but resolvable only under a
+    # contract grant. The test reaches them through the registry directly, which is
+    # what a granted call does (T0.5).
     reg = tools.REGISTRY
     sh = reg["shell_run"]
     assert sh.classify_call(sh.args_model(command="Get-Date"))[0] == Tier.T2

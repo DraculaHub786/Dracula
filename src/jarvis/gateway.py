@@ -21,14 +21,23 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from . import (
-    __version__, ack, host, mcp_oauth, protocol, secrets, selfheal, speech, telemetry, tray, voice_training,
+    __version__,
+    ack,
+    host,
+    mcp_oauth,
+    protocol,
+    secrets,
+    selfheal,
+    speech,
+    telemetry,
+    tray,
+    voice_training,
     workflows,
 )
 from . import wake as wake_mod
 from .agents import AgentManager, PlanManager
 from .background_tasks import BackgroundTaskEngine, TaskRunner
 from .clipboard import ClipboardHistory
-from .confirmation import ConfirmationGate, UndoStack
 from .config import (
     DATA_DIR,
     DB_PATH,
@@ -43,23 +52,24 @@ from .config import (
     UI_DIST,
     ensure_dirs,
 )
+from .confirmation import ConfirmationGate, UndoStack
 from .file_index import FileIndex
+from .mcp_client import McpManager
 from .memory import MemoryStore
 from .model_ladder import ModelLadder
-from .outcome_verify import OutcomeVerifier
-from .scheduler import Scheduler
-from .skills import SkillRegistry
-from .timers import TimerManager
-from .mcp_client import McpManager
 from .orchestrator import Orchestrator
+from .outcome_verify import OutcomeVerifier
 from .policy import normalise_web_url
 from .protocol import msg
 from .providers import Router
 from .providers.base import Completion
+from .scheduler import Scheduler
+from .skills import SkillRegistry
 from .store import Store, now_iso
+from .timers import TimerManager
 from .tools import browser as browser_tools
 from .tools import context as tool_context
-from .tools.registry import REGISTRY
+from .tools.registry import REGISTRY, default_allowlist
 from .wake import WakeListener
 
 log = logging.getLogger(__name__)
@@ -331,8 +341,9 @@ class Hub:
         self._init_integrations(settings)
 
     def _register_agent_runner(self) -> None:
-        from .agents import AgentTask
         from collections.abc import Awaitable
+
+        from .agents import AgentTask
 
         async def _default_runner(task: AgentTask, report: Callable[[str, float], Awaitable[None]]) -> Any:
             await report("Starting sub-agent...", 0.1)
@@ -418,7 +429,7 @@ class Hub:
         try:
             await self.orchestrator.submit(text)
             await asyncio.wait_for(done_event.wait(), timeout=120)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             reply_parts.append("(timed out)")
         finally:
             self._telegram_captures.pop(capture_id, None)
@@ -742,11 +753,15 @@ class Hub:
             "email": {"configured": bool(mail.get("address") and mail.get("imap_host") and mail.get("smtp_host")),
                       "has_password": await asyncio.to_thread(secrets.has_key, "email")},
             "mcp": self.mcp.status(),
-            "tool_count": len(REGISTRY),
+            # Only what the model is actually offered (T0.5). `registered` shows the
+            # full tree so the difference is visible rather than silently dropped.
+            "tool_count": len(default_allowlist()),
+            "tool_count_registered": len(REGISTRY),
             "tools": [
                 {"name": t.name, "description": t.description, "tier": int(t.tier),
                  "module": (t.handler.__module__ or "").rsplit(".", 1)[-1].replace("_tools", "").replace("_", " ")}
                 for t in sorted(REGISTRY.values(), key=lambda t: t.name)
+                if t.name in default_allowlist()
             ],
             "wake": self.wake.status(),
             "voices": await asyncio.to_thread(ack.list_voices),
