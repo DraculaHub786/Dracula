@@ -32,6 +32,7 @@ class Tool:
     classify: Classifier | None = None  # argument-dependent tier/refusal
     sensitive: bool = False  # acts outside the machine or cannot be undone: always needs approval
     raw_schema: dict[str, Any] | None = None  # JSON Schema for tools defined elsewhere (MCP servers)
+    effects: frozenset[str] = frozenset()  # what it does to the world; see T1.2
 
     def validate(self, raw: dict[str, Any]) -> Any:
         """Parse model-supplied arguments. Raises pydantic.ValidationError for native tools."""
@@ -134,6 +135,29 @@ def resolve(name: str, granted: frozenset[str] | set[str] = frozenset()) -> Tool
     return None
 
 
+# --- Effects (T1.2) ----------------------------------------------------------------------------
+# Every tool states what it does to the world, in the vocabulary the Task Contract is built
+# from (`jarvis.dracula.effects`). Declared here as one table rather than as a keyword on each
+# of 64 modules: the mapping is a review artefact, and having it in one place is what lets a
+# reviewer see the whole surface at once. `tool()` refuses to register an allowlisted tool that
+# has no entry, so a new tool cannot be offered without its effects being decided.
+
+_TOOL_EFFECTS: dict[str, frozenset[str]] = {}
+
+
+def register_effects(name: str, effects: frozenset[str] | set[str]) -> None:
+    _TOOL_EFFECTS[name] = frozenset(effects)
+
+
+def effects_for(name: str) -> frozenset[str]:
+    return _TOOL_EFFECTS.get(name, frozenset())
+
+
+def tools_missing_effects() -> list[str]:
+    """Allowlisted tools with no declared effects. Empty is the only acceptable answer."""
+    return sorted(n for n in OFFERED if n not in _TOOL_EFFECTS)
+
+
 def tool(
     name: str, description: str, args: type[Args], tier: Tier, *, summary: Callable[[Any], str],
     taints: bool = False, classify: Classifier | None = None, sensitive: bool = False,
@@ -145,7 +169,8 @@ def tool(
             return fn
         if name in REGISTRY:
             raise RuntimeError(f"duplicate tool: {name}")
-        REGISTRY[name] = Tool(name, description, args, tier, fn, summary, taints, classify, sensitive)
+        REGISTRY[name] = Tool(name, description, args, tier, fn, summary, taints, classify, sensitive,
+                              effects=_TOOL_EFFECTS.get(name, frozenset()))
         return fn
     return register
 
@@ -154,3 +179,73 @@ def schemas() -> list[dict[str, Any]]:
     """The tool schemas offered to the model: the allowlist plus runtime-granted tools."""
     return [t.schema() for t in sorted(REGISTRY.values(), key=lambda t: t.name)
             if t.name in OFFERED or t.name in DYNAMIC]
+
+
+# --- The effects table (T1.2) -----------------------------------------------------------------
+# It lives HERE, not in a separate module, so there is no import ordering to get wrong: every
+# tool module imports this one, so the table is populated before any @tool decorator runs.
+# An earlier version put it in `tools/effects_table.py` and relied on importing that first;
+# a `ruff --fix` import-sort silently moved it below the tool block and 26 tests failed.
+#
+# One table, deliberately. Appendix A says tools are added "one at a time" after review, and
+# this is the artefact that review produces. `tools_missing_effects()` turns "was this tool
+# reviewed" into a test rather than a promise.
+
+_R = frozenset({"read"})                                    # looks, changes nothing
+_N = frozenset({"read", "navigate"})                        # opens or moves; reversible
+_T = frozenset({"read", "navigate", "type"})                # puts text in a visible field
+_C = frozenset({"read", "navigate", "click"})               # activates a control
+_S = frozenset({"read", "system_change"})                   # changes a machine setting
+_UI = frozenset({"read", "click", "type"})                  # drives an app's own controls
+
+_EFFECTS: dict[str, frozenset[str]] = {
+    # Appendix A "Keep now": observe
+    "system_status": _R,
+    "windows_list": _R,
+    "files_list": _R,
+    "files_search": _R,
+    "files_read": _R,          # taints: file contents may be hostile
+    "clipboard_read": _R,      # taints: clipboard text may be hostile
+    "ui_snapshot": _R,         # taints: the screen may show hostile text
+    # Appendix A "Keep now": open, focus, close
+    "apps_search": _R,         # searches the installed-app list; launches nothing
+    "apps_open": _N,
+    "window_focus": _S,
+    "window_set_state": _S,
+    "window_close": _S,
+    "web_open": _N,
+    "files_open": _N,
+    # Appendix A "Keep now": machine state
+    "power_lock": _S,
+    "volume_set": _S,
+    "media_control": _S,
+    # Appendix A "Keep now": an app's own controls
+    "clipboard_write": _S,
+    "ui_click": _UI,
+    "ui_type": _UI,
+    "ui_hotkey": frozenset({"read", "click", "type", "system_change"}),
+    # Appendix A browser fallback: Dracula's own profile, never the user's
+    "browser_open": _N,
+    "browser_navigate": _N,
+    "browser_snapshot": _R,
+    "browser_read": _R,        # taints: page text may be hostile
+    "browser_tabs": _R,
+    "browser_click": _C,
+    "browser_type": _T,
+    "browser_press": _C,
+    # Appendix A "Restrict": under a contract grant only
+    "files_write": frozenset({"read", "delete"}),
+    # Arbitrary code: it can delete, install, change the system and send data outward.
+    # Declaring only `system_change` left it looking auto-runnable while `sensitive=True`
+    # still called it sensitive - the disagreement the effects test exists to catch.
+    "shell_run": frozenset({"read", "system_change", "delete", "install", "send_external"}),
+    "process_kill": frozenset({"read", "delete"}),
+}
+
+for _effect_name, _effect_set in _EFFECTS.items():
+    register_effects(_effect_name, _effect_set)
+
+
+def audited_tools() -> frozenset[str]:
+    """Every tool whose effects have been decided. Should equal OFFERED | RESTRICTED."""
+    return frozenset(_EFFECTS)

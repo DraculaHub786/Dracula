@@ -7,6 +7,8 @@
 # than 64 identical comments that a --fix pass can strip, silently unregistering
 # every tool in the process.
 
+# T1.2: the effects table lives in registry.py, which every tool module imports, so it is
+# populated before any @tool decorator runs. No ordering requirement here.
 from . import (
     action_history_tools,
     agent_tools,
@@ -73,6 +75,22 @@ from . import (
     workflow_tools,
     youtube_tools,
 )
-from .registry import OFFERED, REGISTRY, RESTRICTED, Tool, ToolError, default_allowlist, resolve, schemas
+from .registry import (
+    OFFERED,
+    REGISTRY,
+    RESTRICTED,
+    Tool,
+    ToolError,
+    default_allowlist,
+    effects_for,
+    register_dynamic,
+    resolve,
+    schemas,
+    tools_missing_effects,
+    unregister_dynamic,
+)
 
-__all__ = ["OFFERED", "REGISTRY", "RESTRICTED", "Tool", "ToolError", "default_allowlist", "resolve", "schemas"]
+__all__ = [
+    "OFFERED", "REGISTRY", "RESTRICTED", "Tool", "ToolError", "default_allowlist", "effects_for",
+    "register_dynamic", "resolve", "schemas", "tools_missing_effects", "unregister_dynamic",
+]
