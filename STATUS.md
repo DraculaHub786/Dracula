@@ -1,6 +1,6 @@
 # Status
 
-Next action: T0.3 — create `LICENSE` and `THIRD_PARTY_NOTICES.md`, then open the upstream issue asking JARVIS's author for a licence file.
+Next action: T0.5 — the tool allowlist. Add an allowlist so `schemas()` exposes only approved tools, remove `chrome_run_js` and the CDP Chrome tools from the default set, and write the test that asserts the exposed set equals the allowlist.
 
 This is the honesty ledger. A task is **verified** only when its "Done when" check ran and passed. A feature that touches the real machine also needs a person to confirm it. States are exactly: `not started`, `in progress`, `unit-tested only`, `verified`, `blocked`.
 
@@ -23,7 +23,7 @@ This is the honesty ledger. A task is **verified** only when its "Done when" che
 |---|---|---|---|---|
 | T0.1 Fork, branch `dracula`, add plan files | verified | commit `807f5e9` on branch `dracula`; `AGENTS.md`, `SPEC.md`, `docs/plan/`, this file, `docs/DECISIONS.md` (DEC-001…DEC-004) | — | — |
 | T0.2 Baseline run on both OS | in progress | `docs/baseline/*.txt` | see below | **unavailable** — no Linux machine |
-| T0.3 Licence actions | not started | | | |
+| T0.3 Licence actions | in progress | `LICENSE`, `THIRD_PARTY_NOTICES.md`, `scripts/licence_audit.py` and `docs/baseline/licence-audit.txt` exist. The upstream issue is **not filed** — it needs a GitHub account (Open questions #2). | — | — |
 | T0.4 Host decision DEC-001 | in progress | DEC-001 written from source reading; PyGPT has not been run yet | — | — |
 | T0.5 Tool allowlist | not started | | | |
 | T0.6 CI on both OS | not started | | | |
@@ -164,8 +164,31 @@ None yet.
 
 ## Open questions
 
-1. **Upstream licence.** JARVIS has no `LICENSE` file; its README claims MIT. T0.3 opens an upstream issue. Until it is resolved Dracula is for personal use only and is not redistributed. Recorded in `docs/DECISIONS.md` as DEC-002.
+1. **Upstream licence (DEC-002).** JARVIS has no `LICENSE` file; its README claims MIT. Until that is resolved Dracula is for personal use only and is not redistributed.
+
+2. **The upstream issue in T0.3 cannot be filed from here.** Filing it needs a browser session signed in to a GitHub account; this agent has no credentials and does not create accounts. **Action for you:** open an issue on `ankitjha67/JARVIS` asking the author to add an MIT `LICENSE` file with a copyright line, then paste the link here and it goes into the T0.3 row. T0.3 stays `in progress` until then; nothing else in Stage 0 is blocked by it.
+
+3. **`PySide6` and `rapidfuzz` are named by the plan but absent from the environment.** Both are recorded in `THIRD_PARTY_NOTICES.md` §3. Neither blocks Stage 0. They become decisions (with a DEC entry) at T4.2 and T2.3/T9.1 respectively.
+
+4. **Linux cannot be measured on this machine.** The T0.2 Linux half is `unavailable`, not passing. It will first be produced by the `ubuntu-latest` runner added in T0.6.
 
 ## Verified facts about libraries (what the installed version really does)
 
-Nothing verified yet. This section is filled in from T0.2 onward, one row per library whose real API was checked against the installed version, with the command that proved it.
+Each row came from running `scripts/licence_audit.py` (output saved as `docs/baseline/licence-audit.txt`) or from a command named in the row. Nothing here is from memory.
+
+| Fact | Value | How it was proved |
+|---|---|---|
+| Python actually used | **3.12.14** | `uv run jarvis --doctor` → `Windows 11 (10.0.26300), AMD64, Python 3.12.14` |
+| `edge-tts` is **LGPL-3.0**, not GPL | 7.3.1, classifier `GNU Lesser General Public License v3 (LGPLv3)` | `scripts/licence_audit.py` |
+| `python-telegram-bot` licence | 22.8, LGPL-3.0 (classifier) | `scripts/licence_audit.py` |
+| `openwakeword` licence | 0.6.0, Apache-2.0 (classifier) | `scripts/licence_audit.py` |
+| `faster-whisper` | 1.2.1, MIT — **newer than the 1.1 floor in `pyproject.toml`** | `scripts/licence_audit.py` |
+| `onnxruntime` | 1.32.0, MIT | `scripts/licence_audit.py` |
+| `easyocr` | 1.7.2, Apache-2.0 | `scripts/licence_audit.py` |
+| `nvidia-riva-client` | 2.28.0, MIT | `scripts/licence_audit.py` |
+| `pywebview` | 6.2.1, BSD-3-Clause | `scripts/licence_audit.py`, and `doctor` |
+| **`PySide6` is not installed** | absent | `scripts/licence_audit.py` → package metadata not found. The orb (Stage 4) has no Qt dependency in the environment yet. |
+| **`rapidfuzz` is not installed** | absent | `scripts/licence_audit.py` → `NOT INSTALLED`. SPEC §30 names it; no code imports it. |
+| Six packages declare no licence metadata | `playwright`, `pydantic`, `fastapi`, `sounddevice`, `send2trash`, `keyring` | `scripts/licence_audit.py`. Their upstream licences are known but **unverified here**; T10.7 confirms them from the package source. |
+| Tool count at baseline | **231** | `uv run jarvis --doctor` → `Tools 231 tools registered` |
+| `mss.mss` is deprecated in the installed version | 10.2.0 | pytest warning pointing at `src/jarvis/vision.py:32` |
