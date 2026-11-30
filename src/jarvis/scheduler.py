@@ -59,7 +59,7 @@ def _now() -> str:
 
 
 def _parse_dt(s: str) -> datetime:
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return datetime.fromisoformat(s)
 
 
 def _parse_schedule(schedule: str, from_time: datetime | None = None) -> datetime | None:

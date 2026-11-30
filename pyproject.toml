@@ -54,7 +54,17 @@ line-length = 110
 src = ["src"]
 
 [tool.ruff.lint]
-ignore = ["SIM102", "SIM117", "S110", "S112", "ASYNC230"]
+ignore = [
+    "SIM102", "SIM117", "S110", "S112", "ASYNC230",
+    # BLE001 - blind except. Deliberate, and the reason is the same at every site:
+    # these are process boundaries where ANY failure must be reported to the user as
+    # a tool error or a fault entry rather than allowed to kill a run. The sites are
+    # the run guard, the fast-path fallback, per-tool crash handlers, the self-heal
+    # loop, and optional-dependency detection (import attempts). Narrowing them would
+    # let an unforeseen exception escape at the one place that must not leak.
+    # 33 sites at T0.6; see STATUS.md.
+    "BLE001",
+]
 
 [tool.uv]
 # Jarvis runs on Windows and on Apple Silicon Macs. Leaving Linux out also skips openwakeword's Linux-only

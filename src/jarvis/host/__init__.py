@@ -43,7 +43,10 @@ if IS_WINDOWS:
     from . import _windows as _impl
 elif IS_MAC:
     from . import _macos as _impl
-    from . import _macos as mac  # noqa: F401 - the macOS-only features, used by tools behind `if host.IS_MAC`
+
+    # `mac` is the same module under the name the tool modules use behind
+    # `if host.IS_MAC`; both names are needed, so the alias is deliberate.
+    from . import _macos as mac  # noqa: F401
 else:
     _impl = None  # type: ignore[assignment]
 
@@ -169,7 +172,7 @@ def beep(freq: int = 1000, ms: int = 400) -> None:
             fn(freq, ms)
         else:
             play_wav(tone_wav(freq, ms))
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
 
 
@@ -184,7 +187,7 @@ def foreground_app() -> dict[str, Any] | None:
     fn = getattr(_impl, "foreground_app", None)
     try:
         return fn() if fn else None
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 

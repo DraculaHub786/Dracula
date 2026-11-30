@@ -50,9 +50,8 @@ def test_everyday_words_are_never_learned_as_the_wake_word():
 def test_scoring_a_real_reading_end_to_end(monkeypatch, tmp_path):
     """Real speech model on synthesized readings of three sentences, through the hub's own scoring."""
     import subprocess
-    import wave
-
     import sys
+    import wave
 
     import pytest
 

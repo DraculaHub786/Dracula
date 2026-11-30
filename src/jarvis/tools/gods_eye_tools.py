@@ -77,7 +77,7 @@ async def gods_eye_setup(a: GodsEyeSetupArgs) -> dict:
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             creationflags=_NO_WINDOW,
         )
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=120)
+        _out, err = await asyncio.wait_for(proc.communicate(), timeout=120)
         if proc.returncode != 0:
             raise ToolError(f"git clone failed: {err.decode('utf-8', errors='replace')[:400]}")
 
@@ -88,7 +88,7 @@ async def gods_eye_setup(a: GodsEyeSetupArgs) -> dict:
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         creationflags=_NO_WINDOW,
     )
-    out, err = await asyncio.wait_for(proc.communicate(), timeout=300)
+    _out, err = await asyncio.wait_for(proc.communicate(), timeout=300)
     if proc.returncode != 0:
         raise ToolError(f"npm ci failed: {err.decode('utf-8', errors='replace')[:400]}")
 

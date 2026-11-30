@@ -17,7 +17,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .providers import Completion
-from .providers.router import Route
 
 log = logging.getLogger(__name__)
 

@@ -1,0 +1,33 @@
+# Dependencies for the Linux CI runner only.
+#
+# `uv sync` cannot run on Linux: `openwakeword` depends on `tflite-runtime` there,
+# and `tflite-runtime` publishes no cp312 wheel (the newest is cp311). That is why
+# `[tool.uv] environments` in pyproject.toml lists only Windows and arm64 macOS.
+#
+# This file lists what the test suite actually imports, so the portable parts of
+# Dracula can be tested on Linux in CI. Anything omitted is either Windows/macOS-only
+# by design, or reached lazily inside a function - which is what lets the portable
+# core be imported without it.
+#
+# Verified resolvable for cp312 / x86_64-unknown-linux-gnu with:
+#   uv pip compile requirements-ci-linux.txt --python-platform x86_64-unknown-linux-gnu --python-version 3.12
+
+# test runner
+pytest>=8.3
+pytest-asyncio>=0.24
+ruff>=0.8
+
+# core runtime
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pydantic>=2.9
+psutil>=6.1
+httpx2>=2.0
+mcp>=1.2
+keyring>=25.5
+send2trash>=1.8
+mss>=9.0
+
+# provider SDKs, imported by src/jarvis/providers/
+openai>=3.0
+anthropic>=2.0

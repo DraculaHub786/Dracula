@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import Field
 
-from ..config import DATA_DIR
 from .. import host
+from ..config import DATA_DIR
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
@@ -47,7 +47,7 @@ def _capture(region: str) -> Path:
     from PIL import ImageGrab
 
     _CLIPS_DIR.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     path = _CLIPS_DIR / f"clip_{ts}.png"
 
     try:
@@ -78,7 +78,7 @@ async def clip_capture(a: CaptureArgs) -> dict:
         "label": a.label,
         "tags": a.tags,
         "size_kb": size_kb,
-        "created": datetime.now(timezone.utc).isoformat(),
+        "created": datetime.now(UTC).isoformat(),
     }
     index = _load_index()
     index.append(entry)

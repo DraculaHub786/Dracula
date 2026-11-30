@@ -67,7 +67,7 @@ def _gpu() -> dict[str, Any] | None:
         name = _nvml.nvmlDeviceGetName(_nvml_handle)
         try:
             temp: int | None = int(_nvml.nvmlDeviceGetTemperature(_nvml_handle, _nvml.NVML_TEMPERATURE_GPU))
-        except Exception:  # noqa: BLE001 - temperature is optional on some drivers
+        except Exception:
             temp = None
         return {
             "name": name.decode() if isinstance(name, bytes) else str(name),
@@ -76,7 +76,7 @@ def _gpu() -> dict[str, Any] | None:
             "vram_total_gb": round(mem.total / 1073741824, 2),
             "temp_c": temp,
         }
-    except Exception as exc:  # noqa: BLE001 - no NVIDIA GPU / driver is a normal condition
+    except Exception as exc:
         log.info("GPU telemetry unavailable: %s", type(exc).__name__)
         _nvml_failed = True
         return None

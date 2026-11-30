@@ -561,7 +561,7 @@ class WakeListener:
         self.speech = "loading"
         try:
             stt = load_stt(self.model_name)
-        except Exception as exc:  # noqa: BLE001 - the fast path keeps working without the speech model
+        except Exception as exc:
             log.warning("speech path unavailable: %s", exc)
             self.speech = "unavailable"
             self._notify()
@@ -612,7 +612,7 @@ class WakeListener:
                 if self.capturing and self.request_stt is not None and training is None and self._calibration is None:
                     try:
                         text = self.request_stt(pcm)  # the user has addressed Jarvis: use the engine they chose
-                    except Exception as exc:  # noqa: BLE001 - offline, bad key, rate limit: fall back to local
+                    except Exception as exc:
                         log.warning("cloud speech-to-text failed, using the local model: %s", str(exc)[:160])
                 if not text:
                     text = transcribe(stt, pcm)
@@ -766,7 +766,7 @@ class WakeListener:
                     if utterance is not None:
                         self._queue("final", utterance, max(utt_peak, score))
                         utt_peak, peeked, partial_at = 0.0, False, 0
-        except Exception as exc:  # noqa: BLE001 - audio and model errors are surfaced as a status
+        except Exception as exc:
             if not stop.is_set():
                 log.warning("wake word stopped: %s", exc)
                 text = str(exc) or type(exc).__name__

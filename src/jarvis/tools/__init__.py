@@ -1,6 +1,13 @@
 """Importing this package registers every tool."""
 
-from . import (  # noqa: F401
+# ruff: noqa: F401
+# Every module below is imported for its side effect: each @tool decorator adds an
+# entry to REGISTRY at import time. None of these names is used directly here, so
+# the unused-import rule must stay off for the whole file - one directive, rather
+# than 64 identical comments that a --fix pass can strip, silently unregistering
+# every tool in the process.
+
+from . import (
     action_history_tools,
     agent_tools,
     ambient_tools,

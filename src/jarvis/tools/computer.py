@@ -60,7 +60,7 @@ _refs: dict[str, Any] = {}
 def _is_password(ctl: Any) -> bool:
     try:
         return bool(ctl.IsPassword)
-    except Exception:  # noqa: BLE001 - COM property access can fail on dying controls
+    except Exception:
         return False
 
 
@@ -119,13 +119,13 @@ def _snapshot() -> dict[str, Any]:
                         value = ctl.GetValuePattern().Value
                         if value:
                             item["value"] = value[:200]
-                    except Exception:  # noqa: BLE001 - not every control exposes a value
+                    except Exception:
                         pass
             if not name and "value" not in item and short not in ("edit", "document", "combo"):
                 continue  # unnamed, valueless controls are noise
             _refs[item["ref"]] = ctl
             elements.append(item)
-        except Exception:  # noqa: BLE001 - controls disappear mid-walk; skip them
+        except Exception:
             continue
     return {
         "window": (top.Name or "")[:160], "class": top.ClassName, "elements": elements, "visible_text": texts,
@@ -174,7 +174,7 @@ def _click(a: ClickArgs) -> dict:
             try:
                 ctl.GetInvokePattern().Invoke()  # semantic click: no mouse movement, works when covered
                 return {"clicked": name, "method": "invoke"}
-            except Exception:  # noqa: BLE001 - fall back to a real mouse click
+            except Exception:
                 pass
         if a.right:
             ctl.RightClick(simulateMove=False)
@@ -265,7 +265,7 @@ def _type(a: TypeArgs) -> dict:
     if a.ref:
         try:
             target.SetFocus()
-        except Exception:  # noqa: BLE001 - some controls only take focus through a click
+        except Exception:
             target.Click(simulateMove=False)
         time.sleep(0.1)
     if a.clear:

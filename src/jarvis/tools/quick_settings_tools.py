@@ -15,9 +15,11 @@ from .registry import Args, ToolError, tool
 def _ps(cmd: str, timeout: int = 10) -> str:
     if not host.IS_WINDOWS:
         raise host.unsupported("This quick setting")
+    # check=False: the output is returned and a failure is raised below with the
+    # command's own message, which is clearer than a CalledProcessError.
     r = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
-        capture_output=True, text=True, timeout=timeout,
+        capture_output=True, text=True, timeout=timeout, check=False,
     )
     if r.returncode != 0 and r.stderr.strip():
         raise ToolError(f"PowerShell error: {r.stderr.strip()[:300]}")

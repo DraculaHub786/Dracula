@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import re as _re
 
 from pydantic import Field
 
 from ..policy import Tier
 from .registry import Args, ToolError, tool
-
-
-import re as _re
 
 _ENTITY_RE = _re.compile(r'^[a-z_]+\.[a-z0-9_]+$')
 

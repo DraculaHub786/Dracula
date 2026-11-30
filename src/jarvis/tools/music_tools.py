@@ -11,7 +11,6 @@ from pydantic import Field
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
-
 # ---------------------------------------------------------------------------
 # YouTube Music search (uses yt-dlp with ytmusic: prefix)
 # ---------------------------------------------------------------------------
@@ -19,13 +18,16 @@ from .registry import Args, ToolError, tool
 def _ytmusic_search(query: str, max_results: int, filter_type: str) -> list[dict]:
     import yt_dlp
 
-    search_prefix = f"ytsearch{max_results}:{filter_type} {query}" if filter_type != "all" else f"ytsearch{max_results}:{query}"
+    # The filter was previously appended to the query as a bare word, so asking for
+    # an album searched for the literal text "album". The ytsearch prefix is what
+    # makes the filter meaningful, and it carries max_results as well.
+    search_term = f"ytsearch{max_results}:{query} {filter_type}" if filter_type != "all" else f"ytsearch{max_results}:{query}"
     opts = {
         "quiet": True, "no_warnings": True, "skip_download": True,
         "extract_flat": True, "default_search": f"ytsearch{max_results}",
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"{query} {filter_type}" if filter_type != "all" else query, download=False)
+        info = ydl.extract_info(search_term, download=False)
     entries = info.get("entries") or [] if info else []
     results = []
     for e in entries:
@@ -94,8 +96,8 @@ async def music_play(a: MusicPlayArgs) -> dict:
 # ---------------------------------------------------------------------------
 
 def _fetch_lyrics(artist: str, title: str) -> str:
-    import urllib.request
     import json
+    import urllib.request
 
     url = f"https://api.lyrics.ovh/v1/{urllib.parse.quote(artist)}/{urllib.parse.quote(title)}"
     try:
@@ -119,6 +121,5 @@ class LyricsArgs(Args):
       LyricsArgs, Tier.T0, taints=True,
       summary=lambda a: f"Lyrics: {a.artist} — {a.title}")
 async def music_lyrics(a: LyricsArgs) -> dict:
-    import urllib.parse
     lyrics = await asyncio.to_thread(_fetch_lyrics, a.artist, a.title)
     return {"artist": a.artist, "title": a.title, "lyrics": lyrics}

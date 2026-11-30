@@ -8,8 +8,7 @@ import os
 import psutil
 from pydantic import Field
 
-from .. import telemetry
-from .. import host
+from .. import host, telemetry
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 

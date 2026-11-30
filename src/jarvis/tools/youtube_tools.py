@@ -61,7 +61,7 @@ class PlayArgs(Args):
 
 
 @tool("youtube_play", "Open a YouTube video in the default browser.",
-      PlayArgs, Tier.T1, sensitive=True, summary=lambda a: f"Play YouTube video")
+      PlayArgs, Tier.T1, sensitive=True, summary=lambda a: "Play YouTube video")
 async def youtube_play(a: PlayArgs) -> dict:
     if not re.match(r"https?://(www\.)?(youtube\.com|youtu\.be)/", a.url):
         raise ToolError("URL must be a YouTube link.")
@@ -114,7 +114,7 @@ def _get_transcript(url: str) -> str:
     seen: set[str] = set()
     for line in raw.splitlines():
         line = line.strip()
-        if not line or line == "WEBVTT" or line.startswith("Kind:") or line.startswith("Language:"):
+        if not line or line == "WEBVTT" or line.startswith(("Kind:", "Language:")):
             continue
         if re.match(r"^\d{2}:\d{2}", line) or re.match(r"^<\d{2}:\d{2}", line):
             continue
@@ -128,7 +128,6 @@ def _get_transcript(url: str) -> str:
     transcript = " ".join(lines)
     if not transcript:
         raise ToolError("Subtitles file was empty after parsing.")
-    title = info.get("title", "Unknown")
     return transcript[:15000]  # cap to avoid huge payloads
 
 

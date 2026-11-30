@@ -19,8 +19,7 @@ from typing import Any
 
 from pydantic import Field
 
-from .. import secrets
-from .. import host
+from .. import host, secrets
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 

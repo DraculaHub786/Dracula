@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re as _re
 import subprocess
 from pathlib import Path
 
@@ -10,9 +11,6 @@ from pydantic import Field
 
 from ..policy import Tier
 from .registry import Args, ToolError, tool
-
-
-import re as _re
 
 _SAFE_PATH = _re.compile(r'^[a-zA-Z]:[/\\]|^[./]')
 

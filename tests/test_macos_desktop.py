@@ -22,9 +22,9 @@ pytestmark = pytest.mark.skipif(
     reason="needs a macOS desktop session and JARVIS_DESKTOP_TESTS=1",
 )
 
-from jarvis import host  # noqa: E402
-from jarvis.host import _macos as mac  # noqa: E402
-from jarvis.tools.registry import REGISTRY  # noqa: E402
+from jarvis import host
+from jarvis.host import _macos as mac
+from jarvis.tools.registry import REGISTRY
 
 
 def _wait(predicate, timeout: float = 30.0, every: float = 0.5):

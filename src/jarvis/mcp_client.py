@@ -106,7 +106,7 @@ class McpManager:
         if server.task:
             try:
                 await asyncio.wait_for(server.task, timeout=5)
-            except (TimeoutError, asyncio.CancelledError, Exception):  # noqa: BLE001 - shutting down regardless
+            except (TimeoutError, asyncio.CancelledError, Exception):
                 server.task.cancel()
         self._unregister(server)
 
@@ -156,6 +156,9 @@ class McpManager:
                 command = shutil.which(cfg["command"]) or cfg["command"]  # resolves npx → npx.cmd on Windows
                 env = {**os.environ, **_resolve(cfg.get("env") or {})}
                 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+                # not just one block - it is the child's stderr sink. It is closed in the
+                # finally clause of _run however that returns.
                 errlog = open(DATA_DIR / f"mcp-{_safe(server.name)}.log", "a", encoding="utf-8")  # noqa: SIM115
                 transport = stdio_client(StdioServerParameters(command=command, args=list(cfg.get("args") or []), env=env),
                                          errlog=errlog)
@@ -172,7 +175,7 @@ class McpManager:
                     await server.stop.wait()
         except asyncio.CancelledError:
             raise
-        except BaseException as exc:  # noqa: BLE001 - transports raise exception groups and OS errors
+        except BaseException as exc:
             if not server.stop.is_set():
                 leaf: BaseException = exc
                 while getattr(leaf, "exceptions", None):  # unwrap nested task-group errors to the real cause

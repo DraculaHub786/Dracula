@@ -14,7 +14,6 @@ from .. import host
 from ..policy import Tier
 from .registry import REGISTRY, Args, ToolError, tool
 
-
 TIER_LABELS = {
     Tier.T0: "T0 — Observe (runs automatically, read-only)",
     Tier.T1: "T1 — Reversible (runs automatically, logged)",

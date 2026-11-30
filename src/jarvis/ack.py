@@ -67,7 +67,7 @@ def _describe(token: Any) -> dict[str, str]:
     def attr(name: str) -> str:
         try:
             return str(token.GetAttribute(name))
-        except Exception:  # noqa: BLE001 - voices omit attributes freely; a missing one is not an error
+        except Exception:
             return ""
 
     return {"name": str(token.GetDescription()), "gender": attr("Gender").lower(), "language": attr("Language")}

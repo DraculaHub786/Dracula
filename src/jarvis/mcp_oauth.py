@@ -69,7 +69,7 @@ class TokenStore:
             return dict(json.loads(_unprotect(self.path.read_bytes())))
         except FileNotFoundError:
             return {}
-        except Exception:  # noqa: BLE001 - unreadable (other user, damaged): sign in again
+        except Exception:
             log.warning("stored sign-in for %s could not be read; signing in again", self.path.stem)
             return {}
 

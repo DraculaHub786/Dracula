@@ -15,9 +15,11 @@ _CREATE_NO_WINDOW = host.NO_WINDOW
 
 
 def _ps(script: str, *, timeout: int = 15) -> subprocess.CompletedProcess[str]:
+    # check=False: every caller inspects returncode itself and raises a ToolError with
+    # the command's own message, which tells the user more than a traceback would.
     return subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True, text=True, timeout=timeout,
+        capture_output=True, text=True, timeout=timeout, check=False,
         creationflags=_CREATE_NO_WINDOW,
     )
 
@@ -67,7 +69,7 @@ def _wifi(a: WifiArgs) -> dict:
         raise host.unsupported("Switching Wi-Fi")
     r = subprocess.run(
         ["netsh", "interface", "set", "interface", "Wi-Fi", f"admin={state}"],
-        capture_output=True, text=True, timeout=15,
+        capture_output=True, text=True, timeout=15, check=False,
         creationflags=_CREATE_NO_WINDOW,
     )
     if r.returncode != 0:

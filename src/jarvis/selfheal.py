@@ -175,7 +175,7 @@ class FaultHandler(logging.Handler):
             else:
                 kind, tb_text, message = "LoggedError", "", record.getMessage()
             self.faults.record(kind, message, tb_text)
-        except Exception:  # noqa: BLE001 - a logging handler must never raise
+        except Exception:
             pass
 
 
@@ -295,7 +295,7 @@ class Healer:
         self._attempts[name] = (count + 1, now)
         try:
             restart()
-        except Exception as exc:  # noqa: BLE001 - reported, and retried later
+        except Exception as exc:
             self.faults.healed(name, f"Restart {count + 1} failed: {exc}", ok=False)
             return True
         self.faults.healed(name, f"Stopped ({detail or 'unknown reason'}); restarted automatically "
@@ -338,7 +338,7 @@ class Healer:
             return self.faults.update(fault_id, status="proposed" if passed else "open", edits=edits if passed else [],
                                       diff=diff[:12000], check=check,
                                       note="" if passed else "The proposed repair failed its checks and was discarded.")
-        except Exception as exc:  # noqa: BLE001 - shown to the user as the reason no repair is offered
+        except Exception as exc:
             return self.faults.update(fault_id, status="open", note=f"No repair could be prepared: {_clip(str(exc), 300)}")
         finally:
             self._busy.discard(fault_id)
@@ -359,7 +359,7 @@ class Healer:
                 if not dest.exists():
                     shutil.copy2(PACKAGE_DIR / edit["file"], dest)
             apply_edits(edits, PACKAGE_DIR)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return self.faults.update(fault_id, note=f"The repair could not be applied: {_clip(str(exc), 300)}")
         log.warning("self-repair applied for fault %s to %s", fault_id, ", ".join(e["file"] for e in edits))
         return self.faults.update(fault_id, status="applied", applied_at=_now(),

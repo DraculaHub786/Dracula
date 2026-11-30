@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import Field
 
 from ..policy import Tier
-from .registry import Args, ToolError, tool
+from .registry import Args, tool
 
 _REMINDER_TYPES = ("hydration", "posture", "eye_break", "stretch", "walk", "breathe", "custom")
 
@@ -19,7 +18,7 @@ _activity_log: deque[dict[str, Any]] = deque(maxlen=200)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # ---------------------------------------------------------------------------

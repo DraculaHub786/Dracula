@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import Field
 
-from ..config import DATA_DIR
 from .. import host
+from ..config import DATA_DIR
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
@@ -73,7 +71,7 @@ def _generate_sd(url: str, prompt: str, neg: str, w: int, h: int, steps: int) ->
     if not images:
         raise ToolError("SD returned no images.")
     img_data = base64.b64decode(images[0])
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     out = _OUTPUT_DIR / f"img_{ts}.png"
     out.write_bytes(img_data)
     return out
@@ -112,6 +110,6 @@ async def image_list(a: ImageListArgs) -> dict:
         return {"images": [], "total": 0}
     files = sorted(_OUTPUT_DIR.glob("*.png"), key=lambda f: f.stat().st_mtime, reverse=True)
     items = [{"path": str(f), "size_kb": round(f.stat().st_size / 1024, 1),
-              "created": datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).isoformat()}
+              "created": datetime.fromtimestamp(f.stat().st_mtime, tz=UTC).isoformat()}
              for f in files[: a.limit]]
     return {"images": items, "total": len(files)}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import Field
 
@@ -80,7 +80,7 @@ async def privacy_dns_lookup(a: DnsLookupArgs) -> dict:
     except socket.gaierror as exc:
         raise ToolError(f"DNS resolution failed for {a.hostname}: {exc}") from exc
     addresses = sorted({addr[4][0] for addr in ips})
-    entry = {"hostname": a.hostname, "addresses": addresses, "ts": datetime.now(timezone.utc).isoformat()}
+    entry = {"hostname": a.hostname, "addresses": addresses, "ts": datetime.now(UTC).isoformat()}
     _DNS_LOG.append(entry)
     if len(_DNS_LOG) > _MAX_LOG:
         _DNS_LOG.pop(0)

@@ -22,9 +22,11 @@ _SEARCH_PATHS = [
 
 
 def _run_ps(cmd: str, timeout: int = 15) -> str:
+    # check=False: search returns whatever the command printed; a non-zero exit is
+    # not an error worth raising, the empty result is the answer.
     r = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
-        capture_output=True, text=True, timeout=timeout,
+        capture_output=True, text=True, timeout=timeout, check=False,
     )
     return r.stdout.strip()
 
@@ -34,7 +36,7 @@ def _search_everything(query: str, max_results: int) -> list[dict] | None:
     try:
         r = subprocess.run(
             ["es.exe", "-n", str(max_results), query],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, text=True, timeout=5, check=False,
         )
         if r.returncode == 0 and r.stdout.strip():
             results = []

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 from pydantic import Field
 
 from ..policy import Tier
@@ -46,6 +45,7 @@ class IndexFolderArgs(Args):
 async def file_index_folder(a: IndexFolderArgs) -> dict:
     import asyncio
     from pathlib import Path
+
     from . import context
     hub = context._hub  # type: ignore[attr-defined]
     folder = Path(a.folder).resolve()

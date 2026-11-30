@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 
-import sys
 import pytest
 
 from jarvis import tools

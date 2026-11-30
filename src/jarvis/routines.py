@@ -6,11 +6,9 @@ morning briefing, end-of-day recap, condition monitors, periodic health checks.
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import platform
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 import psutil

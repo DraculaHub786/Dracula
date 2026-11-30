@@ -13,7 +13,6 @@ Capabilities:
 
 from __future__ import annotations
 
-import base64
 import io
 import logging
 import threading
@@ -91,8 +90,8 @@ def ocr_local(image_bytes: bytes, lang: str = "eng") -> str:
     """Extract text from an image using local OCR (Tesseract or EasyOCR fallback)."""
     with _ocr_lock:
         try:
-            from PIL import Image
             import pytesseract
+            from PIL import Image
             img = Image.open(io.BytesIO(image_bytes))
             return str(pytesseract.image_to_string(img, lang=lang)).strip()
         except ImportError:
@@ -109,8 +108,8 @@ def ocr_local(image_bytes: bytes, lang: str = "eng") -> str:
         try:
             from paddleocr import PaddleOCR
             ocr = PaddleOCR(use_angle_cls=True, lang="en", show_log=False)
-            from PIL import Image
             import numpy as np
+            from PIL import Image
             img = Image.open(io.BytesIO(image_bytes))
             arr = np.array(img)
             result = ocr.ocr(arr, cls=True)
@@ -126,17 +125,10 @@ def ocr_local(image_bytes: bytes, lang: str = "eng") -> str:
     return "(no OCR engine available — install pytesseract, easyocr, or paddleocr)"
 
 
-def image_to_base64(image_bytes: bytes) -> str:
-    return base64.b64encode(image_bytes).decode()
-
-
-def describe_screen(image_bytes: bytes, question: str = "What do you see on this screen?",
-                    provider_fn: Any = None) -> str:
-    """Send a screenshot to a vision model and get a description.
-    provider_fn should be an async function that takes (system, messages, tools, hint) and streams completions.
-    """
-    b64 = image_to_base64(image_bytes)
-    return f"[Screenshot captured ({len(image_bytes)} bytes). Base64 ready for vision model. Question: {question}]"
+# `describe_screen` and its `image_to_base64` helper were removed here: nothing in the
+# tree called them, and the function did not describe anything - it ignored both the
+# image and provider_fn and returned a placeholder string. A vision path belongs with
+# the task that needs one; a stub that looks like it works is worse than no function.
 
 
 class ScreenHistory:

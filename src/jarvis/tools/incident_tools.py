@@ -26,10 +26,12 @@ def _recent_errors(event_count: int) -> list[str]:
     if host.IS_MAC:
         return host.mac.recent_errors(event_count)
     try:
+        # check=False: a non-zero exit is handled below as "no events available",
+        # which is a normal outcome on a machine without access to the event log.
         result = subprocess.run(
             ["wevtutil", "qe", "System", "/c:" + str(event_count),
              "/rd:true", "/f:text", "/q:*[System[Level<=2]]"],
-            capture_output=True, text=True, timeout=10, creationflags=_NO_WINDOW,
+            capture_output=True, text=True, timeout=10, check=False, creationflags=_NO_WINDOW,
         )
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return ["(the system event log is unavailable)"]
@@ -184,7 +186,7 @@ async def _service_status(name: str) -> dict:
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         creationflags=_NO_WINDOW,
     )
-    out, err = await asyncio.wait_for(proc.communicate(), timeout=10)
+    out, _err = await asyncio.wait_for(proc.communicate(), timeout=10)
     text = out.decode("utf-8", errors="replace")
     if proc.returncode != 0:
         raise ToolError(f"Service '{name}' not found or access denied.")

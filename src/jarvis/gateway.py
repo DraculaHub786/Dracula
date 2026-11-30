@@ -644,7 +644,7 @@ class Hub:
         await asyncio.sleep(delay)  # let the window come forward and the command bar take focus
         try:
             await computer.ui_hotkey(computer.HotkeyArgs(keys=keys))
-        except Exception as exc:  # noqa: BLE001 - a failed key press must not break waking
+        except Exception as exc:
             log.warning("could not press the dictation shortcut: %s", exc)
 
     # -- voice training ---------------------------------------------------------------------------------
@@ -727,7 +727,7 @@ class Hub:
                 transcripts[other] = [wake_mod.transcribe(model, pcm) for pcm in trainer.audio]
                 scores[other], _ = trainer.score(transcripts[other])
                 del model
-            except Exception as exc:  # noqa: BLE001 - the comparison is optional; keep the current model
+            except Exception as exc:
                 log.warning("could not evaluate %s: %s", other, exc)
         # Prefer the smaller, faster model unless the larger one is clearly better for this voice.
         best = current
@@ -863,7 +863,7 @@ class Hub:
                 except ValueError as exc:
                     await ws.send_text(json.dumps(msg("error", message=f"Key not saved: {exc}", code="secret")))
                     return
-                except Exception as exc:  # noqa: BLE001 - keyring backends raise assorted errors
+                except Exception as exc:
                     log.warning("keyring write failed: %s", type(exc).__name__)
                     await ws.send_text(json.dumps(msg("error", message=f"{host.KEYSTORE_NAME[0].upper()}{host.KEYSTORE_NAME[1:]} refused the key.",
                                                       code="secret")))

@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 
 from pydantic import Field
 
@@ -47,7 +46,7 @@ async def scratchpad_add(a: ScratchpadAddArgs) -> dict:
             "id": uuid.uuid4().hex[:8],
             "text": a.text,
             "tags": [t.strip().lower() for t in a.tags if t.strip()],
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
         }
         notes.insert(0, entry)
         _save(notes)

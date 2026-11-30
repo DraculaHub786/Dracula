@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pydantic import Field
 
@@ -38,7 +38,7 @@ async def clipboard_capture(a: ClipCaptureArgs) -> dict:
     text = await asyncio.to_thread(_read_clipboard)
     if not text:
         raise ToolError("Clipboard is empty or has no text.")
-    entry = {"text": text[:2000], "ts": datetime.now(timezone.utc).isoformat()}
+    entry = {"text": text[:2000], "ts": datetime.now(UTC).isoformat()}
     if _HISTORY and _HISTORY[-1]["text"] == entry["text"]:
         return {"captured": False, "reason": "duplicate"}
     _HISTORY.append(entry)
@@ -83,7 +83,7 @@ async def clipboard_pin(a: ClipPinArgs) -> dict:
         text = await asyncio.to_thread(_read_clipboard)
     if not text:
         raise ToolError("Nothing to pin.")
-    entry = {"text": text[:2000], "label": a.label, "ts": datetime.now(timezone.utc).isoformat()}
+    entry = {"text": text[:2000], "label": a.label, "ts": datetime.now(UTC).isoformat()}
     _PINNED.append(entry)
     return {"pinned": True, "label": a.label, "total_pinned": len(_PINNED)}
 

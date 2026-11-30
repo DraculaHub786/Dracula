@@ -157,7 +157,7 @@ async def _guard(coro: Any, what: str) -> Any:
 async def _settle(page: Any) -> None:
     try:
         await page.wait_for_load_state("domcontentloaded", timeout=8000)
-    except Exception:  # noqa: BLE001 - a slow page is not a failure
+    except Exception:
         pass
 
 

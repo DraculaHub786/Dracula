@@ -78,7 +78,7 @@ def accessibility_granted() -> bool | None:
 
         check = getattr(Quartz, "CGPreflightPostEventAccess", None)
         return bool(check()) if check else None
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -88,7 +88,7 @@ def screen_recording_granted() -> bool | None:
 
         check = getattr(Quartz, "CGPreflightScreenCaptureAccess", None)
         return bool(check()) if check else None
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -121,7 +121,7 @@ def clipboard_change_count() -> int | None:
         from AppKit import NSPasteboard
 
         return int(NSPasteboard.generalPasteboard().changeCount())
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -172,7 +172,7 @@ def lock_screen() -> None:
         login = ctypes.CDLL("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login")
         login.SACLockScreenImmediate()
         return
-    except Exception:  # noqa: BLE001 - private framework: fall back to putting the display to sleep
+    except Exception:
         pass
     done = _run(["/usr/bin/pmset", "displaysleepnow"])
     if done.returncode != 0:
@@ -751,7 +751,7 @@ def startup_items() -> list[dict[str, str]]:
             try:
                 with plist.open("rb") as fh:
                     data = plistlib.load(fh)
-            except Exception:  # noqa: BLE001 - unreadable or malformed entries are skipped
+            except Exception:
                 continue
             args = data.get("ProgramArguments") or ([data["Program"]] if data.get("Program") else [])
             items.append({"name": str(data.get("Label") or plist.stem),

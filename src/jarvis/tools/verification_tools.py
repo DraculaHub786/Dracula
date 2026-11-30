@@ -10,7 +10,6 @@ from .registry import Args, ToolError, tool
 
 class VerifyLastArgs(Args):
     """No arguments needed — verifies the most recent tool action."""
-    pass
 
 
 @tool(
@@ -41,7 +40,6 @@ async def verify_last_action(args: VerifyLastArgs) -> dict[str, Any]:
 
 class ModelStatsArgs(Args):
     """No arguments needed."""
-    pass
 
 
 @tool(

@@ -58,11 +58,11 @@ def _hud() -> Result:
 def _webview() -> Result:
     from importlib.metadata import version
 
-    import webview  # noqa: F401
+    import webview  # noqa: F401 - importing it is the check: a broken install raises here
 
     detail = f"pywebview {version('pywebview')}"
     if host.IS_MAC:
-        import AppKit  # noqa: F401
+        import AppKit  # noqa: F401 - the check is that the macOS bindings import
         import WebKit  # noqa: F401
 
         detail += ", WKWebView available"
@@ -196,7 +196,7 @@ def _hotkeys() -> Result:
 
 
 def _trash() -> Result:
-    import send2trash  # noqa: F401
+    import send2trash  # noqa: F401 - the check is that the package imports
 
     return OK, f"deletions go to the {host.TRASH_NAME}"
 
@@ -233,7 +233,7 @@ def run() -> list[dict[str, Any]]:
             status, detail = check()
         except ToolError as exc:
             status, detail = WARN, str(exc)
-        except Exception as exc:  # noqa: BLE001 - the report is the point; nothing may stop it
+        except Exception as exc:
             status, detail = FAIL, f"{type(exc).__name__}: {exc}"[:300]
         results.append({"check": name, "status": status, "detail": detail,
                         "ms": int((time.perf_counter() - started) * 1000)})

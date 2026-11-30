@@ -7,9 +7,10 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from . import host
 
@@ -32,7 +33,7 @@ def _now_iso() -> str:
 
 
 class _ActiveTimer:
-    __slots__ = ("id", "label", "end_ts", "timer")
+    __slots__ = ("end_ts", "id", "label", "timer")
 
     def __init__(self, tid: str, label: str, end_ts: float, timer: threading.Timer):
         self.id = tid

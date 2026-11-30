@@ -339,8 +339,13 @@ def _synthesize_edge_tts(text: str, voice: str = "en-US-GuyNeural") -> bytes:
         import subprocess
         wav_tmp = tmp.replace(".mp3", ".wav")
         try:
-            subprocess.run(["ffmpeg", "-y", "-i", tmp, "-ar", "24000", "-ac", "1", wav_tmp],
-                           capture_output=True, timeout=10)
+
+            # _synthesize_edge_tts runs its whole body through asyncio.run in a worker
+            # thread when an loop is already running, so the loop is never blocked.
+            # check=False: the converted file is read straight after, so a failed
+            # conversion surfaces as a missing or empty file that the caller reports.
+            subprocess.run(["ffmpeg", "-y", "-i", tmp, "-ar", "24000", "-ac", "1", wav_tmp],  # noqa: ASYNC221
+                           capture_output=True, timeout=10, check=False)
             data = Path(wav_tmp).read_bytes()
         except (FileNotFoundError, subprocess.TimeoutExpired):
             data = Path(tmp).read_bytes()
@@ -477,7 +482,7 @@ def say(text: str, settings: dict[str, Any], fallback: Any) -> None:
         try:
             play(synthesize(text[:900], engine_id, settings, str(voice_cfg.get("tts_cloud_model") or ""),
                             str(voice_cfg.get("tts_cloud_voice") or "")))
-        except Exception as exc:  # noqa: BLE001 - never leave the user without an answer
+        except Exception as exc:
             log.warning("cloud voice failed, using the Windows voice: %s", secrets.redact(str(exc))[:200])
             fallback()
 

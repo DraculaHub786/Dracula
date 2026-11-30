@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -96,13 +95,9 @@ class ModelLadder:
             tier: Tier = "premium"
         elif _COMPLEX_RE.search(text) or word_count > 60 or history_len > 20:
             tier = "smart"
-        elif _SIMPLE_COMMANDS.search(text) and word_count <= 8:
+        elif _SIMPLE_COMMANDS.search(text) and word_count <= 8 or word_count <= 10 and "?" not in text and not has_tools:
             tier = "fast_local"
-        elif word_count <= 10 and "?" not in text and not has_tools:
-            tier = "fast_local"
-        elif word_count <= 20 and "?" not in text:
-            tier = "fast_cloud"
-        elif "?" in text and word_count <= 30:
+        elif word_count <= 20 and "?" not in text or "?" in text and word_count <= 30:
             tier = "fast_cloud"
         else:
             tier = "smart"

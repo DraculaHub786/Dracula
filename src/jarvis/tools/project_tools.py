@@ -99,8 +99,10 @@ def _scaffold_html(root: Path, desc: str) -> list[str]:
 
 
 def _scaffold_cli(root: Path, name: str, cmd: list[str]) -> list[str]:
+    # check=False: the return code is inspected on the next line so the failing
+    # command's own output can be shown to the user.
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=str(root.parent),
-                            creationflags=host.NO_WINDOW)
+                            check=False, creationflags=host.NO_WINDOW)
     if result.returncode != 0:
         raise ToolError(f"Scaffold command failed: {(result.stderr or result.stdout)[:500]}")
     if not root.exists():

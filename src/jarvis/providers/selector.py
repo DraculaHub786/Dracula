@@ -131,7 +131,7 @@ async def probe(provider: Provider, model: str) -> Bench:
         return Bench(model, False, False, int(PROBE_TIMEOUT_S * 1000), "timed out")
     except ProviderError as exc:
         return Bench(model, False, False, int((time.perf_counter() - started) * 1000), exc.kind)
-    except Exception as exc:  # noqa: BLE001 - a probe must never raise into the router
+    except Exception as exc:
         return Bench(model, False, False, int((time.perf_counter() - started) * 1000), type(exc).__name__)
 
 

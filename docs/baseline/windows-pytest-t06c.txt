@@ -1,0 +1,11 @@
+.............................................s..sss..........s...s...... [ 27%]
+.............................s.......................................... [ 54%]
+....................sssssssssssssss..................................... [ 81%]
+................................s...............                         [100%]
+============================== warnings summary ===============================
+tests/test_host.py::test_doctor_reports_every_check_without_raising
+  C:\Users\afjal\Documents\Mini-Projects\Dracula\src\jarvis\vision.py:31: DeprecationWarning: mss.mss is deprecated and will be removed in a future release; use mss.MSS instead
+    with mss.mss() as sct:
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+241 passed, 23 skipped, 1 warning in 19.76s

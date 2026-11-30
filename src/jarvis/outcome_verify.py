@@ -16,7 +16,6 @@ import os
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -180,7 +179,7 @@ class OutcomeVerifier:
             if fnmatch.fnmatch(tool_name, pattern) or pattern in tool_name:
                 try:
                     vr = await asyncio.wait_for(verifier(tool_name, args, result), timeout=2.0)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     vr = VerificationResult(True, 0.2, "Verification timed out.")
                 except Exception as exc:
                     log.debug("verifier for %s failed: %s", tool_name, exc)

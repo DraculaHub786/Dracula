@@ -143,7 +143,7 @@ class Router:
             st.state = "unreachable" if exc.kind in ("unreachable", "timeout") else "error"
             st.detail = "Not running." if spec.local and st.state == "unreachable" else str(exc)
             return st
-        except Exception as exc:  # noqa: BLE001 - a probe must never take the core down
+        except Exception as exc:
             log.warning("probe of %s failed: %s", spec.id, type(exc).__name__)
             st.state, st.detail = "error", f"Probe failed ({type(exc).__name__})."
             return st

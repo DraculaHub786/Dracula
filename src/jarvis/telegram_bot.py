@@ -41,9 +41,7 @@ class TelegramBot:
             return False
         if user.id in self._allowed_ids:
             return True
-        if user.username and user.username.lower() in self._allowed:
-            return True
-        return False
+        return bool(user.username and user.username.lower() in self._allowed)
 
     async def start(self) -> None:
         try:

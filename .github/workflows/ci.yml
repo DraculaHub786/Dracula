@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, macos-support]
+    branches: [dracula, master, macos-support]
   pull_request:
   workflow_dispatch:
 
@@ -66,6 +66,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run jarvis --doctor
 
+      - name: Lint
+        # Clean as of T0.6: 125 findings were worked down to zero, with three
+        # deliberate rules documented in pyproject.toml (blind except at process
+        # boundaries, the load-bearing tool-registration imports, and one
+        # thread-offloaded subprocess). Keeping this after the tests means a lint
+        # regression is still visible when a test happens to pass.
+        if: ${{ !cancelled() }}
+        run: uv run ruff check src tests
+
       - name: Start the core and check it answers
         if: ${{ !cancelled() }}
         shell: bash
@@ -79,3 +88,37 @@ jobs:
           done
           kill $pid 2>/dev/null || true
           if [ -z "$ok" ]; then echo "core did not start"; cat core.log; exit 1; fi
+
+  linux-portable:
+    # T0.6. `uv sync` cannot run here: openwakeword pulls tflite-runtime on Linux
+    # and no cp312 wheel of it exists (newest is cp311), which is exactly why
+    # [tool.uv] environments in pyproject.toml lists only Windows and arm64 macOS.
+    # This job installs requirements-ci-linux.txt and runs the parts of the suite
+    # that are portable. The Linux host layer arrives in T6.1; until then a test
+    # that reaches a real desktop seam fails here rather than being skipped, which
+    # is the signal the job exists to produce.
+    name: Linux (portable core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JARVIS_DATA_DIR: ${{ github.workspace }}/ci-data
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Create an environment with the portable dependencies
+        run: |
+          uv venv
+          uv pip install -r requirements-ci-linux.txt
+          uv pip install -e . --no-deps
+
+      - name: Lint on Linux as well
+        run: uv run --no-project ruff check src tests
+
+      - name: Run the tests that can run on Linux
+        run: uv run --no-project pytest -q -rs

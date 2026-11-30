@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from typing import Any
@@ -116,7 +115,8 @@ class FocusEndArgs(Args):
 
 
 def _finish_session(reason: str) -> dict[str, Any]:
-    global _session
+    # No `global` here: this function only reads _session, and reassignment happens
+    # in _start_session and _end_session, which declare it.
     if not _session:
         return {}
     elapsed = time.time() - _session["start_time"]

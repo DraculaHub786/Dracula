@@ -18,9 +18,9 @@ from . import __version__, tray
 from .config import DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs
 from .gateway import Hub, create_app
 from .hotkeys import HotkeyThread
-from .store import Store
 from .protocol import msg
 from .secrets import redact
+from .store import Store
 
 
 class _RedactFilter(logging.Filter):

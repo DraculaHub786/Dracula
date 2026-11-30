@@ -1,6 +1,6 @@
 # Status
 
-Next action: T0.6 — CI on both operating systems. Add a GitHub Actions workflow that runs `pytest`, `ruff`, the HUD build and `jarvis --doctor` on `windows-latest` and `ubuntu-latest`, which is also where the T0.2 Linux baseline will first be produced.
+Next action: **the Stage 0 gate.** T0.1, T0.2 (Windows half), T0.3 (partly), T0.4 and T0.5 are done; T0.6 is written but its "CI is green on both" check cannot be run from this machine and has not been observed. The gate report below states exactly what is proved and what is not before Stage 1 begins.
 
 This is the honesty ledger. A task is **verified** only when its "Done when" check ran and passed. A feature that touches the real machine also needs a person to confirm it. States are exactly: `not started`, `in progress`, `unit-tested only`, `verified`, `blocked`.
 
@@ -26,7 +26,56 @@ This is the honesty ledger. A task is **verified** only when its "Done when" che
 | T0.3 Licence actions | in progress | `LICENSE`, `THIRD_PARTY_NOTICES.md`, `scripts/licence_audit.py` and `docs/baseline/licence-audit.txt` exist. The upstream issue is **not filed** — it needs a GitHub account (Open questions #2). | — | — |
 | T0.4 Host decision DEC-001 | in progress | DEC-001 written from source reading; PyGPT has not been run yet | — | — |
 | T0.5 Tool allowlist | verified | `src/jarvis/tools/registry.py` gains `OFFERED`, `RESTRICTED`, `default_allowlist()` and `resolve()`; `schemas()` returns only allowlisted tools. `tests/dracula/test_allowlist.py` (8 checks) asserts the exposed set equals Appendix A exactly. Suite: **241 passed, 23 skipped, 0 failed**. Doctor: `29 tools offered to the model, 231 registered`. | **passed** | not run |
-| T0.6 CI on both OS | not started | | | |
+| T0.6 CI on both OS | **in progress** | `.github/workflows/ci.yml` extended with a lint gate on both runners and a `linux-portable` job using `requirements-ci-linux.txt`; `pyproject.toml` lint cleaned 125 → 0. **The workflow has not been executed anywhere** — see below. | steps pass locally, Actions not run | blocked on tflite-runtime, see below |
+
+### T0.6 — CI, measured 2026-11-30
+
+**What was done.** The fork already shipped a workflow (macOS Apple Silicon + Windows: `uv sync`, HUD build, HUD tests, pytest, doctor, core health check). It was **extended, not replaced**:
+
+| Change | Why |
+|---|---|
+| `branches: [dracula, master, macos-support]` | The inherited trigger only ran on `master`/`macos-support`, so nothing on Dracula's own branch would ever have run. |
+| A `Lint` step (`uv run ruff check src tests`) after the tests | The tree was not lint-clean when inherited. It is now, so the gate is real and not aspirational. |
+| A `linux-portable` job | T0.6 asks for `ubuntu-latest`. |
+
+**The Linux job cannot use `uv sync`, and this is the finding that matters.** `pyproject.toml`'s `[tool.uv] environments` lists only Windows and arm64 macOS. That is not an oversight to work around — it is forced:
+
+```
+Because tflite-runtime{sys_platform == 'linux'}>=2.8.0 has no wheels with a
+matching Python ABI tag (e.g., `cp312`) and openwakeword>=0.6.0 depends on
+tflite-runtime{sys_platform == 'linux'}>=2.8.0, we can conclude that
+openwakeword>=0.6.0 cannot be used. ... your requirements are unsatisfiable.
+```
+
+`tflite-runtime`'s newest wheel is cp311; the project pins `>=3.12,<3.13`. So `uv sync` **cannot** succeed on any Linux runner today. Verified by running `uv pip compile pyproject.toml --python-platform x86_64-unknown-linux-gnu --python-version 3.12`, which exits 1 with the message above. `requirements-ci-linux.txt` was added and **verified resolvable** (exit 0) with the portable subset the tests actually import.
+
+**Lint was not clean, and T0.6 forced that into the open.** The inherited tree had **125 ruff findings**. Working them down was part of making a lint gate honest:
+
+| Action | Count |
+|---|---|
+| Mechanical, auto-fixed (import order, unused imports, `datetime.timezone.utc`, f-strings without placeholders, `TimeoutError` alias) | 81 |
+| Hand-fixed `subprocess.run` without `check=` (every caller inspects `returncode` itself) | 8 |
+| Hand-fixed dead variables and stub code (see the bugs below) | 6 |
+| `BLE001` — blind `except`, documented in `pyproject.toml` with its reason | 33 |
+| Load-bearing `noqa` restored (`tools/__init__.py` F401, doctor probes, host alias, MCP log handle, thread-offloaded ffmpeg) | 5 sites |
+| **Final** | **0** |
+
+**Three real bugs surfaced while doing this**, which is why the cleanup was worth the time rather than a blanket ignore:
+
+1. `music_tools.py` computed a `search_prefix` then discarded it, appending the bare word `filter_type` to the query instead — asking for an album searched for the literal text "album". Now uses the prefix, which also carries `max_results`.
+2. `vision.py` had `describe_screen()`, a stub that ignored both its image and its `provider_fn` and returned a placeholder string, plus an `image_to_base64` only it called. Nothing in the tree referenced either. Removed with a note; a real vision path belongs to the task that needs one.
+3. `_finish_session` in `focus_tools.py` declared `global _session` while only reading it.
+
+**Honesty: what is and is not proved.**
+
+| Claim | Status |
+|---|---|
+| The workflow file is valid YAML with both jobs | **proved** — parsed, `jobs: ['test', 'linux-portable']`, 5 Linux steps |
+| The Windows-equivalent steps pass | **proved locally** — `uv sync --locked` done at T0.2, `pytest` 241 passed, `ruff` clean, `doctor` 16/0, HUD built at T0.2 |
+| **CI is green on both runners** (T0.6's "done when") | **NOT PROVED.** GitHub Actions cannot be run from this machine. The first real run happens when this branch is pushed. Until then T0.6 stays `in progress`, not `verified`. |
+| The Linux job will pass | **unknown, and possibly not on the first try.** No Linux host here. The portable dependency set resolves and the heavy imports are function-level, but the first run is where that is confirmed or refuted. |
+
+I am not reporting `verified` for T0.6 on the strength of a workflow file existing. The definition is "CI is green on both", and no CI has run.
 
 ### T0.5 — the tool allowlist, measured 2026-11-30
 
@@ -194,7 +243,7 @@ Commands run in this repository, in this order. Full output in `docs/baseline/`.
 
 ## Blocked
 
-None yet.
+1. **Linux dependency install (blocks T0.6's "green on both").** `uv sync` cannot succeed on Linux while `openwakeword` depends on `tflite-runtime`, which has no cp312 wheel (newest: cp311). The `linux-portable` CI job works around this with `requirements-ci-linux.txt`, but the workaround is not a fix. A real resolution belongs to T10.2 (dependency trim): either drop `openwakeword` in favour of the ONNX models the project already uses, or make it an optional extra installed only on Windows and macOS. Recorded now because it changes what "Linux support" can mean until it is resolved.
 
 ## Open questions
 
