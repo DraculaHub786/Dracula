@@ -49,6 +49,19 @@ def check(contract: TaskContract, tool_name: str, tool_effects: frozenset[str] |
     if contract.expired():
         return Verdict(False, "The task contract expired. Ask the user again.", exceeded_contract=True)
 
+    # Fail closed on an undeclared tool. Every statically registered allowlisted tool has its
+    # effects declared (a test enforces it), so an empty set here means a tool registered at
+    # runtime - an MCP server the user installed. Treating "declares nothing" as "needs
+    # nothing" let such a tool pass every check, which is a hole rather than a shortcut: the
+    # point of the contract is that a tool cannot run unless its effects were requested.
+    if not tool_effects:
+        return Verdict(
+            False,
+            f"{tool_name} did not declare what it does, so it cannot be checked against the "
+            "request. Refusing is the only safe answer for a tool with unknown effects.",
+            exceeded_contract=True,
+        )
+
     needed_always_confirm = frozenset(tool_effects) & ALWAYS_CONFIRM
     if needed_always_confirm:
         return Verdict(

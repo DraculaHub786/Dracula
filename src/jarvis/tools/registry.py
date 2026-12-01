@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -146,7 +146,18 @@ _TOOL_EFFECTS: dict[str, frozenset[str]] = {}
 
 
 def register_effects(name: str, effects: frozenset[str] | set[str]) -> None:
-    _TOOL_EFFECTS[name] = frozenset(effects)
+    """Declare what a tool does. May be called before or after the tool is registered.
+
+    The after-case matters for MCP: a server's tool list is known at connect time, which is
+    after import, so the `Tool` object already exists. `Tool` is frozen, so it is replaced
+    rather than mutated; without this the gate would keep seeing the empty set captured at
+    registration and refuse the tool forever.
+    """
+    declared = frozenset(effects)
+    _TOOL_EFFECTS[name] = declared
+    existing = REGISTRY.get(name)
+    if existing is not None and existing.effects != declared:
+        REGISTRY[name] = replace(existing, effects=declared)
 
 
 def effects_for(name: str) -> frozenset[str]:

@@ -18,7 +18,14 @@ from jarvis.orchestrator import Orchestrator, _trim_to_valid
 from jarvis.policy import Tier
 from jarvis.providers import Completion, ProviderError, Router, TextDelta, ToolCall
 from jarvis.store import Store
-from jarvis.tools.registry import REGISTRY, Args, Tool, register_dynamic, unregister_dynamic
+from jarvis.tools.registry import (
+    REGISTRY,
+    Args,
+    Tool,
+    register_dynamic,
+    register_effects,
+    unregister_dynamic,
+)
 
 
 class FakeProvider:
@@ -126,6 +133,13 @@ def test_tools():
             return {"echo": a.value}
         REGISTRY[name] = Tool(name, name, EchoArgs, tier, handler, lambda a: f"{name} {a.value}", taints)
         register_dynamic(name)  # these stand in for tools an in-force contract has granted (T0.5)
+        # T1.3: the gate refuses a tool that never declared what it does (fail closed), so
+        # these need an effect. They declare `read` only, which every contract grants: what
+        # these tests exercise is the POLICY TIER (`Tool.tier`), which decides allow/ask
+        # independently of effects. The gate's own behaviour is covered by test_gate.py;
+        # a wider effect here would make submit("go") fail the gate for a reason unrelated
+        # to what the test checks.
+        register_effects(name, {"read"})
 
     add("t_read", Tier.T0, taints=True)
     add("t_soft", Tier.T1)
