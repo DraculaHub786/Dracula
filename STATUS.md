@@ -137,9 +137,9 @@ Commands run in this repository, in this order. Full output in `docs/baseline/`.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T1.1 `dracula/contract.py` — `TaskContract`, `build_contract` | not started | | | |
-| T1.2 `effects` field on `Tool` | not started | | | |
-| T1.3 Contract gate in the orchestrator | not started | | | |
+| T1.1 `dracula/contract.py` — `TaskContract`, `build_contract` | verified | commit `06dbbc0`; `src/jarvis/dracula/{effects,contract}.py`. `build_contract(utterance, intents)` takes the utterance and rule-parsed intents and **no other input** — asserted by a signature check. Effects derive from the utterance alone, so a hostile intent cannot widen them. Hindi (भेजो) and Marathi (पाठवा) send words tested. `tests/dracula/test_contract.py` (17 checks). | **passed** | not run |
+| T1.2 `effects` field on `Tool` | verified | commit `06dbbc0`; one table in `src/jarvis/tools/registry.py`, populated before any `@tool` runs. All 29 offered + 3 restricted tools declared; `tools_missing_effects()` returns `[]`. `tests/dracula/test_effects.py` (71 checks) cross-checks `sensitive` against `ALWAYS_CONFIRM` — **found `shell_run` declared safe while `sensitive=True`**. | **passed** | not run |
+| T1.3 Contract gate in the orchestrator | verified | commit `9fb7e7f`; `src/jarvis/dracula/gate.py`, called from `_execute`, `run_headless` and the fast path **before** the policy tiers. `tests/dracula/test_gate.py` (47 checks) proves a page-suggested `browser_click` is refused and the user's own click passes. **Found `ui_type` over-strict**: it declared `click` and so refused "type hello". | **passed** | not run |
 | T1.4 Taint interplay | not started | | | |
 | T1.5 Credential rules | not started | | | |
 | T1.6 Kill test | not started | | | |

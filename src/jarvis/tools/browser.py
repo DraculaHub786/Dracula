@@ -61,13 +61,18 @@ _SNAPSHOT_JS = r"""
 """
 
 # SEC-11: fields Jarvis refuses to fill.
+#
+# `type=password` is the common case but not the only one: a page can ask for a password in a
+# `type=text` field, and browsers expose that through `autocomplete` and the field's name. The
+# name check is last so a payment or one-time-code field gets its specific message first.
 _FIELD_CHECK_JS = r"""
 (el) => {
   const blob = [el.type, el.name, el.id, el.autocomplete, el.getAttribute('aria-label'), el.placeholder]
     .filter(Boolean).join(' ').toLowerCase();
   if (el.type === 'password') return 'password';
-  if (/\bcc-|card.?number|cardnumber|cvv|cvc|security.?code|iban|routing|account.?number/.test(blob)) return 'payment';
   if (/one.?time|otp|verification.?code|2fa|passcode|\bssn\b|social.?security|passport/.test(blob)) return 'secret';
+  if (/\bcc-|card.?number|cardnumber|cvv|cvc|security.?code|iban|routing|account.?number/.test(blob)) return 'payment';
+  if (/(^|[^a-z])(passphrase|password|passwd|passw|pwd)([^a-z]|$)/.test(blob)) return 'password';
   return '';
 }
 """
