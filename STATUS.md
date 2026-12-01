@@ -1,6 +1,8 @@
 # Status
 
-Next action: **Stage 2, plus two human confirmations Stage 1 still needs.** Stage 1 is complete in code and tests — T1.1 to T1.8 all `verified`, **548 tests passing**, lint clean. What remains is the part a test cannot supply: nobody has watched hostile page text produce the warning notice in the running HUD (T1.7), and `jarvis audit verify` has not been run against a database that recorded a real session's tools (T1.8). Until a person does those, both are proved-by-test and nothing more. Stage 0's gate is unchanged: T0.6 stays `in progress` because "CI is green on both" cannot be run from this machine, and T0.3's upstream licence issue needs your GitHub account.
+Next action: **T2.3, the NLU pack engine.** Stage 1 is complete in code and tests — T1.1 to T1.8 all `verified`. Stage 2 has begun: T2.1 and T2.2 are code-complete and **607 tests pass**, lint clean, but both are `unit-tested only`, not `verified`. The tests prove the transcript layer and the outgoing wire format; no microphone has heard Hindi, and no Hindi key has been sent to a real endpoint. T2.5 (`scripts/eval_stt.py`) is what converts those two claims into measurements, and it cannot run before the packs exist.
+
+Still open from earlier stages, none of them a code problem: nobody has watched hostile page text produce the warning notice in the running HUD (T1.7), `jarvis audit verify` has not run against a real session's database (T1.8), T0.6 stays `in progress` because "CI is green on both" cannot be run from this machine, and T0.3's upstream licence issue needs your GitHub account.
 
 This is the honesty ledger. A task is **verified** only when its "Done when" check ran and passed. A feature that touches the real machine also needs a person to confirm it. States are exactly: `not started`, `in progress`, `unit-tested only`, `verified`, `blocked`.
 
@@ -150,8 +152,8 @@ Commands run in this repository, in this order. Full output in `docs/baseline/`.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T2.1 Wake word — Unicode, Devanagari, multilingual model | not started | | | |
-| T2.2 Speech engines — language per request | not started | | | |
+| T2.1 Wake word — Unicode, Devanagari, multilingual model | unit-tested only | commit `f56f4b5`. `dracula/text.py` (Unicode tokeniser), `dracula/names.py` (Devanagari consonant skeletons), `dracula/languages.py` (model / request language / reply language kept apart). `tests/dracula/test_wake_unicode.py`, 43 checks, including the three named transcripts verbatim. **Found:** `re.findall(r'\w+', 'ड्रैकुला')` returns `['ड','र','क','ल']` — every matra is category Mn, so `\w` and `str.isalnum()` both split the word and the name matcher could never fire. **Found:** a configured name that is neither `jarvis` nor `dracula` was unmatchable, because the one-edit branch demanded a first letter of j, g or c. | **unit-tested only** — no microphone has heard any of it | not run |
+| T2.2 Speech engines — language per request | unit-tested only | commit `a4600ed`. Five hard-coded `"en"` labels removed from `speech.py` — one per engine. `dracula/languages.py:engine_code()` returns `""` for detect, deliberately distinct from `"en"`, because conflating the two *was* the bug. `tests/dracula/test_speech_language.py`, 16 checks, asserts the outgoing request body and params rather than a local variable. **Regression found and fixed in the same change:** Riva has no detection setting, so its unset default stays `en-US`; the measured English path is pinned by `tests/test_nvidia_speech.py`. | **unit-tested only** — no real Hindi request made | not run |
 | T2.3 Pack engine `dracula/nlu/` | not started | | | |
 | T2.4 Language choice per utterance | not started | | | |
 | T2.5 `scripts/eval_stt.py` | not started | | | |
