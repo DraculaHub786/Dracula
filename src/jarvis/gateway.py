@@ -123,9 +123,13 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                                                                   "wake_aliases", "stt_model", "corrections",
                                                                   "trained_at", "tts_voice", "wake_listen", "stt_engine",
                                                                   "stt_cloud_model", "tts_engine", "tts_cloud_model",
-                                                                  "tts_cloud_voice",
+                                                                  "tts_cloud_voice", "language",
                                                                   "listen_window_s", "listen_pause_s"}:
                 raise ValueError("invalid voice settings")
+            if "language" in value:
+                from .dracula.languages import BY_CODE
+                if value["language"] != "auto" and value["language"] not in BY_CODE:
+                    raise ValueError(f"voice.language must be 'auto' or one of {', '.join(sorted(BY_CODE))}")
             if "wake_sensitivity" in value and not (isinstance(value["wake_sensitivity"], int | float)
                                                     and 0.1 <= value["wake_sensitivity"] <= 0.85):
                 raise ValueError("wake_sensitivity must be 0.1–0.85")
@@ -151,7 +155,12 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             if "tts_voice" in value and not (isinstance(value["tts_voice"], str)
                                              and re.fullmatch(r"[\w ()\-.,]{0,80}", value["tts_voice"])):
                 raise ValueError("invalid voice name")
-            if "stt_model" in value and value["stt_model"] not in ("tiny.en", "base.en", "small.en"):
+            # Multilingual models are needed once a non-English language is selected (T2.1), so
+            # this is no longer the .en family alone. Matched as a Whisper name rather than against
+            # a fixed list, so a model the user has already downloaded is not rejected.
+            if "stt_model" in value and not (isinstance(value["stt_model"], str)
+                                             and re.fullmatch(r"(tiny|base|small|medium|large)(\.en)?(-v\d+)?",
+                                                              value["stt_model"])):
                 raise ValueError("unknown speech model")
             if "corrections" in value and not (isinstance(value["corrections"], dict) and len(value["corrections"]) <= 150
                                                and all(isinstance(k, str) and isinstance(v, str)
@@ -565,7 +574,9 @@ class Hub:
             aliases.insert(0, custom_name.replace(".", "").strip())
         self.wake.apply(bool(voice.get("wake_word")), float(voice.get("wake_sensitivity", 0.5)),
                         aliases, str(voice.get("stt_model") or "base.en"),
-                        voice.get("corrections") or {})
+                        voice.get("corrections") or {},
+                        language=str(voice.get("language") or "auto"),
+                        wake_name=custom_name)
         self._wake_ack = (bool(voice.get("wake_ack", True)), str(voice.get("wake_reply", "Yes?")),
                           str(voice.get("tts_voice") or ""))
         self._ui_speaks = bool(voice.get("speak"))

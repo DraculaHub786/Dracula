@@ -27,6 +27,9 @@ from pathlib import Path
 from typing import Any
 
 from .config import DATA_DIR
+from .dracula import languages as lang
+from .dracula import names as _names
+from .dracula import text as textlib
 from .voice_training import apply_corrections
 from .voiceprint import Voiceprint, trim
 
@@ -102,60 +105,46 @@ def load_stt(name: str = STT_MODEL) -> Any:
     return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4, download_root=str(STT_DIR))
 
 
-# How speech models spell "Jarvis" for different voices and accents. Anything within one letter of
-# "jarvis" is also accepted (see _is_name), and the user can teach further spellings by calibrating.
-NAME_SPELLINGS = frozenset({
-    "jarvis", "jervis", "jarvus", "jarves", "jarvas", "jarviss", "jarvish", "jarviz", "jarwis", "javis",
-    "jarvice", "jarvys", "jarvies", "jarbis", "jarfis", "jorvis", "jurvis", "charvis", "djarvis", "zarvis",
-})
-_NOT_NAMES = frozenset({"travis", "jarvik", "marvin", "service", "nervous", "harvest", "jars", "jarring",
-                        "jeeves", "chafes", "chavez", "javas", "jobs", "jabs"})
-# The sound of the name rather than its spelling: j/ch, an open vowel, an optional r/n/l, v/b/f, a vowel, s.
-# Covers what speech models write for accented voices ("Janvas", "Jarbis", "Charvis", "Jaavis", "Jalvis").
-_NAME_SOUND = re.compile(r"^(?:j|dj|zh|ch)[aeou]+h?[rnl]{0,2}[vbf]+[aeiouy]+(?:s|ss|z|sh|ce|se|x)$")
-# The name written as two words ("jar this", "jar vis"), keyed by the first word.
-_SPLIT_NAMES = {"jar": {"vis", "this", "viss", "vice", "wis", "bis", "fis", "us"},
-                "char": {"vis", "this", "vice"}, "ja": {"vis", "vice"}, "jah": {"vis", "vice"},
-                "jarv": {"is", "us"}, "jarve": {"is", "us"}}
-_GREETINGS = frozenset({"hey", "hi", "hello", "ok", "okay", "yo", "hay", "a", "eh", "oh"})
-_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+# The spelling and sound tables now live in dracula/names.py, because the name has to be
+# recognised in two scripts and the wake word is not the only caller. These aliases are kept
+# because they are part of this module's published surface and the existing tests import them.
+NAME_SPELLINGS = _names._LATIN_SPELLINGS["jarvis"]
+_NOT_NAMES = _names._NOT_NAMES
+_GREETINGS = _names._GREETINGS
+_DEFAULT_NAMES = _names.WakeNames.from_setting("J.A.R.V.I.S")
 
 
-def _within_one_edit(word: str, target: str = "jarvis") -> bool:
-    if word == target:
-        return True
-    if abs(len(word) - len(target)) > 1:
-        return False
-    if len(word) == len(target):
-        return sum(a != b for a, b in zip(word, target, strict=True)) == 1
-    short, long = (word, target) if len(word) < len(target) else (target, word)
-    return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
-
-
-def _is_name(word: str) -> bool:
-    word = word.lower()
-    word = word.removesuffix("'s")
-    if word in _NOT_NAMES:
-        return False
-    if word in NAME_SPELLINGS or (len(word) >= 5 and word[0] in "jgc" and _within_one_edit(word)):
-        return True
-    return 5 <= len(word) <= 9 and _NAME_SOUND.match(word) is not None
+def _is_name(word: str, names: _names.WakeNames | None = None) -> bool:
+    """Whether one token is the assistant's name, in any accepted script or spelling."""
+    return (names or _DEFAULT_NAMES).matches(word)
 
 
 def normalise_phrase(text: str) -> str:
-    """Lower-case words only, single-spaced: the form aliases are stored and compared in."""
-    return " ".join(m.group(0).lower() for m in _WORD_RE.finditer(text))
+    """Lower-case words only, single-spaced: the form aliases are stored and compared in.
+
+    Unicode-aware. The old ``_WORD_RE`` was ``[A-Za-z]+``, so ``normalise_phrase("ड्रैकुला")``
+    returned the empty string - a Devanagari alias could never be stored or matched.
+    """
+    return " ".join(token.lower for token in textlib.words(textlib.normalise(text)))
 
 
-def find_wake(text: str, aliases: tuple[str, ...] = ()) -> tuple[bool, str]:
+def find_wake(text: str, aliases: tuple[str, ...] = (),
+              names: _names.WakeNames | None = None) -> tuple[bool, str]:
     """Does the transcript contain the wake word, and what is being asked?
 
     The name may come anywhere: "Jarvis, open Chrome", "open Chrome, Jarvis" and "can you, Jarvis, open
     Chrome" all give the request "open Chrome" (the name and a greeting before it are taken out).
     `aliases` are extra spellings learned from the user's own voice (normalised phrases of 1-3 words).
+
+    Tokens come from ``dracula.text.words``, which keeps a Devanagari vowel sign attached to its
+    letter. Under the old ``[A-Za-z]+`` regex the transcript "ड्रैकुला Chrome खोलो" produced no
+    token for the name at all, so a Hindi speaker could not wake the assistant however clearly
+    they said it.
     """
-    words = list(_WORD_RE.finditer(text))
-    lowered = [w.group(0).lower() for w in words]
+    wake_names = names or _DEFAULT_NAMES
+    folded = textlib.normalise(text)
+    tokens = textlib.words(folded)
+    lowered = [token.lower for token in tokens]
     hit: tuple[int, int] | None = None  # (index of first word of the name, number of words it spans)
     for i, word in enumerate(lowered):
         for alias in aliases:
@@ -163,18 +152,18 @@ def find_wake(text: str, aliases: tuple[str, ...] = ()) -> tuple[bool, str]:
             if parts and lowered[i:i + len(parts)] == parts:
                 hit = (i, len(parts))
                 break
-        if hit is None and _is_name(word):
+        if hit is None and wake_names.matches(tokens[i].text):
             hit = (i, 1)
-        if hit is None and i + 1 < len(lowered) and lowered[i + 1] in _SPLIT_NAMES.get(word, ()):
+        if hit is None and i + 1 < len(lowered) and wake_names.split_span(tokens[i].text, tokens[i + 1].text):
             hit = (i, 2)
         if hit:
             break
     if hit is None:
         return False, ""
     first, span = hit
-    cut_from = first - 1 if first >= 1 and lowered[first - 1] in _GREETINGS else first
-    before = text[:words[cut_from].start()]
-    after = text[words[first + span - 1].end():]
+    cut_from = first - 1 if first >= 1 and wake_names.is_greeting(tokens[first - 1].text) else first
+    before = folded[:tokens[cut_from].start]
+    after = folded[tokens[first + span - 1].end:]
     after = after.removeprefix("'s")
     before, after = before.strip(" .,!?;:-"), after.strip(" .,!?;:-")
     command = f"{before} {after}" if before and after else before or after
@@ -187,26 +176,43 @@ def loose_wake(text: str) -> tuple[bool, str]:
     Idle speech scores about 0.00-0.02 on that model and an accented "hey Jarvis" 0.14-0.45, so the score is
     most of the evidence; the words only have to be compatible: a short phrase, or a j/ch/g/y/z word near the start.
     """
-    words = list(_WORD_RE.finditer(text))
-    lowered = [w.group(0).lower() for w in words]
+    tokens = textlib.words(textlib.normalise(text))
+    lowered = [token.lower for token in tokens]
     if not lowered:
         return False, ""
     for i, word in enumerate(lowered[:3]):
         if len(word) >= 4 and word not in _NOT_NAMES and (word[0] in "jgyz" or word.startswith(("ch", "dj"))):
-            return True, re.sub(r"\s+", " ", text[words[i].end():]).strip(" .,!?;:-")
+            return True, re.sub(r"\s+", " ", text[tokens[i].end:]).strip(" .,!?;:-")
     return (True, "") if len(lowered) <= 3 else (False, "")
 
 
-def match_wake(text: str, aliases: tuple[str, ...], hint: float) -> tuple[bool, str]:
+def match_wake(text: str, aliases: tuple[str, ...], hint: float,
+               names: _names.WakeNames | None = None) -> tuple[bool, str]:
     """The name by its words; failing that, by the wake model's score plus roughly compatible words."""
-    woke, command = find_wake(text, aliases)
+    woke, command = find_wake(text, aliases, names)
     if not woke and hint >= BACKED_SCORE:
         return loose_wake(text)
     return woke, command
 
 
-def transcribe(stt: Any, pcm: Any) -> str:
-    """int16 mono 16 kHz → text. The level is normalised first because laptop array mics are very quiet."""
+def transcribe(stt: Any, pcm: Any, language: str | None = "en") -> str:
+    """int16 mono 16 kHz → text. The level is normalised first because laptop array mics are very quiet.
+
+    `language` is what the model in hand can accept (see dracula/languages.py): ``"en"`` for an
+    English-only model, the user's code or ``None`` (detect) for a multilingual one. The
+    inherited version hard-coded ``"en"`` here, which is why Hindi speech came back as English
+    whatever the settings said.
+    """
+    return transcribe_detailed(stt, pcm, language)[0]
+
+
+def transcribe_detailed(stt: Any, pcm: Any, language: str | None = "en") -> tuple[str, str]:
+    """As `transcribe`, also returning the language the model reported hearing ("" if unknown).
+
+    The detected code feeds T2.4: the reply comes back in the language that was spoken, which is
+    not necessarily the one configured. It is the model's own answer, so `languages.reply_language`
+    treats it as a hint rather than trusting it blindly.
+    """
     import numpy as np
 
     audio = pcm.astype(np.float32)
@@ -214,9 +220,10 @@ def transcribe(stt: Any, pcm: Any) -> str:
     # No prompt or hotwords: measured on base.en, either one makes the model treat a leading "Jarvis" as
     # already said and drop it ("Jarvis, good morning" -> "Good morning"), which defeats the wake word.
     beam = 5 if len(audio) < SAMPLE_RATE * 3 else 2  # short clips are cheap: search harder for the right words
-    segments, _info = stt.transcribe(audio, language="en", beam_size=beam, vad_filter=False,
-                                     condition_on_previous_text=False, without_timestamps=True)
-    return " ".join(s.text.strip() for s in segments).strip()
+    segments, info = stt.transcribe(audio, language=language, beam_size=beam, vad_filter=False,
+                                    condition_on_previous_text=False, without_timestamps=True)
+    text = " ".join(s.text.strip() for s in segments).strip()
+    return text, str(getattr(info, "language", "") or "")
 
 
 class SpeechSegmenter:
@@ -309,6 +316,9 @@ class WakeListener:
         self.aliases: tuple[str, ...] = ()  # extra spellings of the name learned from the user's voice
         self.model_name = STT_MODEL  # the speech model that suits this user's voice (chosen by voice training)
         self.corrections: dict[str, str] = {}  # words this voice is misheard as → the intended word
+        self.language = "auto"  # what to tell the recogniser: a code, or "auto" to let it detect (T2.1/T2.4)
+        self.wake_names = _DEFAULT_NAMES  # the spellings that wake it, built from the assistant's name
+        self.heard_language = ""  # the code the model reported for the last utterance ("" if it did not say)
         self._training: Callable[[Any, str], None] | None = None  # set while a training run is reading
         self._calibration: dict[str, Any] | None = None
         self._early_at = 0.0  # when the current utterance's early wake fired (0 = none pending)
@@ -338,9 +348,16 @@ class WakeListener:
                 "voiceprint": len(self.voiceprint.templates)}
 
     def apply(self, enabled: bool, sensitivity: float, aliases: tuple[str, ...] | list[str] = (),
-              model: str = STT_MODEL, corrections: dict[str, str] | None = None) -> None:
+              model: str = STT_MODEL, corrections: dict[str, str] | None = None,
+              language: str = "auto", wake_name: str = "") -> None:
         self.aliases = tuple(a for a in (normalise_phrase(x) for x in aliases) if a)
         self.corrections = dict(corrections or {})
+        self.language = language or "auto"
+        self.wake_names = _names.WakeNames.from_setting(wake_name)
+        # A model that cannot speak the chosen language is replaced, not used: switching to Hindi
+        # while base.en is loaded leaves a recogniser that cannot hear the user, which looks
+        # exactly like the wake word being broken.
+        model = lang.resolve_model(self.language, model)
         if model != self.model_name:
             self.model_name = model
             if self._thread is not None and self._thread.is_alive():
@@ -408,6 +425,17 @@ class WakeListener:
         self.voiceprint = Voiceprint()
         self._notify()
 
+    def request_language(self) -> str | None:
+        """What to pass as ``language=`` for the model currently loaded."""
+        return lang.request_language(self.model_name, self.language)
+
+    def _transcribe(self, stt: Any, pcm: Any) -> str:
+        """Transcribe with the right language for the loaded model, remembering what it heard."""
+        text, heard = transcribe_detailed(stt, pcm, self.request_language())
+        if heard:
+            self.heard_language = heard
+        return text
+
     def _by_sound(self, stt: Any, pcm: Any) -> tuple[bool, str]:
         """The owner's name by sound. Returns (matched, the rest of what was said)."""
         found = self.voiceprint.match(pcm) if self.voiceprint else None
@@ -421,7 +449,7 @@ class WakeListener:
         for piece in (pcm[:int(start_s * SAMPLE_RATE)], pcm[int(end_s * SAMPLE_RATE):]):
             piece = trim(piece)
             if len(piece) >= 0.45 * SAMPLE_RATE:  # more than a stray syllable: words said around the name
-                parts.append(apply_corrections(transcribe(stt, piece), self.corrections).strip(" .,!?;:-"))
+                parts.append(apply_corrections(self._transcribe(stt, piece), self.corrections).strip(" .,!?;:-"))
         return True, " ".join(p for p in parts if p)
 
     def _calibration_step(self, text: str | None, pcm: Any = None) -> bool:
@@ -588,8 +616,8 @@ class WakeListener:
                     # wake-model match). Skipped while training, calibrating, listening, or right after a wake.
                     if (training is None and self._calibration is None and not self.capturing
                             and time.monotonic() - self._last_fire > COOLDOWN_S):
-                        text = apply_corrections(transcribe(stt, pcm), self.corrections)
-                        hit = match_wake(text, self.aliases, hint)[0]
+                        text = apply_corrections(self._transcribe(stt, pcm), self.corrections)
+                        hit = match_wake(text, self.aliases, hint, self.wake_names)[0]
                         if DEBUG_HEARD:
                             log.info("debug early look: score %.2f heard %r -> %s", hint, text[:80], hit)
                         if hit:
@@ -603,8 +631,8 @@ class WakeListener:
                 if kind == "partial":
                     # Words so far, for the live display. Only while Jarvis is listening for a request.
                     if self.capturing and utterances.qsize() == 0:
-                        text = apply_corrections(transcribe(stt, pcm), self.corrections)
-                        woke, rest = find_wake(text, self.aliases)
+                        text = apply_corrections(self._transcribe(stt, pcm), self.corrections)
+                        woke, rest = find_wake(text, self.aliases, self.wake_names)
                         so_far = " ".join([*self._capture_parts, (rest if woke else text).strip()]).strip()
                         self._deliver(0.0, so_far, "partial")
                     continue
@@ -615,7 +643,7 @@ class WakeListener:
                     except Exception as exc:
                         log.warning("cloud speech-to-text failed, using the local model: %s", str(exc)[:160])
                 if not text:
-                    text = transcribe(stt, pcm)
+                    text = self._transcribe(stt, pcm)
                 self.utterances += 1
                 if training is not None:
                     training(pcm, text)  # a training run is reading: nothing wakes, nothing is corrected
@@ -623,7 +651,7 @@ class WakeListener:
                 if self._calibration_step(text, pcm):
                     continue
                 text = apply_corrections(text, self.corrections)
-                woke, command = match_wake(text, self.aliases, 0.0 if self.capturing else hint)
+                woke, command = match_wake(text, self.aliases, 0.0 if self.capturing else hint, self.wake_names)
                 if not woke and not self.capturing and time.monotonic() - self._last_fire > COOLDOWN_S:
                     woke, command = self._by_sound(stt, pcm)
                 if DEBUG_HEARD and (woke or len(text.split()) <= 6):

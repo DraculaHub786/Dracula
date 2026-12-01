@@ -86,6 +86,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "voice": {"speak": False, "auto_send": True, "quiet_ms": 1200,
               "wake_word": False, "wake_sensitivity": 0.5, "wake_keys": "",
               "wake_ack": True, "wake_reply": "Yes?", "wake_aliases": [],
+              # "auto" lets the recogniser detect the language. A specific code ("hi", "mr") is
+              # honoured only by a multilingual model; languages.resolve_model swaps an
+              # English-only model out rather than loading one that cannot hear the user (T2.1).
+              "language": "auto",
               "stt_model": "base.en", "corrections": {}, "trained_at": None,
               "tts_voice": "",  # "" = the first installed male English voice
               "wake_listen": True,  # after the name, keep listening for the whole request
