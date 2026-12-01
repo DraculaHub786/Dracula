@@ -56,7 +56,13 @@ def main() -> None:
     parser.add_argument("--doctor", action="store_true",
                         help="check what works on this computer and print a report, then exit")
     parser.add_argument("--json", action="store_true", help="with --doctor: print the report as JSON")
+    sub = parser.add_subparsers(dest="command")
+    audit_parser = sub.add_parser("audit", help="check the tamper-evident audit log (T1.8)")
+    audit_parser.add_argument("action", choices=["verify"], help="verify: recompute every MAC in the chain")
+    audit_parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args()
+    if getattr(args, "command", None) == "audit":
+        sys.exit(_audit_verify(as_json=getattr(args, "json", False)))
     if args.doctor:
         from . import doctor
 
@@ -198,6 +204,36 @@ def main() -> None:
         hotkeys.stop()
         server.should_exit = True
         server_thread.join(timeout=8)
+
+
+def _audit_verify(*, as_json: bool = False) -> int:
+    """`jarvis audit verify`: recompute the audit chain and report the first break.
+
+    Returns a process exit code: 0 only when every row verifies. A chain that is intact but
+    partly unsealed exits 2, because "could not check" must not be reported as success.
+    """
+    import json
+
+    ensure_dirs()
+    store = Store(DB_PATH)
+    try:
+        report = store.verify_audit()
+    finally:
+        store.close()
+    if as_json:
+        print(json.dumps({
+            "total": report.total, "sealed": report.sealed, "unsealed": report.unsealed,
+            "first_bad_id": report.first_bad_id, "reason": report.reason,
+            "intact": report.intact, "ok": report.ok, "summary": report.summary(),
+        }, indent=2))
+    else:
+        print(report.summary())
+        if report.first_bad_id is not None:
+            print(f"Open the Audit view in the HUD and check what ran around row {report.first_bad_id}.",
+                  file=sys.stderr)
+    if not report.intact:
+        return 1
+    return 0 if report.ok else 2
 
 
 def _toggle_max(win: Any, ref: dict[str, Any]) -> None:

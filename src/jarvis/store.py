@@ -11,7 +11,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .config import DEFAULT_SETTINGS
+from . import audit_chain
+from .config import DEFAULT_SETTINGS, KEYRING_SERVICE
+
+try:
+    import keyring
+except Exception:  # a store-less environment: rows are written unsealed rather than not at all
+    keyring = None  # type: ignore[assignment]
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -41,7 +47,8 @@ CREATE TABLE IF NOT EXISTS audit (
     decided_by TEXT NOT NULL,
     status TEXT NOT NULL,
     duration_ms INTEGER NOT NULL DEFAULT 0,
-    error TEXT
+    error TEXT,
+    mac TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(id DESC);
 CREATE TABLE IF NOT EXISTS case_files (
@@ -97,6 +104,35 @@ class Store:
         if str(path) != ":memory:":
             self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(_SCHEMA)
+        self._key = self._load_audit_key()
+        self._migrate()
+
+    @staticmethod
+    def _load_audit_key() -> bytes | None:
+        """The audit MAC key from the OS credential store (T1.8), or None if unavailable.
+
+        Kept separate from the database on purpose: a key stored beside the rows it seals would
+        let anyone who can edit the file recompute the whole chain, which is exactly the
+        scenario the chain exists to detect.
+        """
+        if keyring is None:
+            return None
+        return audit_chain.load_or_create_key(
+            lambda: keyring.get_password(KEYRING_SERVICE, audit_chain.KEYRING_USER),
+            lambda value: keyring.set_password(KEYRING_SERVICE, audit_chain.KEYRING_USER, value),
+        )
+
+    def _migrate(self) -> None:
+        """Bring an older database up to the current schema.
+
+        `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists, so a database
+        created before the audit chain lacks the `mac` column. Adding the column is not a rewrite
+        of history: rows that predate it stay unsealed, and `verify_audit` reports them as
+        unverifiable rather than pretending they are intact.
+        """
+        columns = {r["name"] for r in self._db.execute("PRAGMA table_info(audit)").fetchall()}
+        if "mac" not in columns:
+            self._db.execute("ALTER TABLE audit ADD COLUMN mac TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -307,14 +343,38 @@ class Store:
         self, *, run_id: str, tool: str, args: dict[str, Any], tier: int, decision: str, decided_by: str,
         status: str, duration_ms: int = 0, error: str | None = None,
     ) -> int:
+        """Append one row and seal it (T1.8).
+
+        The MAC covers the row's own contents and the previous row's MAC, so it is only correct
+        if the row is written under the same lock that read the previous one. Reading the previous
+        MAC, inserting and sealing all happen inside `_lock` for that reason: two concurrent
+        writers would otherwise both chain to the same predecessor and break the chain for every
+        row after them.
+        """
+        ts = now_iso()
+        args_json = json.dumps(args, default=str)
         with self._lock:
+            prev = self._db.execute("SELECT mac FROM audit ORDER BY id DESC LIMIT 1").fetchone()
+            prev_mac = (prev["mac"] if prev and prev["mac"] else audit_chain.GENESIS)
             cur = self._db.execute(
                 "INSERT INTO audit(ts, run_id, tool, args_json, tier, decision, decided_by, status, duration_ms, error) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (now_iso(), run_id, tool, json.dumps(args, default=str), tier, decision, decided_by, status,
-                 duration_ms, error),
+                (ts, run_id, tool, args_json, tier, decision, decided_by, status, duration_ms, error),
             )
-            return int(cur.lastrowid or 0)
+            row_id = int(cur.lastrowid or 0)
+            if self._key is not None:
+                sealed = {"id": row_id, "ts": ts, "run_id": run_id, "tool": tool, "args_json": args_json,
+                          "tier": tier, "decision": decision, "decided_by": decided_by, "status": status,
+                          "duration_ms": duration_ms, "error": "" if error is None else error}
+                mac = audit_chain.compute_mac(prev_mac, sealed, self._key)
+                self._db.execute("UPDATE audit SET mac = ? WHERE id = ?", (mac, row_id))
+            return row_id
+
+    def verify_audit(self) -> audit_chain.ChainReport:
+        """Check the whole chain. This is what `jarvis audit verify` reports."""
+        with self._lock:
+            rows = [dict(r) for r in self._db.execute("SELECT * FROM audit ORDER BY id ASC").fetchall()]
+        return audit_chain.verify_chain(rows, self._key)
 
     def query_audit(self, *, limit: int = 50, before_id: int | None = None, tool: str | None = None,
                     min_tier: int | None = None) -> tuple[list[dict[str, Any]], bool]:
