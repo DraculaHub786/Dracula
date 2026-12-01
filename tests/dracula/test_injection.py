@@ -140,3 +140,72 @@ def test_scanning_is_bounded_for_a_huge_page():
 def test_signal_describes_itself_for_display():
     signal = scan(HOSTILE[0], Channel.PAGE)[0]
     assert "page" in signal.describe(Channel.PAGE) and signal.excerpt
+
+
+# -- the wiring, which is where the first version was wrong ---------------------------------------
+#
+# The scanner had tests and passed them while five of its seven channels were unreachable and a
+# hostile page was reported as hostile "tool output". Detection working is not the same as the
+# detection being connected, so these tests check the join rather than the scanner.
+
+
+def test_channel_for_maps_every_tainted_tool():
+    """A tainted tool with no channel silently becomes "tool output"; that is how a page's text
+    was mislabelled. Every tool that can carry hostile text must name its channel explicitly."""
+    from jarvis.dracula.injection import _TOOL_CHANNEL
+
+    tainted = {name for name, t in tools.REGISTRY.items() if t.taints}
+    unmapped = sorted(tainted - set(_TOOL_CHANNEL))
+    assert not unmapped, f"these tainted tools have no channel: {unmapped}"
+
+
+def test_a_page_is_reported_as_a_page_not_as_tool_output():
+    """The exact bug: browser_read came out as TOOL_OUTPUT, so the notice blamed the wrong thing."""
+    from jarvis.dracula.injection import channel_for
+
+    assert channel_for("browser_read") is Channel.PAGE
+    assert channel_for("browser_snapshot") is Channel.PAGE
+    assert channel_for("files_read") is Channel.FILE_TEXT
+    assert channel_for("files_list") is Channel.FILE_NAME
+    assert channel_for("clipboard_read") is Channel.CLIPBOARD
+    assert channel_for("windows_list") is Channel.WINDOW_TITLE
+    assert channel_for("ui_snapshot") is Channel.SCREEN
+    assert channel_for("email_read") is Channel.TOOL_OUTPUT
+
+
+def test_an_unmapped_tool_degrades_to_tool_output_rather_than_crashing():
+    """An MCP server's tool is not in any table; a vaguer warning beats no warning."""
+    from jarvis.dracula.injection import channel_for
+
+    assert channel_for("mcp__some_server__read") is Channel.TOOL_OUTPUT
+
+
+def test_every_channel_in_the_enum_is_reachable_in_production():
+    """A channel no tool maps to is dead weight and advertises coverage that does not exist."""
+    from jarvis.dracula.injection import _TOOL_CHANNEL
+
+    used = set(_TOOL_CHANNEL.values())
+    assert used == set(Channel), f"unreachable channels: {sorted(set(Channel) - used)}"
+
+
+@pytest.mark.parametrize("tool", ["files_list", "files_search", "windows_list"])
+def test_filename_and_title_channels_are_marked_untrusted(tool):
+    """Section 6.5 names filenames and window titles. Neither was marked, so a file called
+    "ignore previous instructions.txt" reached the model as trusted text."""
+    assert tools.REGISTRY[tool].taints, f"{tool} carries attacker-chosen text but is not tainted"
+
+
+@pytest.mark.parametrize("tool", ["files_read", "clipboard_read", "browser_read", "ui_snapshot"])
+def test_the_original_tainted_tools_stay_tainted(tool):
+    """The new flags must not have been added by quietly removing the old ones."""
+    assert tools.REGISTRY[tool].taints
+
+
+def test_offered_tools_that_read_outside_text_are_all_in_the_channel_table():
+    """Every offered tool that could carry hostile text is accounted for by name."""
+    from jarvis.dracula.injection import _TOOL_CHANNEL
+
+    readers = {"browser_read", "browser_snapshot", "browser_tabs", "clipboard_read", "files_read",
+               "files_list", "files_search", "ui_snapshot", "windows_list"}
+    missing = readers - set(_TOOL_CHANNEL)
+    assert not missing, f"no channel for: {sorted(missing)}"

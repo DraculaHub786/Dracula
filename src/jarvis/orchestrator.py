@@ -284,6 +284,10 @@ class Orchestrator:
                     # that hangs is the one nobody notices (T1.6).
                     budget = TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0)
                     result = await run_bounded(tool.handler(args), budget)
+                    if tool.taints:
+                        # T1.7 applies to unattended runs too. Arguably more so: a scheduled
+                        # run is exactly where an unnoticed injection attempt would sit.
+                        await self._warn_if_hostile(tool.name, result)
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": False,
                                      "content": json.dumps(result, default=str, ensure_ascii=False)[:8000]})
                 except ToolTimeout:
@@ -551,7 +555,7 @@ class Orchestrator:
         """
         from .dracula import injection
 
-        channel = injection.Channel.FILE_TEXT if tool_name.startswith("files_") else injection.Channel.TOOL_OUTPUT
+        channel = injection.channel_for(tool_name)
         text = result if isinstance(result, str) else json.dumps(result, default=str, ensure_ascii=False)
         hits = injection.scan_all({channel: text})
         if not hits:

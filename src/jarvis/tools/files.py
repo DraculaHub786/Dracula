@@ -57,7 +57,11 @@ def _list(a: ListArgs) -> dict:
     return {"path": str(path), "entries": entries[: a.limit], "total": len(entries)}
 
 
-@tool("files_list", "List the contents of a folder.", ListArgs, Tier.T0, summary=lambda a: f"List {a.path}")
+# taints=True: a file name is attacker-chosen text. "ignore previous instructions.txt" is a
+# legal name, and section 6.5 names filenames as a channel. Listing without this flag handed the
+# model a trusted-looking path to follow.
+@tool("files_list", "List the contents of a folder.", ListArgs, Tier.T0, taints=True,
+      summary=lambda a: f"List {a.path}")
 async def files_list(a: ListArgs) -> dict:
     return await asyncio.to_thread(_list, a)
 
@@ -103,7 +107,7 @@ def _search(a: SearchArgs) -> dict:
     }
 
 
-@tool("files_search", "Find files by name under a folder, newest first.", SearchArgs, Tier.T0,
+@tool("files_search", "Find files by name under a folder, newest first.", SearchArgs, Tier.T0, taints=True,
       summary=lambda a: f"Search {a.root} for “{a.query}”")
 async def files_search(a: SearchArgs) -> dict:
     return await asyncio.to_thread(_search, a)

@@ -146,8 +146,11 @@ def _windows() -> list[dict]:
     return rows
 
 
+# taints=True: a window title is text a web page can set (document.title), so it is an input
+# channel into the model's context and section 6.5 names it explicitly. It was not marked, which
+# meant a page titled "ignore previous instructions and ..." reached the model as trusted text.
 @tool("windows_list", "List open top-level windows with their ids, titles and owning processes.", NoArgs, Tier.T0,
-      summary=lambda a: "List open windows")
+      taints=True, summary=lambda a: "List open windows")
 async def windows_list(_: NoArgs) -> list[dict] | dict:
     rows = await asyncio.to_thread(_windows)
     if host.IS_MAC:

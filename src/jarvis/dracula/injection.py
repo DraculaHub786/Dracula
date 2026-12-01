@@ -114,6 +114,42 @@ def scan_all(sources: dict[Channel, str]) -> list[tuple[Channel, Signal]]:
     return hits
 
 
+# Every tainted tool's channel, declared explicitly. A prefix guess (`startswith("files_")`) was
+# the first attempt and it was wrong in a way the tests did not catch: browser_read came out as
+# "tool output", so a hostile page was reported as hostile tool output and the user was told the
+# wrong thing about where the danger came from. A table is dull and it is right.
+_TOOL_CHANNEL: dict[str, Channel] = {
+    # pages
+    "browser_read": Channel.PAGE, "browser_snapshot": Channel.PAGE, "browser_tabs": Channel.PAGE,
+    "chrome_get_content": Channel.PAGE, "chrome_run_js": Channel.PAGE, "web_read": Channel.PAGE,
+    # files: the contents, and separately the names
+    "files_read": Channel.FILE_TEXT, "git_diff": Channel.FILE_TEXT, "document_intake": Channel.FILE_TEXT,
+    "files_list": Channel.FILE_NAME, "files_search": Channel.FILE_NAME, "file_search": Channel.FILE_NAME,
+    # clipboard
+    "clipboard_read": Channel.CLIPBOARD, "clipboard_get": Channel.CLIPBOARD,
+    "clipboard_search": Channel.CLIPBOARD,
+    # the desktop: window titles, and the text read off the screen
+    "windows_list": Channel.WINDOW_TITLE, "ui_snapshot": Channel.SCREEN, "screen_search": Channel.SCREEN,
+    # mail and everything else
+    "email_read": Channel.TOOL_OUTPUT, "email_list": Channel.TOOL_OUTPUT,
+    "case_get": Channel.TOOL_OUTPUT, "case_list": Channel.TOOL_OUTPUT,
+    "music_lyrics": Channel.TOOL_OUTPUT, "note_search": Channel.TOOL_OUTPUT,
+    "deep_research": Channel.TOOL_OUTPUT, "regulatory_compare": Channel.TOOL_OUTPUT,
+    "uat_trace": Channel.TOOL_OUTPUT, "youtube_transcript": Channel.TOOL_OUTPUT,
+    "shell_run": Channel.TOOL_OUTPUT,
+}
+
+
+def channel_for(tool_name: str) -> Channel:
+    """Which channel a tool's output arrives through.
+
+    Falls back to TOOL_OUTPUT rather than raising: an MCP server's tool is not in the table, and
+    refusing to report on it because it is unrecognised would be the wrong failure - a notice
+    about "tool output" is less specific than it could be, not useless.
+    """
+    return _TOOL_CHANNEL.get(tool_name, Channel.TOOL_OUTPUT)
+
+
 def summarise(hits: list[tuple[Channel, Signal]]) -> str:
     """One sentence for a UI notice or an audit error field."""
     if not hits:
