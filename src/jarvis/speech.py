@@ -28,6 +28,7 @@ import httpx2 as httpx
 
 from . import secrets
 from .config import all_specs
+from .dracula import languages as lang
 
 log = logging.getLogger(__name__)
 
@@ -145,7 +146,7 @@ _riva_lock = threading.Lock()
 _riva_services: dict[tuple[str, str], Any] = {}  # (function id, key) -> a connected service, kept warm
 
 
-def _transcribe_riva(pcm: Any, key: str, model: str) -> str:
+def _transcribe_riva(pcm: Any, key: str, model: str, language: str = "") -> str:
     """One utterance through NVIDIA's hosted speech service (gRPC)."""
     if not key:
         raise RuntimeError("no key saved for nvidia")
@@ -163,9 +164,14 @@ def _transcribe_riva(pcm: Any, key: str, model: str) -> str:
             auth = riva.client.Auth(uri=NVIDIA_SPEECH_HOST, use_ssl=True, metadata_args=[
                 ["function-id", function_id], ["authorization", f"Bearer {key}"]])
             service = _riva_services[(function_id, key)] = riva.client.ASRService(auth)
+    # Riva has no "detect" setting, so an unset language stays at the measured English default
+    # rather than being omitted: T2.2 must not change English behaviour. A chosen language is
+    # sent as a region-qualified tag, which is what makes a Hindi request carry `hi-IN` instead
+    # of the `en-US` that used to go out for every utterance.
     config = riva.client.RecognitionConfig(
         encoding=riva.client.AudioEncoding.LINEAR_PCM, sample_rate_hertz=SAMPLE_RATE, audio_channel_count=1,
-        language_code="en-US", max_alternatives=1, enable_automatic_punctuation=True)
+        max_alternatives=1, enable_automatic_punctuation=True,
+        language_code=lang.bcp47(language) if language else "en-US")
     audio = pcm if isinstance(pcm, bytes | bytearray) else pcm.astype("<i2").tobytes()
     try:
         response = service.stub.Recognize(riva_asr_pb2.RecognizeRequest(config=config, audio=bytes(audio)),
@@ -214,8 +220,13 @@ def _synthesize_voicestudio(text: str, model: str = "", voice: str = "", client:
 
 
 def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: str = "",
-                    client: Any = None) -> str:
-    """Send one utterance to a single engine. Raises on any failure."""
+                    client: Any = None, language: str = "") -> str:
+    """Send one utterance to a single engine. Raises on any failure.
+
+    `language` is an ISO 639-1 code, or "" to let the engine detect. Every engine below has a way
+    to express "detect"; none of them needed to be told "en", which is what the inherited code did
+    and why Hindi transcription requests went out labelled English (T2.2).
+    """
     found = _engine(STT_ENGINES, engine_id, settings)
     if found is None or found[0].kind in ("local", "unavailable"):
         raise RuntimeError(f"{engine_id} is not a cloud speech-to-text engine")
@@ -227,7 +238,7 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
         raise RuntimeError("privacy mode is local-only")
     key = secrets.get_key(engine.id)
     if engine.kind == "riva":
-        return _transcribe_riva(pcm, key or "", model)
+        return _transcribe_riva(pcm, key or "", model, language)
     wav = to_wav(pcm)
     http = client or httpx.Client(timeout=TIMEOUT_S)
     try:
@@ -235,25 +246,35 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
             if not key and engine.id not in ("groq",):
                 raise RuntimeError(f"no key saved for {engine.id}")
             headers = {"Authorization": f"Bearer {key}"} if key else {}
+            # `language` omitted means detect. Whisper endpoints accept ISO 639-1 only, so a
+            # region-qualified tag would be rejected.
+            form: dict[str, Any] = {"model": model or "whisper-1", "response_format": "json"}
+            if language:
+                form["language"] = language
             r = _check(http.post(base.rstrip("/") + "/audio/transcriptions", headers=headers,
-                                 files={"file": ("request.wav", wav, "audio/wav")},
-                                 data={"model": model or "whisper-1", "language": "en", "response_format": "json"}),
+                                 files={"file": ("request.wav", wav, "audio/wav")}, data=form),
                        "transcription")
             return str(r.json().get("text", "")).strip()
         if engine.kind == "deepgram":
             if not key:
                 raise RuntimeError("no key saved for deepgram")
-            r = _check(http.post("https://api.deepgram.com/v1/listen", headers={"Authorization": f"Token {key}",
-                                 "Content-Type": "audio/wav"}, params={"model": model, "smart_format": "true",
-                                                                         "language": "en"}, content=wav),
+            # Deepgram spells detection as `detect_language=true` with no `language`. Passing
+            # both is rejected; passing only the flag is how a Hindi request is not labelled English.
+            params: dict[str, str] = {"model": model, "smart_format": "true"}
+            params.update({"language": language} if language else {"detect_language": "true"})
+            r = _check(http.post("https://api.deepgram.com/v1/listen",
+                                 headers={"Authorization": f"Token {key}", "Content-Type": "audio/wav"},
+                                 params=params, content=wav),
                        "transcription")
             return str(r.json()["results"]["channels"][0]["alternatives"][0].get("transcript", "")).strip()
         if engine.kind == "elevenlabs":
             if not key:
                 raise RuntimeError("no key saved for elevenlabs")
+            form = {"model_id": model}
+            if language:
+                form["language_code"] = language
             r = _check(http.post("https://api.elevenlabs.io/v1/speech-to-text", headers={"xi-api-key": key},
-                                 files={"file": ("request.wav", wav, "audio/wav")},
-                                 data={"model_id": model, "language_code": "en"}), "transcription")
+                                 files={"file": ("request.wav", wav, "audio/wav")}, data=form), "transcription")
             return str(r.json().get("text", "")).strip()
         if engine.kind == "assemblyai":
             if not key:
@@ -262,9 +283,11 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
                                         headers={"Authorization": key, "Content-Type": "application/octet-stream"},
                                         content=wav), "upload")
             upload_url = upload_r.json()["upload_url"]
+            # AssemblyAI detects when neither `language_code` nor `language_detection` is given.
+            body: dict[str, Any] = {"audio_url": upload_url}
+            body.update({"language_code": language} if language else {"language_detection": True})
             r = _check(http.post("https://api.assemblyai.com/v2/transcript",
-                                 headers={"Authorization": key},
-                                 json={"audio_url": upload_url, "language_code": "en"}), "transcription")
+                                 headers={"Authorization": key}, json=body), "transcription")
             tid = r.json()["id"]
             import time
             for _ in range(60):
@@ -287,9 +310,23 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
             http.close()
 
 
+def _reply_language(settings: dict[str, Any]) -> str:
+    """The language to answer in, from the voice settings (T2.4)."""
+    voice = settings.get("voice") or {}
+    return lang.reply_language(str(voice.get("language") or "auto"))
+
+
 def transcribe(pcm: Any, engine_id: str, settings: dict[str, Any], model: str = "",
-               client: Any = None) -> str:
-    """Transcribe with automatic fallback through the chain."""
+               client: Any = None, language: str = "") -> str:
+    """Transcribe with automatic fallback through the chain.
+
+    `language` is an ISO 639-1 code or "" to detect. When it is not given, it comes from the
+    voice settings, so a caller that has not been taught about languages still gets the user's
+    choice rather than an English label on Hindi audio (T2.2).
+    """
+    if not language:
+        preference = str((settings.get("voice") or {}).get("language") or "auto")
+        language = lang.engine_code(preference, model)
     if settings.get("privacy_mode") == "local":
         found = _engine(STT_ENGINES, engine_id, settings)
         if found and found[0].kind not in ("local", "voicestudio"):
@@ -312,7 +349,7 @@ def transcribe(pcm: Any, engine_id: str, settings: dict[str, Any], model: str = 
             if found[0].kind not in ("local", "edge_tts", "piper", "voicestudio") and not key and eid not in ("groq",):
                 continue
         try:
-            result = _transcribe_one(pcm, eid, settings, model if is_primary else "", client)
+            result = _transcribe_one(pcm, eid, settings, model if is_primary else "", client, language)
             if result:
                 if not is_primary:
                     log.info("STT fallback: %s → %s succeeded", engine_id, eid)
@@ -393,7 +430,9 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
     engine, base = found
 
     if engine.kind == "edge_tts":
-        return _synthesize_edge_tts(text, voice or engine.voice)
+        # The voice follows the reply language (T2.2): an English voice reading a Hindi sentence
+        # is worse than dropping to the system voice, which speaks it if the language is installed.
+        return _synthesize_edge_tts(text, voice or lang.edge_voice(_reply_language(settings), engine.voice))
     if engine.kind == "piper":
         return _synthesize_piper(text, model or engine.model)
     if engine.kind == "voicestudio":

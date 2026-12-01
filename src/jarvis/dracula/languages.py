@@ -142,6 +142,69 @@ def reply_language(preference: str, heard: str = "") -> str:
     return choice if choice in BY_CODE else "en"
 
 
+# Region per language, for engines that want a full BCP-47 tag rather than an ISO 639-1 code.
+# NVIDIA's Riva is the one that does; everything else takes the two-letter form.
+_REGION: dict[str, str] = {"en": "US", "hi": "IN", "mr": "IN", "bho": "IN"}
+
+
+def bcp47(code: str) -> str:
+    """``hi`` → ``hi-IN``. For engines that reject a bare language code (Riva's ``language_code``)."""
+    folded = _normalise(code)
+    if folded not in BY_CODE:
+        folded = "en"
+    return f"{folded}-{_REGION.get(folded, 'US')}"
+
+
+def engine_code(preference: str, model_name: str = "") -> str:
+    """The ISO 639-1 code to send to a cloud engine, or ``""`` when the engine should detect.
+
+    ``""`` is meaningful and is not the same as ``"en"``: every engine here has a way to detect
+    (omit the field, or a ``detect_language`` flag), and sending ``"en"`` for an unknown
+    preference is what made Hindi transcription requests go out labelled English.
+    """
+    choice = _normalise(preference)
+    if choice in ("", "auto"):
+        return ""
+    if model_name and english_only(model_name):
+        return "en"  # the engine's model cannot do anything else either
+    return choice if choice in BY_CODE else ""
+
+
+# Edge TTS voices per language (free, no key, 400+). A male voice where one exists, to match the
+# assistant's English default; the first entry is used and the rest are fallbacks.
+_EDGE_VOICES: dict[str, tuple[str, ...]] = {
+    "en": ("en-US-GuyNeural", "en-GB-RyanNeural", "en-US-DavisNeural"),
+    "hi": ("hi-IN-MadhurNeural", "hi-IN-SwaraNeural"),
+    "mr": ("mr-IN-ManoharNeural", "mr-IN-AarohiNeural"),
+    # Edge TTS has no Bhojpuri voice; Hindi is the closest and is how the work order says to route it.
+    "bho": ("hi-IN-MadhurNeural", "hi-IN-SwaraNeural"),
+}
+
+
+def edge_voice(preference: str, configured: str = "") -> str:
+    """The Edge TTS voice for a language, or the configured one when it suits that language.
+
+    A configured voice is kept only if its language tag matches: a user who picked an English
+    voice and then switched to Hindi wants Hindi spoken, not English read aloud by an English voice.
+    """
+    choice = _normalise(preference)
+    code = choice if choice in BY_CODE else "en"
+    if configured and configured.lower().startswith(f"{code}-"):
+        return configured
+    return _EDGE_VOICES.get(code, _EDGE_VOICES["en"])[0]
+
+
+def voice_hints(preference: str) -> tuple[str, ...]:
+    """Name fragments for a system voice in this language, most specific first.
+
+    Used to find an installed Windows or macOS voice. Empty for English, where the existing
+    default-voice selection already works and must not change.
+    """
+    code = _normalise(preference)
+    entry = BY_CODE.get(code)
+    return entry.voice_hints if entry and not entry.is_english else ()
+
+
 def language(code: str) -> Language:
     """Look up a language, falling back to English rather than raising.
 
