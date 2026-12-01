@@ -323,9 +323,14 @@ class Orchestrator:
         # headless, scheduled - passes through the same construction.
         run.gate.open_for(text)
 
-        # Fast-path: skip the LLM for simple unambiguous commands (FR-A7)
+        # Fast-path: skip the LLM for simple unambiguous commands (FR-A7), now from the
+        # language packs (T2.3) so Hindi and Hinglish are answered by a rule rather than
+        # always by the model. `fast_path` stays as the fallback until the packs have
+        # matched everything it does; a rule that quietly stopped working would be worse
+        # than one that was never moved.
         from . import fast_path
-        fp = fast_path.match(text)
+        from .dracula import nlu
+        fp = nlu.match(text, str((settings.get("voice") or {}).get("language") or "auto")) or fast_path.match(text)
         if fp:
             tool = tools.resolve(fp.tool, granted=self._granted_tools(run))
             # The fast path is not exempt from the contract. A matched rule is still a tool

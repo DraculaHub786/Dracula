@@ -1,0 +1,181 @@
+# Hindi language pack, Devanagari and Hinglish (T2.3).
+#
+# Two facts shaped this file.
+#
+# **Hinglish is the default.** "Chrome kholo" and "Chrome खोलो" are the same instruction and
+# both appear in real speech, so most templates carry both a Devanagari and a Latin pattern.
+# The Latin ones are not an afterthought: a bilingual speaker who says "volume kam karo" is
+# speaking normally, not making a mistake.
+#
+# **The engine already normalised the text** (dracula/text.py): NFC, nukta removed, Devanagari
+# digits as ASCII. So "ज़रा" and "जरा" are the same word by the time a pattern sees it, and a
+# template does not need both spellings. Vowel-sign variants that are *different words* to a
+# reader still need separate patterns where the difference is real.
+#
+# Order matters: specific before general, exactly as in en.yaml.
+
+language: hi
+name: हिन्दी
+
+# "Chrome kholo aur volume kam karo" is two commands. aur / और / फिर are the words that say so.
+connectors: [aur, और, phir, फिर, then, and]
+
+send_words: [भेजो, भेज, भेज दो, भेजिए, सबमिट, send]
+stop_words: [रुको, रुक, बंद, रोको, थांबा, थांब, बस, stop]
+confirm_words: [हाँ, हां, हा, ठीक, ठीक है, जी, हाँ करो, yes, ok]
+deny_words: [नहीं, ना, मत, रुको, मत करो, नहीं चाहिए, no]
+
+templates:
+  # -- आवाज़ / volume -----------------------------------------------------------------------
+  - id: volume_percent
+    tool: volume_set
+    patterns:
+      - "आवाज़ {level}"
+      - "आवाज {level}"
+      - "वॉल्यूम {level}"
+      - "आवाज़ {level} प्रतिशत"
+      - "volume {level}"
+      - "आवाज़ को {level} करो"
+      - "आवाज़ {level} पर करो"
+    slots:
+      level: {type: number, arg: percent, min: 0, max: 100}
+    spoken: "आवाज़ {level} प्रतिशत कर रहा हूँ।"
+
+  - id: volume_up
+    tool: volume_set
+    patterns: ["आवाज़ बढ़ाओ", "आवाज़ बढ़ा दो", "आवाज बढ़ाओ", "volume badhao", "आवाज़ तेज़ करो", "ज़ोर करो"]
+    const: {change: 10}
+    spoken: "आवाज़ बढ़ा रहा हूँ।"
+
+  - id: volume_down
+    tool: volume_set
+    patterns: ["आवाज़ कम करो", "आवाज़ कम कर दो", "आवाज कम करो", "volume kam karo", "आवाज़ धीमी करो"]
+    const: {change: -10}
+    spoken: "आवाज़ कम कर रहा हूँ।"
+
+  - id: mute
+    tool: volume_set
+    patterns: ["म्यूट करो", "आवाज़ बंद करो", "आवाज बंद करो", "mute karo", "आवाज़ बंद"]
+    const: {mute: true}
+    spoken: "आवाज़ बंद कर दी।"
+
+  - id: unmute
+    tool: volume_set
+    patterns: ["आवाज़ चालू करो", "आवाज चालू करो", "अनम्यूट करो", "unmute karo"]
+    const: {mute: false}
+    spoken: "आवाज़ चालू कर दी।"
+
+  # -- मीडिया / media -------------------------------------------------------------------------
+  - id: media_play
+    tool: media_control
+    patterns: ["चलाओ", "गाना चलाओ", "संगीत चलाओ", "play karo", "गाना शुरू करो"]
+    const: {action: play_pause}
+    spoken: "चला रहा हूँ।"
+
+  - id: media_pause
+    tool: media_control
+    patterns: ["रोको", "गाना रोको", "संगीत रोको", "pause karo", "गाना रोक दो"]
+    const: {action: play_pause}
+    spoken: "रोक दिया।"
+
+  - id: media_next
+    tool: media_control
+    patterns: ["अगला गाना", "अगला गाना चलाओ", "next गाना", "अगला ट्रैक"]
+    const: {action: next}
+    spoken: "अगला गाना चला रहा हूँ।"
+
+  - id: media_previous
+    tool: media_control
+    patterns: ["पिछला गाना", "पिछला गाना चलाओ", "previous गाना", "पिछला ट्रैक"]
+    const: {action: previous}
+    spoken: "पिछला गाना चला रहा हूँ।"
+
+  # -- मशीन / machine state ---------------------------------------------------------------------
+  - id: lock
+    tool: power_lock
+    patterns: ["स्क्रीन लॉक करो", "लॉक करो", "कंप्यूटर लॉक करो", "lock karo", "स्क्रीन बंद करो"]
+    spoken: "स्क्रीन लॉक कर रहा हूँ।"
+
+  - id: system_status
+    tool: system_status
+    patterns: ["कितना बजा है", "समय क्या है", "बैटरी", "बैटरी कितनी है", "सिस्टम स्टेटस", "time kya hai"]
+    spoken: "देख रहा हूँ।"
+
+  # -- ऐप और विंडो / apps and windows ---------------------------------------------------------
+  # web_open before open_app, the same reason as the English pack.
+  - id: web_open
+    tool: web_open
+    patterns:
+      - "वेबसाइट {url} खोलो"
+      - "वेबसाइट {url} खोल दो"
+      - "साइट {url} खोलो"
+      - "website {url} kholo"
+      - "{url} वेबसाइट खोलो"
+    slots:
+      url: {type: text, arg: url}
+    spoken: "{url} खोल रहा हूँ।"
+
+  - id: open_app
+    tool: apps_open
+    patterns:
+      - "{app} खोलो"
+      - "{app} खोल दो"
+      - "{app} चालू करो"
+      - "{app} kholo"
+      - "{app} खोलिए"
+    slots:
+      app: {type: text, arg: name}
+    spoken: "{app} खोल रहा हूँ।"
+
+  - id: close_window
+    tool: window_close
+    patterns:
+      - "{app} बंद करो"
+      - "{app} बंद कर दो"
+      - "{app} band karo"
+    slots:
+      app: {type: text, arg: title_contains}
+    spoken: "{app} बंद कर रहा हूँ।"
+
+  - id: focus_window
+    tool: window_focus
+    patterns:
+      - "{app} पर जाओ"
+      - "{app} पर स्विच करो"
+      - "{app} पर आओ"
+    slots:
+      app: {type: text, arg: title_contains}
+    spoken: "{app} पर जा रहा हूँ।"
+
+  - id: list_windows
+    tool: windows_list
+    patterns: ["कौन सी विंडो खुली हैं", "विंडो दिखाओ", "खुली विंडो दिखाओ", "कौन से विंडो खुले हैं"]
+    spoken: "खुली विंडो दिखा रहा हूँ।"
+
+  # -- क्लिपबोर्ड / clipboard ----------------------------------------------------------------
+  - id: clipboard_read
+    tool: clipboard_read
+    patterns: ["क्लिपबोर्ड में क्या है", "क्लिपबोर्ड दिखाओ", "क्लिपबोर्ड पढ़ो", "clipboard dikhao"]
+    spoken: "क्लिपबोर्ड पढ़ रहा हूँ।"
+
+  - id: clipboard_write
+    tool: clipboard_write
+    patterns: ["{text} कॉपी करो", "{text} क्लिपबोर्ड में डालो", "{text} copy karo"]
+    slots:
+      text: {type: text, arg: text}
+    spoken: "कॉपी कर दिया।"
+
+  # -- फाइलें / files -------------------------------------------------------------------------
+  - id: apps_search
+    tool: apps_search
+    patterns: ["{name} ऐप ढूंढो", "{name} ऐप खोजो", "{name} app dhoondo", "{name} इंस्टॉल है क्या"]
+    slots:
+      name: {type: text, arg: name}
+    spoken: "{name} ऐप खोज रहा हूँ।"
+
+  - id: find_files
+    tool: files_search
+    patterns: ["{query} फाइल ढूंढो", "{query} फाइल खोजो", "{query} file dhoondo", "{query} खोजो"]
+    slots:
+      query: {type: text, arg: query}
+    spoken: "{query} खोज रहा हूँ।"

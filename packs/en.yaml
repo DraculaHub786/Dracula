@@ -1,0 +1,183 @@
+# English language pack (T2.3).
+#
+# Data, not code: a native speaker corrects a phrase here without reading Python, and a
+# new way of saying something is a new line rather than a new branch.
+#
+# Order matters within a pack - the first pattern that matches wins - so specific templates
+# come before general ones. "open website example.com" must be tried before "open {app}", or
+# the app template swallows the site and the URL never reaches web_open.
+#
+# Every `tool` here is in `tools.registry.OFFERED`; `load_pack` raises at import if one is
+# not, because a template naming an unreachable tool fails silently at run time: the
+# orchestrator resolves nothing and the command quietly becomes a model turn.
+
+language: en
+name: English
+
+# Words that join two commands. "open chrome and mute" is two commands, not one app called
+# "chrome and mute". Only these words split an utterance.
+connectors: [and, then]
+
+# The words that decide what the Task Contract may include (T1.1 reads these same lists).
+send_words: [send, submit, post, deliver]
+stop_words: [stop, cancel, halt, quit, abort]
+confirm_words: [yes, yeah, ok, okay, sure, go ahead, do it]
+deny_words: [no, nope, don't, do not, stop that, cancel that]
+
+templates:
+  # -- volume -----------------------------------------------------------------------------
+  - id: volume_percent
+    tool: volume_set
+    patterns:
+      - "volume {level}"
+      - "set volume to {level}"
+      - "set the volume to {level}"
+      - "volume to {level}"
+      - "volume {level} percent"
+    slots:
+      level: {type: number, arg: percent, min: 0, max: 100}
+    spoken: "Setting volume to {level}%."
+
+  - id: volume_up
+    tool: volume_set
+    patterns: ["volume up", "louder", "turn it up", "turn the volume up"]
+    const: {change: 10}
+    spoken: "Turning volume up."
+
+  - id: volume_down
+    tool: volume_set
+    patterns: ["volume down", "quieter", "softer", "turn it down", "turn the volume down"]
+    const: {change: -10}
+    spoken: "Turning volume down."
+
+  - id: mute
+    tool: volume_set
+    patterns: ["mute", "mute the sound", "silence"]
+    const: {mute: true}
+    spoken: "Muted."
+
+  - id: unmute
+    tool: volume_set
+    patterns: ["unmute", "unmute the sound", "sound on"]
+    const: {mute: false}
+    spoken: "Unmuted."
+
+  # -- media ------------------------------------------------------------------------------
+  - id: media_play
+    tool: media_control
+    patterns: ["play", "resume", "unpause", "play music"]
+    const: {action: play_pause}
+    spoken: "Playing."
+
+  - id: media_pause
+    tool: media_control
+    patterns: ["pause", "pause music", "pause the music"]
+    const: {action: play_pause}
+    spoken: "Paused."
+
+  - id: media_next
+    tool: media_control
+    patterns: ["next track", "next song", "skip", "skip song"]
+    const: {action: next}
+    spoken: "Skipping to the next track."
+
+  - id: media_previous
+    tool: media_control
+    patterns: ["previous track", "previous song", "last song", "go back a track"]
+    const: {action: previous}
+    spoken: "Previous track."
+
+  - id: media_stop
+    tool: media_control
+    patterns: ["stop music", "stop playback", "stop playing"]
+    const: {action: stop}
+    spoken: "Stopped playback."
+
+  # -- machine state ----------------------------------------------------------------------
+  - id: lock
+    tool: power_lock
+    patterns: ["lock", "lock the screen", "lock the computer", "lock my screen", "lock the pc"]
+    spoken: "Locking the screen."
+
+  - id: system_status
+    tool: system_status
+    patterns:
+      - "what's the time"
+      - "what is the time"
+      - "what time is it"
+      - "battery"
+      - "battery status"
+      - "how much battery"
+      - "system status"
+    spoken: "Checking."
+
+  # -- apps and windows -------------------------------------------------------------------
+  # web_open before open_app on purpose: "open website example.com" must reach web_open.
+  - id: web_open
+    tool: web_open
+    patterns:
+      - "open website {url}"
+      - "open the website {url}"
+      - "open site {url}"
+      - "open the site {url}"
+      - "go to the website {url}"
+    slots:
+      url: {type: text, arg: url}
+    spoken: "Opening {url}."
+
+  - id: open_app
+    tool: apps_open
+    patterns: ["open {app}", "launch {app}", "start {app}"]
+    slots:
+      app: {type: text, arg: name}
+    spoken: "Opening {app}."
+
+  - id: close_window
+    tool: window_close
+    patterns: ["close {app}", "close the {app} window"]
+    slots:
+      app: {type: text, arg: title_contains}
+    spoken: "Closing {app}."
+
+  - id: focus_window
+    tool: window_focus
+    patterns: ["switch to {app}", "focus {app}", "go to {app}"]
+    slots:
+      app: {type: text, arg: title_contains}
+    spoken: "Switching to {app}."
+
+  - id: list_windows
+    tool: windows_list
+    patterns: ["list windows", "what windows are open", "show windows", "which windows are open"]
+    spoken: "Listing the open windows."
+
+  # -- clipboard --------------------------------------------------------------------------
+  - id: clipboard_read
+    tool: clipboard_read
+    patterns: ["what's on my clipboard", "what is on my clipboard", "what's in my clipboard",
+               "show clipboard", "read clipboard", "paste"]
+    spoken: "Reading the clipboard."
+
+  - id: clipboard_write
+    tool: clipboard_write
+    patterns: ["copy {text}", "copy this {text}", "put {text} on the clipboard"]
+    slots:
+      text: {type: text, arg: text}
+    spoken: "Copied."
+
+  # -- files and apps ----------------------------------------------------------------------
+  # apps_search before find_files: "find app notepad" would otherwise become a file search
+  # for the phrase "app notepad".
+  - id: apps_search
+    tool: apps_search
+    patterns: ["find app {name}", "search apps for {name}", "is {name} installed"]
+    slots:
+      name: {type: text, arg: name}
+    spoken: "Searching the installed apps for {name}."
+
+  - id: find_files
+    tool: files_search
+    patterns: ["find {query}", "find file {query}", "search files for {query}", "search for file {query}"]
+    slots:
+      query: {type: text, arg: query}
+    spoken: "Searching files for {query}."
