@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from . import host, secrets, tools
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
+from .dracula.execute import ToolTimeout, run_bounded
 from .dracula.gate import ContractGate
 from .policy import Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
@@ -279,9 +280,15 @@ class Orchestrator:
                     continue
                 try:
                     args = tool.validate(call.args)
-                    result = await tool.handler(args)
+                    # Bounded for the same reason the interactive path is: an unattended run
+                    # that hangs is the one nobody notices (T1.6).
+                    budget = TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0)
+                    result = await run_bounded(tool.handler(args), budget)
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": False,
                                      "content": json.dumps(result, default=str, ensure_ascii=False)[:8000]})
+                except ToolTimeout:
+                    messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
+                                     "content": json.dumps({"error": "The tool timed out."})})
                 except Exception as exc:
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
                                      "content": json.dumps({"error": str(exc)[:500]})})
@@ -326,7 +333,7 @@ class Orchestrator:
                     await self._set_state("acting", fp.spoken)
                     await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
                                               provider_label="Fast Path", model="local"))
-                    result = await asyncio.wait_for(tool.handler(args), timeout=TOOL_TIMEOUT_S)
+                    result = await run_bounded(tool.handler(args), TOOL_TIMEOUT_S)
                     reply = fp.spoken
                     if isinstance(result, dict):
                         if "current" in result:
@@ -499,11 +506,14 @@ class Orchestrator:
         await self._set_state("acting", summary)
         started = time.perf_counter()
         try:
-            result = await asyncio.wait_for(tool.handler(args), timeout=TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0))
+            budget = TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0)
+            result = await run_bounded(tool.handler(args), budget)
             status, error = "ok", None
         except tools.ToolError as exc:
             result, status, error = None, "error", str(exc)
-        except TimeoutError:
+        except ToolTimeout:
+            # A tool that swallowed its own cancellation still lands here, which is what
+            # keeps the kill switch honest (T1.6).
             result, status, error = None, "error", "The tool timed out."
         except asyncio.CancelledError:
             await self._db(self.store.add_audit, **audit, tier=int(tier), decision="allow", decided_by=decided_by,
