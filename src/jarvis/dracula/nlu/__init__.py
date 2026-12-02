@@ -20,6 +20,11 @@ from __future__ import annotations
 import logging
 import threading
 
+# `detect` deliberately stays a *module* name. Re-exporting the function under the same name
+# shadowed the module, so `from jarvis.dracula.nlu import detect` returned a function and every
+# `detect.marker_scores(...)` call failed with AttributeError. `identify` is the public entry point.
+from . import detect
+from .detect import Detection, marker_scores
 from .engine import Engine, Match
 from .pack import PACKS_DIR, Pack, PackError, available, load_all, load_pack
 
@@ -75,16 +80,30 @@ def match_all(text: str, language: str = "en") -> list[Match]:
     return engine().match_all(text, language)
 
 
+def identify(text: str, *, heard: str = "", preference: str = "auto") -> Detection:
+    """Which language an utterance is in, by the T2.4 order.
+
+    Separate from `match` on purpose: matching needs a language to try first, detection
+    produces one. A caller with a detected language passes it to `match_all`; a caller
+    without one gets English, which is what it had before T2.4.
+    """
+    return detect.detect(text, engine().packs, heard=heard, preference=preference)
+
+
 __all__ = [
     "PACKS_DIR",
+    "Detection",
     "Engine",
     "Match",
     "Pack",
     "PackError",
     "available",
+    "detect",
     "engine",
+    "identify",
     "load_all",
     "load_pack",
+    "marker_scores",
     "match",
     "match_all",
     "reload",

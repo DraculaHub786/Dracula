@@ -18,6 +18,13 @@ name: English
 # "chrome and mute". Only these words split an utterance.
 connectors: [and, then]
 
+# T2.4: words that say "this is English". A Hindi or Marathi utterance containing a borrowed
+# English word ("Chrome खोलो" contains "chrome") must not be classified as English, so these
+# are function words and ordinary verbs rather than product names.
+markers: [the, is, what, my, please, open, close, launch, volume, mute, pause, play, time,
+          battery, clipboard, window, windows, lock, track, song, website, file, files,
+          search, copy, paste, turn, set]
+
 # The words that decide what the Task Contract may include (T1.1 reads these same lists).
 send_words: [send, submit, post, deliver]
 stop_words: [stop, cancel, halt, quit, abort]

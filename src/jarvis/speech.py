@@ -310,10 +310,17 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
             http.close()
 
 
-def _reply_language(settings: dict[str, Any]) -> str:
-    """The language to answer in, from the voice settings (T2.4)."""
+def _reply_language(settings: dict[str, Any], detected: str = "") -> str:
+    """The language to answer in (T2.4).
+
+    `detected` is the language the utterance turned out to be in, when the caller knows it.
+    It is passed as the "heard" side of `lang.reply_language`, so a Hindi question is answered
+    by a Hindi voice even when Settings says English. Without it the voice follows the setting
+    only, which is what shipped before T2.4: correct for a user who always speaks their
+    configured language, wrong for one who does not.
+    """
     voice = settings.get("voice") or {}
-    return lang.reply_language(str(voice.get("language") or "auto"))
+    return lang.reply_language(str(voice.get("language") or "auto"), detected)
 
 
 def transcribe(pcm: Any, engine_id: str, settings: dict[str, Any], model: str = "",
@@ -422,7 +429,7 @@ def _synthesize_piper(text: str, model: str = "en_US-lessac-medium") -> bytes:
 
 
 def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: str = "", voice: str = "",
-                    client: Any = None) -> bytes:
+                    client: Any = None, reply_language: str = "") -> bytes:
     """Synthesize with a single engine. Raises on failure."""
     found = _engine(TTS_ENGINES, engine_id, settings)
     if found is None or found[0].kind in ("unavailable",):
@@ -432,7 +439,8 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
     if engine.kind == "edge_tts":
         # The voice follows the reply language (T2.2): an English voice reading a Hindi sentence
         # is worse than dropping to the system voice, which speaks it if the language is installed.
-        return _synthesize_edge_tts(text, voice or lang.edge_voice(_reply_language(settings), engine.voice))
+        return _synthesize_edge_tts(
+            text, voice or lang.edge_voice(_reply_language(settings, reply_language), engine.voice))
     if engine.kind == "piper":
         return _synthesize_piper(text, model or engine.model)
     if engine.kind == "voicestudio":
@@ -473,8 +481,14 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
 
 
 def synthesize(text: str, engine_id: str, settings: dict[str, Any], model: str = "", voice: str = "",
-               client: Any = None) -> bytes:
-    """Synthesize with automatic fallback through the chain."""
+               client: Any = None, reply_language: str = "") -> bytes:
+    """Synthesize with automatic fallback through the chain.
+
+    `reply_language` is the language the reply is actually in (T2.4), when the caller knows it.
+    It selects the voice, so it is threaded through rather than re-derived from settings: the
+    settings hold the user's preference, which by definition is not the same as the language
+    they just spoke.
+    """
     errors = []
     engines_to_try = [engine_id] + [e for e in TTS_FALLBACK_ORDER if e != engine_id]
     for eid in engines_to_try:
@@ -487,7 +501,7 @@ def synthesize(text: str, engine_id: str, settings: dict[str, Any], model: str =
             continue
         try:
             result = _synthesize_one(text, eid, settings, model if eid == engine_id else "",
-                                     voice if eid == engine_id else "", client)
+                                     voice if eid == engine_id else "", client, reply_language)
             if result:
                 if eid != engine_id:
                     log.info("TTS fallback: %s → %s succeeded", engine_id, eid)
@@ -509,8 +523,11 @@ def play(wav: bytes) -> None:
         host.play_wav(wav)
 
 
-def say(text: str, settings: dict[str, Any], fallback: Any) -> None:
-    """Speak with the chosen engine without blocking; any failure falls back to the system voice."""
+def say(text: str, settings: dict[str, Any], fallback: Any, reply_language: str = "") -> None:
+    """Speak with the chosen engine without blocking; any failure falls back to the system voice.
+
+    `reply_language` is the language the words are actually in, when the caller knows it.
+    """
     voice_cfg = settings.get("voice") or {}
     engine_id = str(voice_cfg.get("tts_engine") or "system")
     if engine_id == "system" or not text.strip():
@@ -520,7 +537,7 @@ def say(text: str, settings: dict[str, Any], fallback: Any) -> None:
     def run() -> None:
         try:
             play(synthesize(text[:900], engine_id, settings, str(voice_cfg.get("tts_cloud_model") or ""),
-                            str(voice_cfg.get("tts_cloud_voice") or "")))
+                            str(voice_cfg.get("tts_cloud_voice") or ""), reply_language=reply_language))
         except Exception as exc:
             log.warning("cloud voice failed, using the Windows voice: %s", secrets.redact(str(exc))[:200])
             fallback()

@@ -313,6 +313,9 @@ class Hub:
         self._trainer: voice_training.Trainer | None = None
         self._speak_reply = False  # the request in flight was spoken, so its answer should be spoken too
         self._reply_text = ""
+        # The language this reply is in, decided from the utterance (T2.4). It selects the voice,
+        # so a Hindi answer is not read aloud by the English voice. "en" until a run says otherwise.
+        self._reply_language = "en"
         self._ui_speaks = False
         self._wake_ack: tuple[bool, str, str] = (True, "Yes?", "")
         self._dictation_keys = ""
@@ -475,6 +478,9 @@ class Hub:
         elif kind == "assistant.delta":
             self._reply_text += str(message.get("text", ""))
         elif kind == "assistant.done":
+            # T2.4: the orchestrator decided which language this reply is in. Record it before
+            # speaking, so the voice that reads the words is the voice for that language.
+            self._reply_language = str(message.get("reply_language") or "en")
             if self._speak_reply and not message.get("cancelled") and not message.get("has_tools"):
                 self._speak_reply = False
                 plain = re.sub(r"[*_`#>]+", "", self._reply_text).strip()
@@ -595,8 +601,14 @@ class Hub:
         self.wake.listen_pause = float(voice.get("listen_pause_s", 2.5))
 
     def _say(self, text: str) -> None:
-        """Speak with the chosen voice engine; the Windows voice is the fallback."""
-        speech.say(text, getattr(self, "_voice_settings", {}), lambda: ack.speak(text, self._wake_ack[2]))
+        """Speak with the chosen voice engine; the Windows voice is the fallback.
+
+        `_reply_language` is the language the run decided its answer is in (T2.4), carried on
+        `assistant.done`. Without it the voice comes from Settings alone, so a Hindi answer
+        written for a Hindi question would be read aloud by the English voice.
+        """
+        speech.say(text, getattr(self, "_voice_settings", {}),
+                   lambda: ack.speak(text, self._wake_ack[2]), reply_language=self._reply_language)
 
     async def _finish_dictation(self, heard: str) -> None:
         """Stop the dictation app, then make sure the request arrives even if that app delivered nothing."""

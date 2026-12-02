@@ -20,6 +20,13 @@ name: हिन्दी
 # "Chrome kholo aur volume kam karo" is two commands. aur / और / फिर are the words that say so.
 connectors: [aur, और, phir, फिर, then, and]
 
+# T2.4: words that say "this is Hindi" rather than Marathi. Both languages are Devanagari,
+# so the discriminator has to be function words, not script. "करो" against Marathi "करा" is
+# the clearest one; the Latin forms are included because Hinglish is the default mode and
+# "volume kam karo" must be recognised as Hindi even though it is written in Latin letters.
+markers: [है, करो, खोलो, रुको, क्या, और, में, चालू, आवाज़, ठीक, गाना, चलाओ, दिखाओ, बजा,
+          kholo, karo, bhai, kya, kam, chalao]
+
 send_words: [भेजो, भेज, भेज दो, भेजिए, सबमिट, send]
 stop_words: [रुको, रुक, बंद, रोको, थांबा, थांब, बस, stop]
 confirm_words: [हाँ, हां, हा, ठीक, ठीक है, जी, हाँ करो, yes, ok]

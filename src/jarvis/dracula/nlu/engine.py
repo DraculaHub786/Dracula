@@ -158,6 +158,11 @@ class Engine:
     def languages(self) -> list[str]:
         return sorted(self._packs)
 
+    @property
+    def packs(self) -> dict[str, Pack]:
+        """The loaded packs, for detection (T2.4), which needs every pack's markers."""
+        return self._packs
+
     def pack(self, language: str) -> Pack | None:
         return self._packs.get(language)
 

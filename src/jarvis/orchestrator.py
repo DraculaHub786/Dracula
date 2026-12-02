@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from . import host, secrets, tools
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
+from .dracula import nlu
 from .dracula.execute import ToolTimeout, run_bounded
 from .dracula.gate import ContractGate
 from .policy import Tier, canonical, decide, is_sensitive_path
@@ -80,6 +81,12 @@ class Run:
     # before every tool call. Per-run rather than orchestrator state, because two runs must
     # never share a grant.
     gate: ContractGate = field(default_factory=ContractGate)
+    # Which language this utterance turned out to be in (T2.4), decided once and reused for
+    # the rules, the model's instructions and the reply voice.
+    detection: Any = None
+    # The language this reply is spoken in, resolved once by `languages.reply_language` so the
+    # voice and the text agree. "en" until the utterance is read.
+    reply_language: str = "en"
 
 
 @dataclass
@@ -210,11 +217,18 @@ class Orchestrator:
 
         self._recover_task = asyncio.create_task(recover())
 
-    def _system_prompt(self, user_text: str = "") -> str:
+    def _system_prompt(self, user_text: str = "", run: Run | None = None) -> str:
         now = datetime.now().astimezone()
         ctx = (f"Local time {now.strftime('%A %d %B %Y, %H:%M %Z')}. "
                f"OS {platform.system()} {platform.release()}. User home is ~ (use ~ in paths).")
         name = "Jarvis"
+        # T2.4: the reply language is decided from the utterance, so the model writes the
+        # answer in the language that was spoken and the voice that reads it agrees. `instruction`
+        # returns "" for English, so an English session's prompt is unchanged.
+        if run is not None and run.detection is not None:
+            directive = nlu.detect.instruction(run.detection)
+            if directive:
+                ctx += f"\n\n{directive}"
         try:
             from . import location
             loc = location.display()
@@ -329,8 +343,15 @@ class Orchestrator:
         # matched everything it does; a rule that quietly stopped working would be worse
         # than one that was never moved.
         from . import fast_path
-        from .dracula import nlu
-        fp = nlu.match(text, str((settings.get("voice") or {}).get("language") or "auto")) or fast_path.match(text)
+        # T2.4: decide the language once, by the work order's order - what the speech model
+        # heard, then marker words, then the user's preference - and use that same answer for
+        # both the rules and the reply. Asking twice risks matching in one language and
+        # answering in another, which reads as the assistant misunderstanding on purpose.
+        preference = str((settings.get("voice") or {}).get("language") or "auto")
+        run.detection = nlu.identify(
+            text, heard=str(settings.get("last_heard_language") or ""), preference=preference)
+        run.reply_language = nlu.detect.spoken_code(run.detection, preference)
+        fp = nlu.match(text, run.detection.language) or fast_path.match(text)
         if fp:
             tool = tools.resolve(fp.tool, granted=self._granted_tools(run))
             # The fast path is not exempt from the contract. A matched rule is still a tool
@@ -358,7 +379,8 @@ class Orchestrator:
                     await self._db(self.store.add_message, run.conversation_id, assistant_msg)
                     await self._broadcast(msg("assistant.delta", run_id=run.id, text=reply))
                     await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False, has_tools=False,
-                                              input_tokens=0, output_tokens=0))
+                                              input_tokens=0, output_tokens=0,
+                                              reply_language=run.reply_language))
                     return
                 except Exception:
                     log.debug("fast-path execution failed for %s, falling back to LLM", fp.tool, exc_info=True)
@@ -366,7 +388,7 @@ class Orchestrator:
         history = await self._db(self.store.get_messages, run.conversation_id, HISTORY_WINDOW)
         messages = _trim_to_valid(history)
         schemas = tools.schemas()
-        system = self._system_prompt(text)
+        system = self._system_prompt(text, run)
         max_steps = int(settings.get("max_steps", 25))
 
         simple = is_simple_request(text)
@@ -419,7 +441,10 @@ class Orchestrator:
             raise ProviderError("The model returned nothing.", retryable=False)
         await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=False,
                                   has_tools=bool(completion.tool_calls),
-                                  input_tokens=completion.input_tokens, output_tokens=completion.output_tokens))
+                                  input_tokens=completion.input_tokens, output_tokens=completion.output_tokens,
+                                  # T2.4: the model's answer is in the language the run decided, and the
+                                  # voice that reads it must be chosen from the same answer.
+                                  reply_language=run.reply_language))
         return completion, route
 
     # -- tool execution -------------------------------------------------------------------------

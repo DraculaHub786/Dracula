@@ -69,6 +69,9 @@ class Pack:
     name: str
     templates: tuple[Template, ...]
     connectors: tuple[str, ...]
+    # T2.4: the words that say which language this is. Empty is allowed - a pack that cannot
+    # be told apart by markers falls back to the user's preference, not to a guess.
+    markers: frozenset[str]
     send_words: frozenset[str]
     stop_words: frozenset[str]
     confirm_words: frozenset[str]
@@ -142,6 +145,20 @@ def _words(raw: Any) -> frozenset[str]:
     return frozenset(str(w).casefold() for w in (raw or []))
 
 
+def _marker_words(raw: Any) -> frozenset[str]:
+    """Marker words, normalised exactly as a transcript is.
+
+    Without this, "आवाज़" in the pack keeps its combining nukta while the same word in an
+    utterance is NFC-folded with the nukta stripped by `dracula.text.normalise`, so the two
+    are different strings that render identically and never compare equal. Marker matching
+    then silently returns nothing, which looks like "the detector does not work" rather than
+    like a one-character mismatch.
+    """
+    from .. import text as textlib
+
+    return frozenset(textlib.normalise(str(w)).casefold() for w in (raw or []) if str(w).strip())
+
+
 def load_pack(path: Path, offered: frozenset[str]) -> Pack:
     """Read one pack file, or raise PackError naming the file and the problem."""
     if not path.exists():
@@ -166,6 +183,7 @@ def load_pack(path: Path, offered: frozenset[str]) -> Pack:
         name=str(raw.get("name") or language),
         templates=templates,
         connectors=tuple(str(c).casefold() for c in (raw.get("connectors") or [])),
+        markers=_marker_words(raw.get("markers")),
         send_words=_words(raw.get("send_words")),
         stop_words=_words(raw.get("stop_words")),
         confirm_words=_words(raw.get("confirm_words")),
