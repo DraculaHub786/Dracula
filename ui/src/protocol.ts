@@ -13,7 +13,7 @@ export interface Settings {
   privacy_mode: PrivacyMode;
   routing: { mode: 'auto' | 'manual'; order: string[]; manual_provider: string | null };
   models: Record<string, string | null>;
-  voice: { speak: boolean; auto_send: boolean; quiet_ms: number; wake_word: boolean; wake_sensitivity: number; wake_keys: string;
+  voice: { speak: boolean; auto_send: boolean; quiet_ms: number; wake_word: boolean; wake_sensitivity: number; wake_keys: string; ptt_keys: string;
     wake_ack: boolean; wake_reply: string; wake_aliases: string[];
     stt_model: string; corrections: Record<string, string>; trained_at: string | null; tts_voice: string; wake_listen: boolean;
     listen_window_s: number; listen_pause_s: number;

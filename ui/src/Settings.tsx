@@ -197,6 +197,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
   const learnable = calibration.items.filter((i) => !i.recognised && /^[a-z']+( [a-z']+){0,2}$/.test(i.alias) && i.alias.length >= 3);
   const uniqueAliases = [...new Set(learnable.map((i) => i.alias))].filter((a) => !v.wake_aliases.includes(a));
   const [keys, setKeys] = useState(v.wake_keys);
+  const [ptt, setPtt] = useState(v.ptt_keys);
   return (
     <>
       <label className="check">
@@ -344,6 +345,20 @@ function WakeControls({ settings }: { settings: SettingsT }) {
           <p className="field__help">{v.wake_keys ? 'Wispr Flow takes the request: Jarvis presses this shortcut when it hears its name, and again when you stop speaking, so Wispr types what you said into the command bar. If Wispr delivers nothing within five seconds, Jarvis uses what it heard itself. Wait for the chime before speaking.' : 'Optional. With Wispr Flow’s hands-free shortcut here, Wispr transcribes your request instead of Jarvis — usually more accurate.'}</p>
         </>
       )}
+
+      <form className="field field--inline" onSubmit={(e) => { e.preventDefault(); patch({ voice: { ptt_keys: ptt.trim() } }); }}>
+        <label htmlFor="ptt-keys">Or hold a key and speak</label>
+        <div className="field__row">
+          <input id="ptt-keys" type="text" spellCheck={false} value={ptt} placeholder="e.g. ctrl+space" onChange={(e) => setPtt(e.target.value)} />
+          <button className="btn" type="submit" disabled={ptt.trim() === v.ptt_keys}>Save</button>
+        </div>
+      </form>
+      {v.ptt_keys && (
+        <button className="btn" type="button" onClick={() => { setPtt(''); patch({ voice: { ptt_keys: '' } }); }}>Turn push-to-talk off</button>
+      )}
+      <p className="field__help">{v.ptt_keys
+        ? `Hold ${v.ptt_keys} to speak and release to send, without saying the name first — useful in a quiet room or when the wake word keeps missing. The wake word keeps working either way.`
+        : 'Optional. Hold a key, say what you want, let go: no name needed. Use a modifier plus another key (ctrl+space, alt+shift+d) or a function key; a modifier on its own is refused, so copy-and-paste never opens the microphone. A chord the server cannot use is reported in the console rather than saved.'}</p>
     </>
   );
 }

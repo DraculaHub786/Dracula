@@ -53,6 +53,7 @@ from .config import (
     ensure_dirs,
 )
 from .confirmation import ConfirmationGate, UndoStack
+from .dracula import keystate, ptt
 from .file_index import FileIndex
 from .mcp_client import McpManager
 from .memory import MemoryStore
@@ -119,13 +120,25 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("invalid model selection")
         elif key == "voice":
             if not isinstance(value, dict) or not set(value) <= {"speak", "auto_send", "quiet_ms", "wake_word",
-                                                                  "wake_sensitivity", "wake_keys", "wake_ack", "wake_reply",
+                                                                  "wake_sensitivity", "wake_keys", "ptt_keys",
+                                                                  "wake_ack", "wake_reply",
                                                                   "wake_aliases", "stt_model", "corrections",
                                                                   "trained_at", "tts_voice", "wake_listen", "stt_engine",
                                                                   "stt_cloud_model", "tts_engine", "tts_cloud_model",
                                                                   "tts_cloud_voice", "language",
                                                                   "listen_window_s", "listen_pause_s"}:
                 raise ValueError("invalid voice settings")
+            if "ptt_keys" in value:
+                # Parsed here rather than in the listener: a chord that only fails on the key-down path
+                # would accept the setting, show it as saved, and then silently never fire.
+                from .dracula import keystate
+                text = value["ptt_keys"]
+                if not isinstance(text, str) or len(text) > 40:
+                    raise ValueError("ptt_keys must be a short key combination such as ctrl+space")
+                try:
+                    keystate.parse(text)
+                except keystate.ChordError as exc:
+                    raise ValueError(str(exc)) from exc
             if "language" in value:
                 from .dracula.languages import BY_CODE
                 if value["language"] != "auto" and value["language"] not in BY_CODE:
@@ -319,6 +332,9 @@ class Hub:
         self._ui_speaks = False
         self._wake_ack: tuple[bool, str, str] = (True, "Yes?", "")
         self._dictation_keys = ""
+        self._ptt_keys = ""  # the chord, canonicalised, or "" when push-to-talk is off
+        self._ptt: ptt.KeyStatePoller | None = None
+        self._ptt_warned = False  # whether the "cannot read key state here" note has already been logged
         self._voice_settings: dict[str, Any] = {}
         self._user_messages = 0  # how many requests have arrived (to tell whether the dictation app delivered one)
         self.summon: Callable[[], None] | None = None  # set by the entry point: brings the window forward
@@ -589,8 +605,17 @@ class Hub:
         # With a dictation shortcut (Wispr Flow) the window still runs: it times when to stop dictation, and its
         # own transcript is the fallback if the dictation app delivers nothing.
         self._dictation_keys = str(voice.get("wake_keys") or "").strip()
+        self._apply_ptt(str(voice.get("ptt_keys") or "").strip())
         self.wake.capture_enabled = bool(voice.get("wake_listen", True)) or bool(self._dictation_keys)
         self._voice_settings = settings
+        # With push-to-talk bound, the microphone has to be running even when the wake word is off -
+        # the recording comes from the wake listener's stream (a second stream on the same device
+        # fails on Windows). `wake_word_on` decides whether ordinary speech may still wake Jarvis.
+        self.wake.wake_word_on = bool(voice.get("wake_word"))
+        if self._ptt_keys:
+            self.wake.apply(True, float(voice.get("wake_sensitivity", 0.5)), aliases,
+                            str(voice.get("stt_model") or "base.en"), voice.get("corrections") or {},
+                            language=str(voice.get("language") or "auto"), wake_name=custom_name)
         engine = str(voice.get("stt_engine") or "local")
         if engine != "local" and settings.get("privacy_mode") != "local":
             model = str(voice.get("stt_cloud_model") or "")
@@ -599,6 +624,63 @@ class Hub:
             self.wake.request_stt = None
         self.wake.listen_window = float(voice.get("listen_window_s", 10))
         self.wake.listen_pause = float(voice.get("listen_pause_s", 2.5))
+
+    def _apply_ptt(self, chord: str) -> None:
+        """Start, retune or stop the push-to-talk key poller. Called on every settings change.
+
+        Stopping before comparing is deliberate: the chord cannot be changed on a running poller,
+        and a stale poller would keep firing on the old keys after the setting showed a new one.
+        """
+        from .dracula import ptt
+
+        wanted = chord
+        if wanted:
+            try:
+                keys = keystate.parse(wanted)
+            except keystate.ChordError:
+                log.warning("push-to-talk chord %r is not valid; it will not be used", wanted)
+                wanted = ""
+            else:
+                wanted = keystate.describe(keys)
+        if not keystate.available():
+            if wanted and not self._ptt_warned:
+                self._ptt_warned = True
+                log.info("push-to-talk needs Windows for key state; the chord is saved but inactive")
+            wanted = ""  # saved, but nothing to start: the platform cannot report key state
+        if wanted == self._ptt_keys and (self._ptt is None or self._ptt.is_alive()):
+            return
+        if self._ptt is not None:
+            self._ptt.stop()
+            self._ptt = None
+        self._ptt_keys = wanted
+        if not wanted:
+            return
+        poller = ptt.KeyStatePoller(keystate.parse(wanted), self._on_ptt)
+        try:
+            poller.start()
+        except Exception:
+            log.exception("push-to-talk could not start")
+            return
+        self._ptt = poller
+        log.info("push-to-talk bound to %s", wanted)
+
+    def _on_ptt(self, transition: ptt.Transition) -> None:
+        """Key pressed or released. Runs on the poller thread, so it only ever schedules work."""
+        if self.wake.state != "listening" and transition.action == "started":
+            # Nothing to record from. Say so once rather than leaving the user holding a key in silence.
+            log.info("push-to-talk pressed, but the microphone is not running yet")
+            return
+        if transition.action == "started":
+            if not self.wake.begin_ptt():
+                return
+            self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text="")))
+            if self.summon:
+                self.summon()
+            return
+        if transition.action == "too_short":
+            self.wake.cancel_ptt()
+            return
+        self.wake.end_ptt()
 
     def _say(self, text: str) -> None:
         """Speak with the chosen voice engine; the Windows voice is the fallback.
@@ -624,6 +706,15 @@ class Hub:
         """Runs on a listener thread. Stages are documented on wake.WakeHandler."""
         ack_on, reply, voice = getattr(self, "_wake_ack", (True, "Yes?", ""))
         listening_mode = self.wake.capture_enabled
+        if stage == "ptt":
+            # Push-to-talk: the user already held a key, so there is no name to acknowledge and the
+            # whole recording is the request. Handled before the dictation-app branch below, which
+            # treats a spoken request as text for another application to type.
+            if not text:
+                return
+            self._speak_reply = True
+            self.call_soon(lambda: self.broadcast(msg("voice.session", state="final", text=text[:2000])))
+            return
         if stage == "early":
             if ack_on:
                 ack.chime()  # immediate: the user knows they were heard before they finish speaking

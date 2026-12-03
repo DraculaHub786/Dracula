@@ -84,7 +84,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "models": {},  # provider id -> chosen model id
     "voice": {"speak": False, "auto_send": True, "quiet_ms": 1200,
-              "wake_word": False, "wake_sensitivity": 0.5, "wake_keys": "",
+              "wake_word": False, "wake_sensitivity": 0.5, "wake_keys": "", "ptt_keys": "",
               "wake_ack": True, "wake_reply": "Yes?", "wake_aliases": [],
               # "auto" lets the recogniser detect the language. A specific code ("hi", "mr") is
               # honoured only by a multilingual model; languages.resolve_model swaps an

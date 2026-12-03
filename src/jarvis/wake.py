@@ -334,6 +334,12 @@ class WakeListener:
         self.request_stt: Callable[[Any], str] | None = None  # a cloud engine for the request (never for the name)
         self._recent: tuple[float, str] = (0.0, "")  # the last thing said before the name (memory only, a few seconds)
         self.voiceprint = Voiceprint()  # the owner's own way of saying the name, matched by sound (see voiceprint.py)
+        # Push-to-talk (T7.1). It records through *this* microphone rather than opening its own: a
+        # second InputStream on the same device fails on Windows, and the wake word may be off while
+        # the user still wants to hold a key and speak.
+        self.wake_word_on = True  # whether saying the name should wake Jarvis; PTT keeps the mic open with it off
+        self._ptt_active = False
+        self._ptt_frames: list[Any] = []
 
     def live(self) -> dict[str, float] | None:
         """Mic level and recent best match while listening; None otherwise."""
@@ -500,6 +506,48 @@ class WakeListener:
     def capturing(self) -> bool:
         return self._capture_until > 0
 
+    @property
+    def ptt_active(self) -> bool:
+        """Whether a push-to-talk key is currently held and its audio being recorded."""
+        return self._ptt_active
+
+    def begin_ptt(self) -> bool:
+        """Start recording a push-to-talk utterance. False when the microphone is not running.
+
+        Returns False rather than silently doing nothing because the caller (the key poller) is on
+        another thread: a user holding a key with the microphone off would otherwise get no
+        acknowledgement at all, and no way to tell that from a broken key binding.
+        """
+        if self.state != "listening":
+            return False
+        with self._fire_lock:
+            if self._ptt_active:
+                return True
+            self._ptt_active = True
+            self._ptt_frames = []
+        return True
+
+    def end_ptt(self) -> None:
+        """Send what was recorded while the key was held as a request, with no wake word needed."""
+        import numpy as np
+
+        with self._fire_lock:
+            if not self._ptt_active:
+                return
+            self._ptt_active = False
+            frames, self._ptt_frames = self._ptt_frames, []
+        if not frames:
+            self._deliver(0.0, "", "ended")
+            return
+        self._queue("ptt", np.concatenate(frames), 0.0)
+
+    def cancel_ptt(self) -> None:
+        """Throw away a push-to-talk recording without transcribing it (a tap, not an utterance)."""
+        with self._fire_lock:
+            self._ptt_active = False
+            self._ptt_frames = []
+        self._deliver(0.0, "", "ended")
+
     def _fire_early(self, score: float, source: str) -> bool:
         """The name was just heard. Wake at once and, in listening mode, open the window for the request."""
         with self._fire_lock:
@@ -628,6 +676,14 @@ class WakeListener:
                     # spoken before it has already been transcribed and gathered.
                     self._finish_capture()
                     continue
+                if kind == "ptt":
+                    # Push-to-talk (T7.1): the user held a key, so the name is not required and the
+                    # whole recording is the request. Delivered as its own stage so it cannot be
+                    # mistaken for a wake-word "final" by the dictation-app path in the gateway.
+                    text = apply_corrections(self._transcribe(stt, pcm), self.corrections).strip(" .,!?;:-")
+                    self.utterances += 1
+                    self._deliver(1.0 if text else 0.0, text, "ptt" if text else "ended")
+                    continue
                 if kind == "partial":
                     # Words so far, for the live display. Only while Jarvis is listening for a request.
                     if self.capturing and utterances.qsize() == 0:
@@ -651,6 +707,10 @@ class WakeListener:
                 if self._calibration_step(text, pcm):
                     continue
                 text = apply_corrections(text, self.corrections)
+                if not self.wake_word_on and not self.capturing:
+                    # The microphone is open only so push-to-talk has a stream to record from. Ordinary
+                    # speech must not wake Jarvis, or turning the wake word off would not turn it off.
+                    continue
                 woke, command = match_wake(text, self.aliases, 0.0 if self.capturing else hint, self.wake_names)
                 if not woke and not self.capturing and time.monotonic() - self._last_fire > COOLDOWN_S:
                     woke, command = self._by_sound(stt, pcm)
@@ -715,6 +775,13 @@ class WakeListener:
                     frame, _overflowed = stream.read(FRAME)
                     samples = np.squeeze(frame)
                     ring.append(samples.copy())
+                    if self._ptt_active:
+                        # Under the lock so a release cannot swap the list out mid-append and lose the
+                        # frame that was being recorded at that instant. Twelve appends a second cost
+                        # nothing, so there is no reason to make this lock-free and subtle.
+                        with self._fire_lock:
+                            if self._ptt_active:
+                                self._ptt_frames.append(samples.copy())
                     score = float(max(model.predict(samples).values()))
                     self.last_score = score
                     now = time.monotonic()
@@ -760,11 +827,11 @@ class WakeListener:
                             self._queue_close()
                     else:
                         quiet_since = 0.0
-                    if score >= self.threshold and not busy and not capturing:
+                    if self.wake_word_on and score >= self.threshold and not busy and not capturing:
                         model.reset()  # clear the model's audio buffer so one utterance fires once
                         self._fire_early(score, "wake model")
-                    elif (score >= VERIFY_SCORE and not busy and not capturing and now - verify_at > 1.2
-                          and now - self._last_fire > COOLDOWN_S):
+                    elif (self.wake_word_on and score >= VERIFY_SCORE and not busy and not capturing
+                          and now - verify_at > 1.2 and now - self._last_fire > COOLDOWN_S):
                         # Not confident enough to wake on its own (accents score low on this model), but worth an
                         # immediate check of the last couple of seconds rather than waiting for the speaker to stop.
                         verify_at = now

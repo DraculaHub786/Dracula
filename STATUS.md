@@ -1,6 +1,6 @@
 # Status
 
-Next action: **T7.2's recordings — two people, a microphone, and about an hour each.** The tooling is built and tested; what is missing cannot be produced by code. T7.4's answer is uncomfortable: the best model measured improves Hindi from **78.6% to 71.4% word error and from 17% to 33% intent**, which is real progress and still means **two Hindi commands in three do not work**. No further model on this path closes that gap. What is left is to stop measuring synthetic audio — every number in this file is `edge-tts` output, the easiest input a recogniser will ever get — and record real human speech in real rooms. `docs/T7.2-recording.md` is the procedure; until somebody runs it there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
+Next action: **T7.2's recordings — two people, a microphone, and about an hour each.** T7.1's hold/release machine is built and tested, but no test can press a physical key: hold ctrl+space, say something, and let go. T7.2's recordings cannot be produced by code. T7.4's answer is uncomfortable: the best model measured improves Hindi from **78.6% to 71.4% word error and from 17% to 33% intent**, which is real progress and still means **two Hindi commands in three do not work**. No further model on this path closes that gap. What is left is to stop measuring synthetic audio — every number in this file is `edge-tts` output, the easiest input a recogniser will ever get — and record real human speech in real rooms. `docs/T7.2-recording.md` is the procedure; until somebody runs it there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
 
 Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met**. English meets it and exceeds it. Hindi does not, and the two things that were supposed to fix it have now both been tried: better packs (T2.3, T2.6) and a better model (T7.4). Both helped. Neither closed it.
 
@@ -380,10 +380,68 @@ drift from the code that produced them.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T7.1 Push-to-talk | not started | | | |
+| T7.1 Push-to-talk | **built and unit-tested; not verified by hand on a keyboard** | `src/jarvis/dracula/ptt.py` (hold/release state machine + key-state poller), `src/jarvis/dracula/keystate.py` (chord parsing, `GetAsyncKeyState`), `wake.py` `begin_ptt`/`end_ptt`/`cancel_ptt` + a `ptt` transcription stage, `gateway.py` `_apply_ptt`/`_on_ptt` + `ptt_keys` validation, Settings field, 20 tests in `tests/dracula/test_ptt.py`. Windows only; `keystate.available()` is false elsewhere and the setting is saved but inactive. **Nobody has actually held the key**: the poller reads a real keyboard, which no test can press. | **unit-tested; not exercised by hand** | n/a — `available()` is false |
 | T7.2 Golden corpus per language | **in progress — tooling complete and tested; no recordings exist** | `eval/prompts.yaml` (102 English + 110 Hindi prompts), `src/jarvis/dracula/eval/prompts.py` (loader), `eval/audio.py` (encryption at rest), `scripts/record_corpus.py` (the sitting), `docs/T7.2-recording.md` (procedure), `tests/dracula/test_corpus_audio.py` (12 checks). `corpus.load()` gained a `speaker`/`condition` requirement and a **consent gate that refuses to load a speaker's audio without an entry in `eval/consent.yaml`**. **The recordings themselves do not exist**: T7.2's bar is 2 speakers × quiet and noisy, and that needs two people at a microphone. | **tooling unit-tested; no audio captured** | not run |
 | T7.3 Custom "dracula" wake model | not started | | | |
 | T7.4 Speech-model decision per language | **verified for English and Hindi; blocked for Marathi and Bhojpuri** | `scripts/model_sweep.py` + `docs/eval_en.md` + `docs/eval_hi.md`, generated from real runs. **English:** `base.en` 0.0% WER / 100% intent, unchanged — the multilingual `base` scored 9.1%, so the English-only model wins outright. **Hindi:** `small` 78.6% / 17%, `medium` 71.4% / **33%**, `base` 107.1% / 0%. `_DEFAULT_MODELS` now ships `medium` for Indic. **Marathi and Bhojpuri have no labelled clips, so no model was chosen for them** — they inherit the Indic default by construction, not by evidence, and that is recorded in both documents. AI4Bharat checkpoints are named by the work order and are **not measured**: not installed and not on the `faster-whisper` path. | **verified** — the runs are real and reproduce | not run |
+
+### T7.1 — push-to-talk, and why it is not a hotkey, 2026-12-03
+
+**What T7.1 asks for.** "Push-to-talk: hold a key, speak, release; the utterance is sent." The
+part that is easy to get wrong is "hold", and it is not a detail — it decides which Win32 call can
+be used at all.
+
+**`RegisterHotKey` cannot express this, and that is the design constraint.** The summon and kill
+shortcuts use it, and it reports a *press* and nothing else: there is no key-up event. A listener
+built on it would open the microphone on press and have no way to know when to stop, and the only
+workarounds are a fixed timer (which truncates a long command) or a second press (which is the
+dictation-app pattern `wake_keys` already implements — a different feature, already shipped). So
+push-to-talk polls `GetAsyncKeyState`, which reports *state*. The cost of that choice is stated in
+`keystate.py`: it works on Windows and nowhere else, because there is no portable way to ask "is
+this key down" without a window, an Accessibility grant or a display server. On other platforms
+`available()` is false and the setting is saved but inactive rather than appearing to work.
+
+**The split that makes it testable.** No test can press a physical keyboard, so the decision logic
+is a pure class: `PushToTalk.poll(down, now)` returns `started`, `finished`, `too_short` or `None`,
+and takes its time as an argument so a two-second hold costs a microsecond in a test. `KeyStatePoller`
+is the small, untestable half that feeds it real samples. 20 tests cover the machine and the chord
+parser; none of them proves a keypress works, and this section says so rather than implying
+otherwise.
+
+**Three bugs the machine would have had, which the tests have instead.**
+
+1. **A poll is not an event.** At 20 Hz, returning a transition for every sample would open the
+   microphone twenty times a second. `poll` returns `None` while the state is unchanged, and a test
+   asserts forty consecutive held samples produce exactly one `started`.
+2. **A tap is not an utterance.** A bumped chord sends ~40 ms of room noise to the recogniser,
+   which will sometimes return words. Holds under `min_hold_s` (250 ms) are discarded as
+   `too_short`, and the caller is told why instead of being left with an empty transcription.
+3. **`ctrl` alone is not a chord.** Holding ctrl is how a person copies text; a listener that
+   accepted it would open the microphone during ordinary typing. `keystate.parse` refuses a chord
+   made only of modifiers and names a useful key instead. The same parse runs at settings-write
+   time, so a typo is rejected when it is saved rather than discovered as a key that does nothing.
+
+**The microphone is shared, not duplicated.** A second `InputStream` on the same device fails on
+Windows, so push-to-talk records through the wake listener's existing stream (`begin_ptt` /
+`end_ptt` append frames the microphone thread is already reading). That required a real change to
+`wake.py` beyond the capture methods: once the microphone is open for push-to-talk, ordinary
+speech must **not** still wake Jarvis, or turning the wake word off would not turn it off. A
+`wake_word_on` flag now gates both the wake-model trigger and the speech path. The setting is kept
+separate from "is the microphone running" precisely because those are now two different questions.
+
+**`ptt_keys` is deliberately not `wake_keys`.** They look alike and mean opposite things: `wake_keys`
+presses a shortcut once to *start* a dictation app and again to *stop* it; `ptt_keys` must be held
+down. Reusing one setting for both would have made the same field mean two things depending on
+which feature read it.
+
+**What is not proved.** Nobody has held the key. The poller reads a real keyboard; the tests stop
+at the state machine. Windows CI cannot press a key either, so this stays `unit-tested` until a
+person holds ctrl+space, speaks, lets go, and watches the utterance arrive. The HUD field exists
+and the type is checked, but the end-to-end path through a physical chord is unverified.
+
+**Evidence.** `uv run pytest -q` → **1312 passed, 23 skipped, 0 failed** (was 1292; +20 from
+`tests/dracula/test_ptt.py`). `ruff check src tests scripts` → clean. `npx tsc --noEmit` and
+`npm run build` → clean, `index.js` 364.44 kB.
 
 ### T7.2 — the tooling, and the thing tooling cannot do, 2026-12-03
 
