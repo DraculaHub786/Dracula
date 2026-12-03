@@ -1,0 +1,51 @@
+# Spoken names for sites, and where they actually go (T3.3).
+#
+# Why this is a data file and not a dictionary in a tool: the work order is explicit that
+# "domains are never hard-coded in tools". A tool that knows `kimi.moonshot.cn` is a tool that has
+# to be edited and re-shipped when the site moves, and - worse - a tool whose reach is decided by
+# its source rather than by a table a reviewer can read. Every entry here is visible, and the tool
+# that uses it can only open what this file (or the user's confirmed alias) names.
+#
+# `search` is optional. When an entry has one, "search <name> for <words>" opens the search URL
+# with the words in place of `{query}`; without one, the alias can only be opened.
+#
+# These are seeds. A user's own confirmation for a name - from a card, or because they said
+# "remember that kimi is ..." - is stored in the memory store and takes precedence over this file,
+# which is what "confirmed once and remembered" means in practice.
+
+version: 1
+
+sites:
+  - name: kimi
+    url: https://kimi.moonshot.cn
+    # Kimi has no stable public search-URL contract, so no `search` is declared. Guessing one
+    # would produce a URL that 404s and a reply that claims the search happened.
+
+  - name: google
+    url: https://www.google.com
+    search: https://www.google.com/search?q={query}
+
+  - name: youtube
+    url: https://www.youtube.com
+    search: https://www.youtube.com/results?search_query={query}
+
+  - name: github
+    url: https://github.com
+    search: https://github.com/search?q={query}
+
+  - name: wikipedia
+    url: https://en.wikipedia.org
+    search: https://en.wikipedia.org/w/index.php?search={query}
+
+  - name: gmail
+    url: https://mail.google.com
+
+  - name: maps
+    url: https://www.google.com/maps
+    search: https://www.google.com/maps/search/{query}
+
+  - name: chatgpt
+    url: https://chatgpt.com
+
+  - name: claude
+    url: https://claude.ai

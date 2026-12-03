@@ -339,7 +339,7 @@ drift from the code that produced them.
 |---|---|---|---|---|
 | T3.1 Chrome profile mapping | **built, 23 tests, checked against real Chrome; the confirm-and-remember half is not wired** | `src/jarvis/dracula/browser/profiles.py` reads `Local State`, decides availability from the profile *folder* rather than `info_cache`, and returns `(profile, ambiguous)` so the caller is told when "my default" was a guess. `tests/dracula/test_chrome_profiles.py`, 23 checks. **Run against the real browser on this machine**: 9 profiles found (Afjal, Jahagir, Farhana, Devil, NLP-Digitox, jdcoem.ac.in, Dracula, Wallah), all folders present, `ambiguous: True`. That run found a case the fixtures had missed - **two profiles are both named "Afjal"** - and `by_name` now returns None for a duplicate name instead of silently picking the first. | **passed** - the reader is verified against a real Chrome | not run |
 | T3.2 `browser_launch_profile` tool | **built, 31 tests, and launched real Chrome on a real profile** | `src/jarvis/dracula/browser/launch.py` (argv construction, the forbidden-flag guard, the injectable `Spawn`) + `src/jarvis/tools/profile_tools.py` (the tool and profile choice). 31 checks in `tests/dracula/test_launch_profile.py`, with a fake launcher as the work order asks. Registered in `OFFERED` with `effects={read, navigate}`; Appendix A predates the task so the allowlist test records it separately rather than editing the Appendix A list. **Manual check on real Chrome:** `browser_launch_profile(profile="Profile 8", url="https://example.com")` → a window appeared titled **"Example Domain - Google Chrome"** (pid 330034). **Found a real bug the tests caught:** the profile guard rejected any directory containing a space, and Chrome's own second-profile folder is literally `Profile 1` - every non-default profile was unlaunchable. | **passed** - verified on real Chrome | not run |
-| T3.3 Site alias table | not started | | | |
+| T3.3 Site alias table | **built, 27 tests; the table is data and remembered aliases win** | `sites/aliases.yaml` (9 seed sites) + `src/jarvis/dracula/browser/aliases.py`. "Domains are never hard-coded in tools" is asserted by reading the module's source for the hostnames. Every URL and search template goes through `policy.normalise_web_url` at load, so bad YAML fails at load rather than becoming a browser argument. A remembered alias in the `MemoryStore` beats the shipped one - tested against the real store, including forgetting. **Found a real bug while wiring it up:** re-exporting the `launch` *function* from `browser/__init__.py` shadowed the `launch` *module*, so `launch.build_plan` raised AttributeError and 7 tests failed - the identical failure `nlu.detect` had at T2.4. A guard test now asserts every submodule is still a module. | **passed** | not run |
 | T3.4 Flagship e2e, text mode | not started | | | |
 
 ### T3.1 — the Chrome reader, and the duplicate name that only a real browser had, 2026-12-03
@@ -466,6 +466,53 @@ launch also used `Profile 8` ("Dracula") rather than `Default`, so no personal s
 **Evidence.** `test_launch_profile.py` + `test_allowlist.py` + `test_chrome_profiles.py` +
 `test_effects.py` → **124 passed** in 0.93 s. Full suite and tree-wide `ruff` are in the commit. The
 real-Chrome window above is a one-off check, not a test.
+
+### T3.3 — the site table, and the export that shadowed its own module, 2026-12-03
+
+**What T3.3 asks for.** A site alias table (`kimi`, for example), "confirmed once, stored in the
+memory store", and the constraint that decides the whole design: **"domains are never hard-coded
+in tools."**
+
+**Why that constraint is the design.** A tool with domains in its source has three problems, and
+only the first is cosmetic: the site list cannot change without a code change, the tool's reach is
+decided by reading a diff rather than a table, and every new site is a rebuild. So
+`sites/aliases.yaml` holds the seeds and `aliases.py` reads it. A test proves the separation rather
+than trusting the comment - it reads the module's own source and asserts `kimi.moonshot.cn`,
+`google.com`, `youtube.com` and `github.com` appear nowhere in it.
+
+**Every URL is checked at load, not at use.** `normalise_web_url` is the same gate `web_open`
+applies, and it runs over each `url` and each `search` template (with `{query}` filled) when the
+table is read. A `javascript:` entry, a `file://` entry, or a search template missing its
+placeholder fails there and then, naming the file. The YAML is reviewed data, but it is still data,
+and the moment it becomes a browser argument is too late to find out it was wrong.
+
+**`kimi` declares no search, deliberately.** Kimi has no stable public search-URL contract, so the
+entry has `url` and no `search`. The alternative - inventing a plausible-looking
+`/search?q={query}` - produces a 404 while the reply says the search happened. `search_url` returns
+`""` for such a site and the caller has to decide what to say instead.
+
+**A query is encoded, which is the bug that would otherwise ship.** `{query}` is replaced with
+`quote_plus`. Without it, `cats & dogs` becomes an extra query parameter and `C# tutorial`
+truncates at the anchor. Two tests name both cases.
+
+**"Confirmed once" is the resolution order.** A remembered alias in the `MemoryStore` wins over the
+shipped table; the table is the fallback; nothing is the third answer, and the caller asks. The
+tests use a real `MemoryStore` rather than a stand-in, because the storage format (`site:<name>=<url>`
+under the `site_alias` tag) *is* the interface. A corrupt remembered row is skipped with a warning
+rather than raised: the memory store is editable through other tools, and one bad row must not stop
+the assistant opening anything at all.
+
+**The bug that this task found in a file it had already touched.** Re-exporting the `launch`
+*function* from `dracula/browser/__init__.py` shadowed the `launch` *module*, so
+`from ..browser import launch` bound the function and `launch.build_plan` raised AttributeError.
+**Seven tests failed, all in T3.2's file** - the code was untouched, only the package's exports
+changed. This is exactly the failure that hit `nlu.detect` at T2.4, which I had already written
+down, and then repeated. The package now exports the modules and only names that cannot collide,
+and `test_no_export_shadows_a_submodule` asserts each one is a `ModuleType`, so the third time is a
+test failure rather than a debugging session.
+
+**Evidence.** `uv run pytest -q` → **1385 passed, 23 skipped, 0 failed** (was 1358; +27).
+`ruff check src tests scripts` → clean.
 
 ## Stage 4 — Orb (plan M3)
 

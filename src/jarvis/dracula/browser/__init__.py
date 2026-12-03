@@ -1,21 +1,30 @@
-"""Browser profile discovery for the user's own Chrome (T3.1).
+"""The user's own Chrome: which profiles exist, launching one, and what a site name means.
 
-Jarvis runs Playwright against its own profile under `data/browser`, which is why the everyday
-browser is never touched (see `tools/browser.py`). When the user asks for *their* Chrome — "open
-Chrome with my work account" — that is a different thing entirely: launch their installed Chrome
-with `--profile-directory=<dir>`, no debugging port, no automation. This package is what reads
-which profiles exist so that request can name one.
+Three modules, each doing one thing:
+
+* `profiles` - read Chrome's `Local State` and decide what can actually be launched (T3.1).
+* `launch` - build an argv with no debugging port and start Chrome (T3.2).
+* `aliases` - spoken site names resolved against a data file and the memory store (T3.3).
+
+**Names here must not shadow the submodules.** An earlier version re-exported the `launch`
+*function* from this package, and `from ..browser import launch` then bound the function instead of
+the module - the same failure that hit `nlu.detect` at T2.4. The package therefore exports the
+modules themselves plus the names that cannot collide, and `test_no_export_shadows_a_submodule`
+holds it.
 """
 
 from __future__ import annotations
 
-from .profiles import (
-    ChromeRoot,
-    Profile,
-    discover,
-    find_roots,
-    read_local_state,
-    resolve_default,
-)
+from . import aliases, launch, profiles
+from .aliases import AliasError, Site
+from .profiles import ChromeRoot, Profile
 
-__all__ = ["ChromeRoot", "Profile", "discover", "find_roots", "read_local_state", "resolve_default"]
+__all__ = [
+    "AliasError",
+    "ChromeRoot",
+    "Profile",
+    "Site",
+    "aliases",
+    "launch",
+    "profiles",
+]
