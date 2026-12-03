@@ -1,6 +1,8 @@
 # Status
 
-Next action: **T2.5, `scripts/eval_stt.py`.** Stage 1 is complete and `verified` — T1.1 to T1.8. Stage 2 is code-complete through T2.4 and the full suite is **1038 passed, 23 skipped**, lint clean, but T2.1 to T2.4 are all `unit-tested only`. That distinction is now the most important one in this file: the NLU packs, the language detector and the reply-language plumbing are proved by tests, and *not one of them has heard a microphone*. Every transcript in those tests is written by hand. T2.5 is the task that turns "these phrases match" into "these recordings are recognised", and it is the only thing standing between Stage 2 and `verified`.
+Next action: **T2.6, the Marathi and Bhojpuri packs.** T2.5 is finished and it did its job: the measurement exists and it immediately refuted the assumption Stage 2 was built on. English is **0.0% word error, 100% intent**. Hindi is **78.6% word error, 17% intent** on the same corpus. So Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met, and no amount of further pack work will meet it**: the packs are matching, and the recogniser is not hearing the Hindi words. That finding is T2.5's real output and it belongs to T7.4 (speech-model decision per language) and T7.2 (a recorded corpus). T2.6 stays next because a native speaker reviewing the Marathi pack is independent of the Hindi recognition problem, and because a pack nobody has reviewed is not worth shipping either.
+
+T2.1 to T2.4 remain `unit-tested only`; T2.5 does not change that and was never going to. What T2.5 does change is that the claim is no longer untested — it is tested, and it fails.
 
 Still open from earlier stages, none of them a code problem: nobody has watched hostile page text produce the warning notice in the running HUD (T1.7), `jarvis audit verify` has not run against a real session's database (T1.8), T0.6 stays `in progress` because "CI is green on both" cannot be run from this machine, and T0.3's upstream licence issue needs your GitHub account.
 
@@ -155,9 +157,67 @@ Commands run in this repository, in this order. Full output in `docs/baseline/`.
 | T2.1 Wake word — Unicode, Devanagari, multilingual model | unit-tested only | commit `f56f4b5`. `dracula/text.py` (Unicode tokeniser), `dracula/names.py` (Devanagari consonant skeletons), `dracula/languages.py` (model / request language / reply language kept apart). `tests/dracula/test_wake_unicode.py`, 43 checks, including the three named transcripts verbatim. **Found:** `re.findall(r'\w+', 'ड्रैकुला')` returns `['ड','र','क','ल']` — every matra is category Mn, so `\w` and `str.isalnum()` both split the word and the name matcher could never fire. **Found:** a configured name that is neither `jarvis` nor `dracula` was unmatchable, because the one-edit branch demanded a first letter of j, g or c. | **unit-tested only** — no microphone has heard any of it | not run |
 | T2.2 Speech engines — language per request | unit-tested only | commit `a4600ed`. Five hard-coded `"en"` labels removed from `speech.py` — one per engine. `dracula/languages.py:engine_code()` returns `""` for detect, deliberately distinct from `"en"`, because conflating the two *was* the bug. `tests/dracula/test_speech_language.py`, 16 checks, asserts the outgoing request body and params rather than a local variable. **Regression found and fixed in the same change:** Riva has no detection setting, so its unset default stays `en-US`; the measured English path is pinned by `tests/test_nvidia_speech.py`. | **unit-tested only** — no real Hindi request made | not run |
 | T2.3 Pack engine `dracula/nlu/` | unit-tested only | commit `683bba3`. `dracula/nlu/{__init__,engine,pack,numbers}.py`, `packs/en.yaml`, `packs/hi.yaml`, `packs/numbers_hi.yaml`. `match()` returns the same shape as `fast_path.match` (one import changed in the orchestrator); `match_all()` is the new capability — "Chrome kholo aur volume kam karo" gives two intents. **Found:** a greedy text slot swallowed the connector — "open chrome and mute" became `apps_open(name="chrome and mute")`; fixed by splitting before matching whole, which still leaves "Rock and Roll" reachable. **Found:** pack patterns and utterances were normalised differently (NFC nukta vs combining nukta), so they matched by luck; patterns now go through the same `normalise()`. The loader refuses a template naming an unoffered tool — the exact silent-failure class `fast_path` shipped with. `tests/dracula/test_nlu_packs.py`, 396 checks: 96 phrases per pack, each asserted registered, offered, and validating against the tool's own model. `fast_path.py` is **not** deleted: it stays as the fallback until parity is measured. | **unit-tested only** — phrases are written, not recorded | not run |
-| T2.4 Language choice per utterance | unit-tested only | `dracula/nlu/detect.py`. The order the work order gives is the design: the speech model's detected code, then marker words, then the user's preference. `nlu.identify()` decides once and the orchestrator stores it on the run, so the rules, the model's instructions and the reply voice all agree instead of being asked separately. **Found:** exporté `detect` as a *function* from `nlu/__init__` shadowed the *module*, so `detect.marker_scores` raised AttributeError; `identify` is the entry point and `detect` stays a module. **Found:** pack markers were never normalised, so "आवाज़" with a nukta never equalled the NFC-folded token and every marker test failed silently. **Found:** one marker scored below the decision threshold, so ordinary commands like "Chrome खोलो" fell through to English. **Found:** `play karo` ties one English and one Hindi marker; a tie now goes to the non-English pack, because Hindi speakers borrow English words and English speakers do not borrow Hindi grammar. **Found:** `detect.reply_language` duplicated `languages.reply_language`; the duplicate is gone and the voice engines' own implementation is the only one, so the words and the voice cannot disagree. The reply language now travels orchestrator → `assistant.done` → `gateway._say` → `speech.say` → `edge_voice`. `tests/dracula/test_language_choice.py`, 32 checks including 13 sample transcripts. | **unit-tested only** — the transcripts are written, not recorded; no microphone and no voice have been involved | not run |
-| T2.5 `scripts/eval_stt.py` | not started | | | |
+| T2.4 Language choice per utterance | unit-tested only | `dracula/nlu/detect.py`. The order the work order gives is the design: the speech model's detected code, then marker words, then the user's preference. `nlu.identify()` decides once and the orchestrator stores it on the run, so the rules, the model's instructions and the reply voice all agree instead of being asked separately. **Found:** re-exporting `detect` as a *function* from `nlu/__init__` shadowed the *module*, so `detect.marker_scores` raised AttributeError; `identify` is the entry point and `detect` stays a module. **Found:** pack markers were never normalised, so "आवाज़" with a nukta never equalled the NFC-folded token and every marker test failed silently. **Found:** one marker scored below the decision threshold, so ordinary commands like "Chrome खोलो" fell through to English. **Found:** `play karo` ties one English and one Hindi marker; a tie now goes to the non-English pack, because Hindi speakers borrow English words and English speakers do not borrow Hindi grammar. **Found:** `detect.reply_language` duplicated `languages.reply_language`; the duplicate is gone and the voice engines' own implementation is the only one, so the words and the voice cannot disagree. The reply language now travels orchestrator → `assistant.done` → `gateway._say` → `speech.say` → `edge_voice`. `tests/dracula/test_language_choice.py`, 32 checks including 13 sample transcripts. | **unit-tested only** — the transcripts are written, not recorded; no microphone and no voice have been involved | not run |
+| T2.5 `scripts/eval_stt.py` | **verified** — it runs, and it says Hindi is not good enough | `src/jarvis/dracula/eval/{wer,corpus,harness}.py` + `scripts/eval_stt.py` + `eval/manifest.yaml` (10 clips) + `eval/report.txt`. Runs on the 10-clip sample, as the work order asks. **English 0.0% WER, 100% intent. Hindi 78.6% WER, 17% intent.** The three defects the harness found in *itself* before it could be trusted, and the one real product finding, are in the T2.5 section below. `tests/dracula/test_eval_stt.py`, 31 checks. | **the measurement is verified; the Hindi result is a failure it reports** | not run |
 | T2.6 Marathi and Bhojpuri packs (beta) | not started | | | |
+
+### T2.5 — the measurement, and what it immediately proved, 2026-12-03
+
+**The result, on the 10-clip sample, with each language on the model production loads:**
+
+| Language | Model | Clips | Words | WER | Intent |
+|---|---|---|---|---|---|
+| English | `base.en` | 4 | 11 | **0.0%** | **100%** |
+| Hindi | `small` | 6 | 14 | **78.6%** | **17%** |
+
+Full report: `eval/report.txt`. Reproduce with `uv run python scripts/eval_stt.py --out eval/report.txt`.
+
+**This is T2.5 succeeding.** The task was to build a measurement, and the measurement's first real
+output is a refutation of Stage 2's central assumption. English is not merely adequate, it is
+perfect on this sample. Hindi is not: the recogniser is not returning the words the packs contain.
+
+| Clip | Heard | Reference | What it tells us |
+|---|---|---|---|
+| `hi-open-chrome` | क्रों खोलो | क्रोम खोलो | Dropped the medial vowel of "Chrome". Matched anyway. |
+| `hi-volume-fifty` | अवास पचास | आवाज़ पचास | "आवाज़" collapsed to "अवास". The number survived. |
+| `hi-music` | दाना चलाव | गाना चलाओ | Both words wrong: ग→द, ओ→व. |
+| `hi-lock` | श्क्रीन लोग करो | स्क्रीन लॉक करो | लॉक→लोग, an added श्. |
+| `hinglish-volume` | वोलिम कम करो | volume kam karo | The recogniser *transliterated into Devanagari* rather than returning Latin. |
+
+The last row is the important one. `volume kam karo` is Hinglish — Hindi grammar, Latin letters,
+the mode T2.3's pack is built around — and a Hindi-forced recogniser writes it in Devanagari. The
+pack has `volume kam karo` in Latin. **The pack cannot match text it never receives**, and no pack
+edit fixes that: it is a transcription-format decision, which is T7.4's question.
+
+**Three defects the harness found in itself, before its numbers could be trusted.** Each one
+would have produced a plausible-looking report that was wrong, which is worse than no report:
+
+1. **It auto-detected instead of using the clip's language.** The first run passed
+   `language=None`, so Whisper guessed — and a Hindi utterance full of English loanwords often
+   guesses English, yielding "grom kolu" for "क्रोम खोलो", while one clip was detected as Hebrew.
+   Production passes the configured code (`WakeListener.request_language`), so the harness was
+   measuring a mode nobody runs. Now the language is decided once, before the transcriber call,
+   and `--auto` is the explicit opt-in.
+2. **It forced one model on both languages.** `--model` defaulted to `base`, and `base` on Hindi
+   returns *correct words in Arabic script* — "دانا چلاو" for "गाना चलाओ", detected as `hi`. That
+   is real model behaviour, and it is not what a Hindi user gets: `languages.resolve_model` gives
+   Hindi `small` and English `base.en`. The harness now resolves per clip and prints both models.
+3. **`faster_whisper.audio.decode_audio` is broken against the installed PyAV.** It calls
+   `av.open(..., metadata_errors="ignore")`, a keyword PyAV removed by 19.0.2. `decode_audio` is
+   now written against PyAV directly.
+
+**Honesty: what this number is.** Every clip is `edge-tts` output — clean, evenly paced,
+over-articulated. It is the easiest input the recogniser will ever get, so both figures are a
+**floor**. English's 0.0% does not mean English is perfect in a kitchen; it means the pipeline is
+sound and nothing is broken on the easy path. Hindi's 78.6% is a floor in the other direction: a
+real microphone will be worse. The corpus itself cannot settle "is Hindi good enough" — that needs
+recorded human speech, which is T7.2 — but it does settle "is Hindi currently good enough", and
+the answer is no.
+
+**What is verified and what is not.** The harness is `verified`: it runs on the 10-clip sample
+(the work order's bar), 31 tests pass, and the report reproduces. T2.1–T2.4 stay `unit-tested
+only` — nothing here has heard a microphone. But their claim is no longer untested; it is tested,
+and the Hindi half fails.
 
 ## Stage 3 — Flagship step 1 on Windows, text mode (plan M4-lite)
 
@@ -277,3 +337,8 @@ Each row came from running `scripts/licence_audit.py` (output saved as `docs/bas
 | Six packages declare no licence metadata | `playwright`, `pydantic`, `fastapi`, `sounddevice`, `send2trash`, `keyring` | `scripts/licence_audit.py`. Their upstream licences are known but **unverified here**; T10.7 confirms them from the package source. |
 | Tool count at baseline | **231** | `uv run jarvis --doctor` → `Tools 231 tools registered` |
 | `mss.mss` is deprecated in the installed version | 10.2.0 | pytest warning pointing at `src/jarvis/vision.py:32` |
+| **PyAV is 19.0.2, and faster-whisper 1.2.1 does not work with it** | `av.open(..., metadata_errors="ignore")` → `TypeError: open() got an unexpected keyword argument 'metadata_errors'` | Reproduced at T2.5 by calling `faster_whisper.audio.decode_audio`; the fix was a PyAV-native decode in `dracula/eval/harness.py`. Upstream incompatibility, not a project bug. |
+| Whisper `base` on Hindi returns **Arabic script**, reporting `language='hi'` | "गाना चलाओ" → `دانا چلاو` | `base` with `language='hi'`, measured at T2.5. Correct words, wrong script. |
+| Whisper `small` on Hindi returns Devanagari, still with errors on this audio | "क्रोम खोलो" → `क्रों खोलो`; "गाना चलाओ" → `दाना चलाव` | `small` with `language='hi'`, measured at T2.5. |
+| Whisper `small` on Hinglish **transliterates into Devanagari** | "volume kam karo" → `वोलिम कम करो` | `small` with `language='hi'`, measured at T2.5. This is why T2.3's Latin pack patterns cannot match a Hindi-forced transcription. |
+| Whisper `base.en` on English (synthetic, Indian-accent TTS) | 0.0% WER over 4 clips | `eval/report.txt` at T2.5. Floor, not an accuracy estimate. |

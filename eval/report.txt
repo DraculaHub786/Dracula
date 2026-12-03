@@ -1,0 +1,21 @@
+model: base.en, small
+
+language  clips  words     WER  intent  sources
+-----------------------------------------------
+en            4     11    0.0%    100%  synthetic
+hi            6     14   78.6%     17%  synthetic
+
+per clip:
+  en-open-chrome           0.0%  ok    heard: 'Open Chrome.'
+  en-volume-fifty          0.0%  ok    heard: 'Volume 50'
+  en-what-time             0.0%  ok    heard: 'What is the time?'
+  en-lock                  0.0%  ok    heard: 'Lock the screen.'
+  hi-open-chrome          50.0%  ok    heard: 'क्रों खोलो'
+  hi-volume-fifty         50.0%  MISS  heard: 'अवास पचास'  <- no intent matched
+  hi-music               100.0%  MISS  heard: 'दाना चलाव'  <- no intent matched
+  hi-lock                 66.7%  MISS  heard: 'श्क्रीन लोग करो.'  <- no intent matched
+  hinglish-volume        100.0%  MISS  heard: 'वोलिम कम करो.'  <- no intent matched
+  hinglish-open          100.0%  MISS  heard: 'क्रों कोलो'  <- no intent matched
+
+A synthetic clip measures the pipeline, not a person speaking. Treat this as a
+floor. Real recordings are T7.2.
