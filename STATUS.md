@@ -337,10 +337,74 @@ drift from the code that produced them.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T3.1 Chrome profile mapping | not started | | | |
+| T3.1 Chrome profile mapping | **built, 23 tests, checked against real Chrome; the confirm-and-remember half is not wired** | `src/jarvis/dracula/browser/profiles.py` reads `Local State`, decides availability from the profile *folder* rather than `info_cache`, and returns `(profile, ambiguous)` so the caller is told when "my default" was a guess. `tests/dracula/test_chrome_profiles.py`, 23 checks. **Run against the real browser on this machine**: 9 profiles found (Afjal, Jahagir, Farhana, Devil, NLP-Digitox, jdcoem.ac.in, Dracula, Wallah), all folders present, `ambiguous: True`. That run found a case the fixtures had missed - **two profiles are both named "Afjal"** - and `by_name` now returns None for a duplicate name instead of silently picking the first. | **passed** - the reader is verified against a real Chrome | not run |
 | T3.2 `browser_launch_profile` tool | not started | | | |
 | T3.3 Site alias table | not started | | | |
 | T3.4 Flagship e2e, text mode | not started | | | |
+
+### T3.1 — the Chrome reader, and the duplicate name that only a real browser had, 2026-12-03
+
+**What T3.1 asks for.** "Read Chrome's `Local State` to map profile folders to display names.
+'Default' means last used or marked default, confirmed once and remembered. **Ask when
+ambiguous.**" Tests against a fixture `Local State` with several profiles.
+
+**Built.** `src/jarvis/dracula/browser/profiles.py`, pure and side-effect free: it takes a
+filesystem root and returns what is there. It launches nothing and writes nothing — T3.2 owns
+launching, and it needs an answer from here that excludes profiles whose folder is gone.
+
+**The three traps in `Local State`, each now a test rather than a wish.**
+
+1. **`info_cache` outlives the folder.** Deleting a profile from `chrome://settings` removes the
+   directory but the cache entry can survive. `--profile-directory=Profile 2` pointed at a
+   missing folder does not fail — **Chrome silently creates a new empty profile**. The user asks
+   for their work account and gets a blank browser, and nothing says why. So `available` is
+   decided by the *folder*, never by the cache. Such a profile stays in the list (the caller may
+   want to say "that profile no longer exists") but `by_name` will not resolve to it and
+   `launchable()` excludes it.
+2. **"Default" is a folder name, not a meaning.** The folder called `Default` is whichever profile
+   was created first, not whichever the user uses. `resolve_default` returns
+   `(profile, ambiguous)` — a tuple precisely because preferring `Default` among several is still
+   a guess, and the work order says to ask in that case.
+3. **The file is written by a running Chrome.** A half-written read is possible; a JSON parse
+   error returns `None` and logs at debug level rather than taking down the assistant. Missing
+   file, unreadable file, valid JSON of the wrong shape — all `None`, all tested.
+
+**Encoding is pinned to utf-8 on purpose.** Chrome writes it that way. On Windows the default
+codec is cp1252, which turns a profile named `काम` into mojibake that can never equal what the
+user said. There is a test with a Devanagari name because that failure is silent.
+
+**The check that a fixture could not give.** The suite passed, so I ran it against the actual
+Chrome on this machine:
+
+```
+roots: 1 — C:\Users\afjal\AppData\Local\Google\Chrome\User Data
+  Afjal (Default), Jahagir (Profile 1), Farhana (Profile 10), Devil (Profile 11),
+  NLP-Digitox (Profile 13), jdcoem.ac.in (Profile 4), Afjal (Profile 5),
+  Dracula (Profile 8), Wallah (Profile 9)   — all folders present
+default: (Afjal in 'Default', ambiguous=True)
+```
+
+Nine profiles, all available, and `ambiguous: True` is correct — there genuinely are nine. But the
+run also showed something the fixtures had not: **two of them are named "Afjal"**, `Default` and
+`Profile 5`. `by_name("Afjal")` was returning the first match, which would open the wrong browser
+without a word of warning. That is the exact failure class this task exists to avoid, found by
+running it on a real machine rather than by thinking harder.
+
+Fixed: `all_named()` returns every match; `by_name()` returns `None` for **several as well as for
+none**, so the caller must ask or use a confirmation it stored. Two tests pin it — one for the
+duplicate (named after the real machine's case), one asserting a unique name still resolves so the
+rule did not break the ordinary path.
+
+**What is not built, stated plainly.** The "confirmed once and remembered" half of T3.1 is not
+wired: there is no tool yet that shows the profiles and stores the user's choice, because that
+needs a memory-store key and a caller, and the caller is T3.2's `browser_launch_profile`. What
+exists is the reader that such a tool must ask. **T3.1 is therefore not `verified`** — its own bar
+includes remembering the confirmation, and nothing remembers one.
+
+**Evidence.** `tests/dracula/test_chrome_profiles.py` → **23 passed** in 0.70 s. `ruff check
+src/jarvis/dracula/browser tests/dracula/test_chrome_profiles.py` → clean. The real-Chrome run
+above is not a test and is not in the suite; it is a one-off check recorded here because it found
+the duplicate-name bug.
 
 ## Stage 4 — Orb (plan M3)
 
