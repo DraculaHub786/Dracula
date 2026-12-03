@@ -118,6 +118,39 @@ templates:
       - "system status"
     spoken: "Checking."
 
+  # -- the flagship: open the real Chrome on a profile, optionally searching a site (T3.4) --
+  #
+  # These come BEFORE `open_app`, and they have to. "open chrome with default account and
+  # search kimi" contains the connector "and", and the engine splits on connectors before
+  # trying the whole phrase - so if a `search {site}` template existed below, the split would
+  # produce two half-commands and the first would be `apps_open("chrome with default account")`.
+  # Nothing else here matches "search kimi", which is what makes the whole-phrase attempt win.
+  # `test_the_flagship_sentence_is_one_launch_not_two` asserts the result is exactly one match.
+  #
+  # `site` is a *name*, never a domain: the tool resolves it through sites/aliases.yaml and
+  # the memory store (T3.3), so this file stays free of hostnames.
+  - id: chrome_search_site
+    tool: browser_launch_profile
+    patterns:
+      - "open [chrome|google chrome] [with|on|in] {profile} and search {site}"
+      - "open [chrome|google chrome] [with|on|in] {profile} [and|then] look up {site}"
+      - "open [chrome|google chrome] and search {site}"
+      - "open [chrome|google chrome] [with|on|in] {profile} [and|then] open {site}"
+    slots:
+      profile: {type: text, arg: profile}
+      site: {type: text, arg: site}
+    spoken: "Opening Chrome and going to {site}."
+
+  - id: chrome_open_profile
+    tool: browser_launch_profile
+    patterns:
+      - "open [chrome|google chrome] [with|on|in] {profile}"
+      - "open [chrome|google chrome] [with|on|in] {profile} account"
+      - "launch chrome [with|on|in] {profile}"
+    slots:
+      profile: {type: text, arg: profile}
+    spoken: "Opening Chrome on {profile}."
+
   # -- apps and windows -------------------------------------------------------------------
   # web_open before open_app on purpose: "open website example.com" must reach web_open.
   - id: web_open

@@ -13,7 +13,7 @@ import asyncio
 
 from pydantic import Field
 
-from ..dracula.browser import launch, profiles
+from ..dracula.browser import aliases, launch, profiles
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
@@ -27,6 +27,25 @@ class LaunchProfileArgs(Args):
         "", max_length=2000,
         description="Optional http(s) address to open. A search query belongs in a search URL, not here.",
     )
+    # T3.4: a spoken site name ("kimi") rather than an address. The tool resolves it through
+    # the site table, so no domain is written here or in the pack that fills this argument.
+    site: str = Field(
+        "", max_length=60,
+        description="A site name from the alias table, e.g. 'kimi'. Use this instead of url when the user names a site.",
+    )
+    query: str = Field(
+        "", max_length=300,
+        description="Words to search the named site for. Only meaningful together with site.",
+    )
+
+
+# How a person says "the profile you would have picked anyway". Normalised here rather than in
+# the pack because the same words reach the tool from a model call as from a rule, and both
+# paths must treat "my default account" as "no profile named".
+_DEFAULT_WORDS = frozenset({
+    "", "default", "the default", "my default", "default account", "my default account",
+    "default profile", "my default profile", "my account",
+})
 
 
 def choose_profile(root: profiles.ChromeRoot, wanted: str) -> tuple[profiles.Profile, bool]:
@@ -65,14 +84,51 @@ def choose_profile(root: profiles.ChromeRoot, wanted: str) -> tuple[profiles.Pro
     return chosen, ambiguous
 
 
-def launch_profile_sync(a: LaunchProfileArgs) -> dict:
+def _target_url(a: LaunchProfileArgs, memory: object = None) -> str:
+    """The address to open: an explicit url, a resolved site, or "".
+
+    A site name is resolved through the alias table (T3.3), never mapped to a domain here. The
+    three cases are genuinely different and the replies differ:
+
+    * `site` unknown -> ToolError naming it, because inventing a domain is worse than asking.
+    * `site` known but with no search template, and a query was given -> ToolError saying the
+      site cannot be searched. Opening the home page and calling that a search would lie.
+    * `site` known -> the search URL when a query was given, otherwise the site's own address.
+    """
+    name = a.site.strip()
+    if name:
+        found = aliases.resolve(name, memory)
+        if found is None:
+            raise ToolError(f"I do not know a site called “{name}” yet. Tell me its address once "
+                            "and I will remember it.")
+        if a.query.strip():
+            search_url = found.search_url(a.query)
+            if not search_url:
+                raise ToolError(f"{found.name} does not have a search I can use. I can open it, "
+                                "but not search it.")
+            return search_url
+        return found.open_url()
+    return a.url
+
+
+def launch_profile_sync(a: LaunchProfileArgs, memory: object = None) -> dict:
     """Do the work off the event loop: reading disk, then starting a process."""
     roots = profiles.find_roots()
     if not roots:
         raise ToolError("Chrome does not appear to be installed, or its profile folder could not be found.")
-    chosen, ambiguous = choose_profile(roots[0], a.profile)
+    spoken = a.profile.strip().casefold()
+    named_default = spoken in _DEFAULT_WORDS and spoken != ""
+    wanted = "" if spoken in _DEFAULT_WORDS else a.profile
+    chosen, ambiguous = choose_profile(roots[0], wanted)
+    if named_default:
+        # Saying "the default account" out loud *is* the confirmation T3.1 asks for. Its reader
+        # still reports ambiguity for a bare "default", because that is a guess among several
+        # profiles - but a guess the user just made on purpose. Reporting it as one would mean
+        # asking them to confirm the sentence they had already said.
+        ambiguous = False
+    target = _target_url(a, memory)
     try:
-        plan = launch.build_plan(chosen.directory, a.url)
+        plan = launch.build_plan(chosen.directory, target)
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     try:
@@ -91,11 +147,17 @@ def launch_profile_sync(a: LaunchProfileArgs) -> dict:
     }
 
 
+def _summary(a: LaunchProfileArgs) -> str:
+    where = a.url or a.site
+    if a.query.strip() and a.site.strip():
+        where = f"{a.site} for “{a.query}”"
+    profiled = a.profile.strip().casefold() not in _DEFAULT_WORDS
+    return "Open Chrome" + (f" on “{a.profile}”" if profiled else "") + (f" at {where}" if where else "")
+
+
 @tool("browser_launch_profile",
-      "Open the user's own Google Chrome on one of their profiles, optionally at a URL. "
-      "This starts the real Chrome with their sign-ins; it does not control the page.",
-      LaunchProfileArgs, Tier.T1,
-      summary=lambda a: ("Open Chrome profile “" + a.profile + "”" if a.profile else "Open Chrome")
-                        + (f" at {a.url}" if a.url else ""))
+      "Open the user's own Google Chrome on one of their profiles, optionally at a URL or a named "
+      "site. This starts the real Chrome with their sign-ins; it does not control the page.",
+      LaunchProfileArgs, Tier.T1, summary=_summary)
 async def browser_launch_profile(a: LaunchProfileArgs) -> dict:
     return await asyncio.to_thread(launch_profile_sync, a)

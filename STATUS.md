@@ -340,7 +340,7 @@ drift from the code that produced them.
 | T3.1 Chrome profile mapping | **built, 23 tests, checked against real Chrome; the confirm-and-remember half is not wired** | `src/jarvis/dracula/browser/profiles.py` reads `Local State`, decides availability from the profile *folder* rather than `info_cache`, and returns `(profile, ambiguous)` so the caller is told when "my default" was a guess. `tests/dracula/test_chrome_profiles.py`, 23 checks. **Run against the real browser on this machine**: 9 profiles found (Afjal, Jahagir, Farhana, Devil, NLP-Digitox, jdcoem.ac.in, Dracula, Wallah), all folders present, `ambiguous: True`. That run found a case the fixtures had missed - **two profiles are both named "Afjal"** - and `by_name` now returns None for a duplicate name instead of silently picking the first. | **passed** - the reader is verified against a real Chrome | not run |
 | T3.2 `browser_launch_profile` tool | **built, 31 tests, and launched real Chrome on a real profile** | `src/jarvis/dracula/browser/launch.py` (argv construction, the forbidden-flag guard, the injectable `Spawn`) + `src/jarvis/tools/profile_tools.py` (the tool and profile choice). 31 checks in `tests/dracula/test_launch_profile.py`, with a fake launcher as the work order asks. Registered in `OFFERED` with `effects={read, navigate}`; Appendix A predates the task so the allowlist test records it separately rather than editing the Appendix A list. **Manual check on real Chrome:** `browser_launch_profile(profile="Profile 8", url="https://example.com")` → a window appeared titled **"Example Domain - Google Chrome"** (pid 330034). **Found a real bug the tests caught:** the profile guard rejected any directory containing a space, and Chrome's own second-profile folder is literally `Profile 1` - every non-default profile was unlaunchable. | **passed** - verified on real Chrome | not run |
 | T3.3 Site alias table | **built, 27 tests; the table is data and remembered aliases win** | `sites/aliases.yaml` (9 seed sites) + `src/jarvis/dracula/browser/aliases.py`. "Domains are never hard-coded in tools" is asserted by reading the module's source for the hostnames. Every URL and search template goes through `policy.normalise_web_url` at load, so bad YAML fails at load rather than becoming a browser argument. A remembered alias in the `MemoryStore` beats the shipped one - tested against the real store, including forgetting. **Found a real bug while wiring it up:** re-exporting the `launch` *function* from `browser/__init__.py` shadowed the `launch` *module*, so `launch.build_plan` raised AttributeError and 7 tests failed - the identical failure `nlu.detect` had at T2.4. A guard test now asserts every submodule is still a module. | **passed** | not run |
-| T3.4 Flagship e2e, text mode | not started | | | |
+| T3.4 Flagship e2e, text mode | **built, 17 tests, and run live on real Chrome; the page load itself is unverified** | `packs/en.yaml` gains `chrome_search_site` and `chrome_open_profile` templates, placed before `open_app` for a load-bearing reason (below); `tools/profile_tools.py` gains `site`/`query` arguments and `_DEFAULT_WORDS`; `tests/dracula/test_flagship_text.py`, 17 checks through wake -> engine -> contract -> gate -> tool with a fake launcher. **The contract grants `navigate` only and `browser_click`, `browser_type`, `ui_click`, `ui_type` are all refused on this sentence** - with a test showing "click the first result" *does* allow clicking, so the refusal is about the sentence rather than a blanket ban. **Live run on real Chrome:** `"Dracula, open Chrome with Profile 8 and search kimi"` -> one match -> launched on `Profile 8` with a new Chrome window. **The window title was "Untitled - Google Chrome", not a Kimi title**, so the browser start is proved and the page reaching Kimi is not. | **passed for the launch; page load unverified** | not run |
 
 ### T3.1 — the Chrome reader, and the duplicate name that only a real browser had, 2026-12-03
 
@@ -513,6 +513,59 @@ test failure rather than a debugging session.
 
 **Evidence.** `uv run pytest -q` → **1385 passed, 23 skipped, 0 failed** (was 1358; +27).
 `ruff check src tests scripts` → clean.
+
+### T3.4 — the flagship sentence, and the ordering that makes it one command, 2026-12-03
+
+**What T3.4 asks for.** "Dracula, open Chrome with default account and search kimi" must work in
+text mode. Contract effects are launch and navigate only. **Exactly one** launch call. A click or a
+type attempt is refused. It passes on the fake launcher and manually on Windows.
+
+**The ordering is the whole implementation, and it is not obvious.** The pack engine splits an
+utterance on connector words **before** trying to match it whole - which is what makes "Chrome
+kholo aur volume kam karo" two commands rather than one app called "chrome kholo aur volume kam
+karo". The flagship contains "and", so it is a split candidate. The new templates sit above
+`open_app` for a load-bearing reason: the second half, "search kimi", matches nothing on its own, so
+the split fails, the engine falls through to the whole-phrase attempt, and exactly one match comes
+back.
+
+A general `search {site}` template would have matched "search kimi", succeeded at splitting, and
+produced `apps_open(name="chrome with default account")` alongside a search. The pack carries that
+reasoning as a comment where whoever moves these templates next will read it, and
+`test_the_sentence_is_exactly_one_command` fails if it stops holding.
+
+**Two new arguments, and why `site` is not a URL.** `browser_launch_profile` gained `site` and
+`query`, so the pack fills a *name* and the tool asks T3.3's table what it means. A hostname in the
+pack would have undone T3.3 the day after it was added. `_target_url` separates three cases a single
+"not found" would flatten: an unknown site (refused, and named in the reply), a known site with no
+search template when a query was asked (refused - opening a home page and calling it a search is a
+lie), and the ordinary search.
+
+**The bug the tests caught in my own edit.** The return dict read `guessed` while the code defined
+`ambiguous` - a `NameError` on every launch, five tests red. It came from the same edit that renamed
+the concept; the tests did not care which name won, only that the launch worked.
+
+**The semantic fix one test forced, which is worth more than the test.** `guessed` was `True` for
+"open Chrome with default account", because T3.1's reader correctly reports ambiguity when several
+profiles exist and none was named. But a person who *says* "the default account" has just made the
+choice T3.1 asks to be confirmed; reporting it as a guess would ask them to confirm the sentence
+they had already spoken. `named_default` now settles it, and the distinction is written down: a bare
+"default" is a guess, "the default account" is a decision.
+
+**The live run, and what it does not prove.** On this machine:
+`"Dracula, open Chrome with Profile 8 and search kimi"` → wake stripped the name → one match,
+`{'profile': 'profile 8', 'site': 'kimi'}` → launched `--profile-directory=Profile 8` at
+`https://kimi.moonshot.cn`, and a new Chrome window appeared.
+
+A **second live run used T3.4's literal sentence**, "with default account": one match, resolved the `Default` folder as **Afjal** with `guessed: false`, new window, same placeholder title. Two runs because the two sentences take different branches.
+
+That window's title was **"Untitled - Google Chrome"**, not a Kimi title. So the sentence parses,
+the contract permits it, one launch happens, and a window opens on the right profile at the right
+address. **Whether the address actually loaded Kimi is not shown** - the title was still the
+placeholder at the ten-second mark, and that could be a slow page or an unreachable one. This check
+cannot tell them apart. Verifying it properly means watching the window.
+
+**Evidence.** `uv run pytest -q` → **1402 passed, 23 skipped, 0 failed** (was 1385; +17).
+`ruff check src tests scripts` → clean. The live run is a one-off check, not a test.
 
 ## Stage 4 — Orb (plan M3)
 
