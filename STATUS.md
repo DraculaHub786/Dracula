@@ -1,8 +1,8 @@
 # Status
 
-Next action: **T7.4, the speech-model decision per language, with T7.2 behind it.** That is a reordering, and the reason is the one finding that now dominates this file. T2.5 measured Stage 2 and it fails: English is **0.0% word error, 100% intent**; Hindi is **78.6% / 17%**. T2.6 then added Marathi and Bhojpuri, so Dracula now offers four languages of which **three cannot be recognised reliably**. T7.4 decides which speech model each language gets; T7.2 is the recorded corpus that would say whether the fault is the model, the corpus, or both. Building the next stage on top of that would be building where the measurements say there is no floor.
+Next action: **T7.2, the recorded corpus per language.** T7.4 is done and its answer is uncomfortable: the best model measured improves Hindi from **78.6% to 71.4% word error and from 17% to 33% intent**, which is real progress and still means **two Hindi commands in three do not work**. No further model available on this path closes that gap. What is left is to stop measuring synthetic audio — every number in this file is `edge-tts` output, the easiest input a recogniser will ever get — and record real human speech in real rooms. That is T7.2, and until it exists there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
 
-Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met, and no further pack work meets it**: the packs match correctly and the recogniser does not return the words. T2.1–T2.4 and T2.6 remain `unit-tested only`, and that is now a weaker statement than it looks: the text layer works, and the thing feeding it does not.
+Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met**. English meets it and exceeds it. Hindi does not, and the two things that were supposed to fix it have now both been tried: better packs (T2.3, T2.6) and a better model (T7.4). Both helped. Neither closed it.
 
 T2.6 is **`in progress`, not verified**, and deliberately so: the work order's bar is "a native speaker must review each pack", and no native speaker has. Both packs carry `status: beta` in their own data, which the tests assert, so the caveat travels with the code rather than living only in this file.
 
@@ -280,6 +280,59 @@ most of them; that is recorded in both pack headers, where whoever opens the fil
 **Evidence.** `uv run pytest -q` → **1267 passed, 23 skipped, 0 failed** (was 1069 at T2.5;
 +198). `uv run ruff check src tests scripts` → clean.
 
+### T7.4 — the model decision, and the pack bug that was hiding behind it, 2026-12-03
+
+**The measurement, on the same 10 clips, driven through the real recognition path:**
+
+| Language | Model | WER | Intent | Note |
+|---|---|---|---|---|
+| English | `base.en` | **0.0%** | **100%** | shipped, unchanged |
+| English | `small.en` | 0.0% | 100% | bigger, no better |
+| English | `base` (multilingual) | **9.1%** | 75% | an English-only model wins outright |
+| English | `small` (multilingual) | 0.0% | 100% | |
+| Hindi | `base` | **107.1%** | 0% | returns Arabic script; unusable |
+| Hindi | `small` | **78.6%** | 17% | what was shipped |
+| Hindi | `medium` | **71.4%** | **33%** | **now shipped** |
+
+Documents: `docs/eval_en.md`, `docs/eval_hi.md`. Reproduce with
+`uv run python scripts/model_sweep.py`.
+
+**The finding that mattered more than the model.** `medium` hears
+`volume kam karo` as **`वाल्यूम कम करो`** — every word correct, in Devanagari. The pack carried
+only the Latin form, so a *perfect* recognition scored as "no intent matched". The same shape
+appears four more times: `गाना चलाओ` → `दाना चलाओ`, `स्क्रीन लॉक करो` → `स्क्रीन लोग करो`,
+`आवाज़ पचास` → `आवास 50`, `क्रोम खोलो` → `क्रों खोलो`. In every case the grammar and the verb
+are right and one content word is one character off.
+
+That reframes the problem. It is not that the recogniser is bad; it is that the packs had exactly
+one accepted spelling per command and speech produces several. Adding the measured Devanagari
+loanword spellings (`वाल्यूम` / `वॉल्यूम` / `वाल्युम`) took `medium`'s intent accuracy from **17%
+to 33%** without touching the model. Those spellings are pinned by tests in
+`tests/dracula/test_nlu_packs.py` so they cannot silently disappear.
+
+**The decision, and its cost.** `_DEFAULT_MODELS` now ships `medium` for Indic: it wins on both
+metrics measured, so there is no trade being made in the numbers. The trade is real elsewhere —
+`medium` is roughly 1.5 GB against `small`'s 500 MB and noticeably slower per utterance on CPU.
+A user who prefers latency can select `small` and `resolve_model` honours it. Both facts are in
+the code comment where someone changing it will read them.
+
+**What is still not fixed, stated plainly.** 33% intent accuracy means **two Hindi commands in
+three do not work**. Two rounds of fixing — better packs (T2.3, T2.6) and a better model (T7.4) —
+have each helped and neither has closed it. Three gaps remain and none of them is closed by this
+task:
+
+1. **The corpus is synthetic.** Every number here is `edge-tts` output. It is the easiest input a
+   recogniser will ever get, so 71.4% WER is a floor and a real microphone will be worse. T7.2.
+2. **Marathi and Bhojpuri were not measured at all.** No labelled clips exist, so they inherit
+   the Indic default by construction. `scripts/model_sweep.py` names them as unmeasured rather
+   than silently omitting them.
+3. **AI4Bharat checkpoints are not compared.** The work order names them; they are not installed
+   here and are not on the `faster-whisper` path. That is a gap in the document, not a result.
+
+**Evidence.** `uv run pytest -q` → **1274 passed, 23 skipped, 0 failed**. `ruff check src tests
+scripts` → clean. Both documents are generated by the script, not written by hand, so they cannot
+drift from the code that produced them.
+
 ## Stage 3 — Flagship step 1 on Windows, text mode (plan M4-lite)
 
 | Task | State | Evidence | Windows | Linux |
@@ -330,7 +383,7 @@ most of them; that is recorded in both pack headers, where whoever opens the fil
 | T7.1 Push-to-talk | not started | | | |
 | T7.2 Golden corpus per language | not started | | | |
 | T7.3 Custom "dracula" wake model | not started | | | |
-| T7.4 Speech-model decision per language | **next action** — moved ahead of Stage 3 | Nothing technical blocks it: T2.5 measured `small` on Hindi at 78.6% WER and found it transliterates Hinglish into Devanagari, so the model choice is the binding constraint on three of Dracula's four languages. The task is to pick a model per language and re-run `scripts/eval_stt.py` against it; T7.2's recorded corpus is what would make the result trustworthy. | not run | not run |
+| T7.4 Speech-model decision per language | **verified for English and Hindi; blocked for Marathi and Bhojpuri** | `scripts/model_sweep.py` + `docs/eval_en.md` + `docs/eval_hi.md`, generated from real runs. **English:** `base.en` 0.0% WER / 100% intent, unchanged — the multilingual `base` scored 9.1%, so the English-only model wins outright. **Hindi:** `small` 78.6% / 17%, `medium` 71.4% / **33%**, `base` 107.1% / 0%. `_DEFAULT_MODELS` now ships `medium` for Indic. **Marathi and Bhojpuri have no labelled clips, so no model was chosen for them** — they inherit the Indic default by construction, not by evidence, and that is recorded in both documents. AI4Bharat checkpoints are named by the work order and are **not measured**: not installed and not on the `faster-whisper` path. | **verified** — the runs are real and reproduce | not run |
 
 ## Stage 8 — Self-learning and accessibility (plan M11)
 

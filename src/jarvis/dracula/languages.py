@@ -57,11 +57,28 @@ _SCRIPT_LANGUAGES: tuple[tuple[int, int, tuple[str, ...]], ...] = (
     (0x0C00, 0x0C80, ("te",)),              # Telugu
 )
 
-# Models worth trying for a language, best first. Base-tier is the default because the wake
-# path runs continuously on CPU; the user can raise it in Settings.
+# Models worth trying for a language, best first. The first entry is what a fresh install loads.
+#
+# **English stays on `base.en`.** It scored 0.0% word error and 100% intent on the T7.4 sample,
+# and the multilingual `base` scored 9.1% on the same clips - an English-only model is both more
+# accurate and faster on English, so there is nothing to trade.
+#
+# **Indic moved to `medium` at T7.4, and the change was measured, not chosen.** The first version
+# of this table put `small` first because the wake path runs continuously on CPU and `small` is
+# several times faster. `docs/eval_hi.md` shows that reasoning is not enough to justify it:
+# `small` transcribes Hindi at 78.6% word error with 17% intent accuracy, `medium` at 71.4% with
+# 33%. Intent accuracy is what the user experiences, and doubling it is worth the inference cost.
+#
+# The cost is real and is not hidden: `medium` is roughly 1.5 GB on disk against `small`'s 500 MB,
+# and noticeably slower per utterance on CPU. A user who cares about latency more than accuracy
+# can set `small` in Settings, and `resolve_model` will honour it - a configured model is only
+# overridden when it cannot serve the language at all.
+#
+# **Neither number is good yet.** 33% intent means two in three Hindi commands still reach the
+# model. This table is the best of the models measured here, not a claim that Hindi works.
 _DEFAULT_MODELS: dict[str, tuple[str, ...]] = {
     "en": ("base.en", "small.en", "base", "small"),
-    "indic": ("small", "base", "medium"),
+    "indic": ("medium", "small", "base"),
 }
 
 

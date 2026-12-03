@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.dracula import eval as evals
+from jarvis.dracula import languages
 from jarvis.dracula.eval import corpus, harness, wer
 
 # -- word error rate ------------------------------------------------------------------------------
@@ -310,9 +311,9 @@ def test_each_clip_gets_the_model_production_would_load_for_it(tmp_path: Path):
     """The third finding, and the reason `--model` defaults to empty.
 
     One model for the whole run cannot be right for both languages: ``base.en`` is correct for
-    English and cannot transcribe Hindi at all, while ``small`` is what production loads for
-    Hindi. The harness therefore asks `languages.resolve_model` per clip, so the number it
-    prints describes a configuration that actually happens.
+    English and cannot transcribe Hindi at all, while the Indic default (``medium`` since T7.4)
+    is what production loads for Hindi. The harness therefore asks `languages.resolve_model` per
+    clip, so the number it prints describes a configuration that actually happens.
     """
     audio = _silent_wav(tmp_path / "clip.wav")
     manifest = tmp_path / "m.yaml"
@@ -330,20 +331,39 @@ def test_each_clip_gets_the_model_production_would_load_for_it(tmp_path: Path):
         return "x", ""
 
     report = harness.run(clips, transcriber=transcriber, matcher=lambda t, lang: None)
-    assert models == ["base.en", "small"], "English and Hindi must not share one model"
-    assert "base.en" in report.model and "small" in report.model
+    # Deliberately not naming the Hindi model twice: the point is that the two languages got
+    # *different* models, and the Hindi one is whatever T7.4 decided.
+    assert models[0] == "base.en", "English must not be served by a multilingual model"
+    assert models[1] != "base.en", "Hindi must not be served by an English-only model"
+    assert languages.default_model("hi") in report.model
 
 
 def test_production_refuses_a_base_model_for_indic():
     """The second finding: the harness must not measure a model the product never loads.
 
-    `languages.resolve_model` swaps an English-only model for a bigger one when the user picks
-    Hindi, and `default_model("hi")` is "small". A benchmark that runs Hindi through "base"
-    reports a failure of a configuration that cannot occur - and base does fail it, emitting
-    correct Hindi words in Arabic script.
+    `languages.resolve_model` swaps an English-only model for a multilingual one when the user
+    picks Hindi. A benchmark that runs Hindi through English-only "base" reports a failure of a
+    configuration that cannot occur - and base does fail it, emitting correct Hindi words in
+    Arabic script.
+
+    T7.4 changed *which* multilingual model is the default, from `small` to `medium`, after
+    measuring both. This test therefore asserts the property rather than the name: whatever
+    Indic default is chosen must not be English-only, and must be what `resolve_model` swaps to.
+    """
+    assert not languages.english_only(languages.default_model("hi"))
+    assert languages.default_model("en") == "base.en"
+    assert languages.resolve_model("hi", "base.en") == languages.default_model("hi")
+
+
+def test_the_indic_default_is_the_model_t74_measured_as_best():
+    """The decision itself, from `docs/eval_hi.md`, pinned where a change must confront it.
+
+    `medium` measured 71.4% WER and 33% intent against `small`'s 78.6% and 17%. If someone
+    later moves the default back to a smaller model for speed, this test asks them to say so
+    deliberately rather than discover it in a bug report.
     """
     from jarvis.dracula import languages
 
-    assert languages.default_model("hi") == "small"
-    assert languages.default_model("en") == "base.en"
-    assert languages.resolve_model("hi", "base.en") == "small"
+    assert languages.default_model("hi") == "medium"
+    assert languages.default_model("mr") == "medium"
+    assert languages.default_model("bho") == "medium"

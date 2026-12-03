@@ -357,6 +357,43 @@ def test_a_nukta_spelling_of_a_word_still_matches():
     assert nlu.match("आवाज\u093c 50", "hi") is not None
 
 
+# -- T7.4: the spellings a recogniser actually returns ------------------------------------------
+# These are not invented phrasings. Each is a transcript the Hindi clips in eval/manifest.yaml
+# produced on a real Whisper model, recorded after the model sweep showed a *correct*
+# recognition scoring as "no intent matched". They live in the tests as well as in the pack so
+# that deleting a loanword spelling fails a test instead of quietly moving a working command
+# back onto the model.
+#
+# The finding in one sentence: `medium` heard "volume kam karo" as "वाल्यूम कम करो" - every
+# word right, in Devanagari - and the pack only carried the Latin form.
+
+@pytest.mark.parametrize("text,expected", [
+    ("वाल्यूम कम करो", "volume_set"),   # medium, hinglish-volume
+    ("वॉल्यूम कम करो", "volume_set"),   # the nukta spelling of the same loanword
+    ("वाल्युम कम करो", "volume_set"),   # no long ū
+    ("वाल्यूम बढ़ाओ", "volume_set"),
+    ("क्रों खोलो", "apps_open"),        # medium and small both drop the medial vowel
+])
+def test_a_recogniser_loanword_spelling_still_matches(text, expected):
+    """A Hindi-forced recogniser writes English loanwords in Devanagari. The pack must accept it."""
+    found = nlu.match(text, "hi")
+    assert found is not None, f"{text!r} matched nothing - a real transcript shape"
+    assert found.tool == expected, f"{text!r} matched {found.tool}, expected {expected}"
+
+
+def test_the_loanword_spelling_keeps_the_direction_of_the_change():
+    """Down stays down whichever alphabet it arrives in.
+
+    The cost of accepting more spellings is the risk of accepting the wrong one, so the
+    direction is asserted rather than assumed: "कम" (less) must not match volume_up just
+    because the noun now matches both templates.
+    """
+    down = nlu.match("वाल्यूम कम करो", "hi")
+    assert down is not None and down.args.get("change") == -10
+    up = nlu.match("वाल्यूम बढ़ाओ", "hi")
+    assert up is not None and up.args.get("change") == 10
+
+
 # -- numbers --------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("word,expected", [

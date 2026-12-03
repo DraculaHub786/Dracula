@@ -50,13 +50,30 @@ templates:
 
   - id: volume_up
     tool: volume_set
-    patterns: ["आवाज़ बढ़ाओ", "आवाज़ बढ़ा दो", "आवाज बढ़ाओ", "volume badhao", "आवाज़ तेज़ करो", "ज़ोर करो"]
+    # T7.4, measured: a Hindi-forced recogniser returns the *loanword itself* in Devanagari.
+    # `medium` heard "volume kam karo" as "वाल्यूम कम करो" - every word correct - and the pack
+    # only carried the Latin form, so a perfect transcription scored "no intent matched". The
+    # loanword has no agreed spelling (वॉल्यूम / वाल्यूम / वाल्युम), and text.normalise folds the
+    # nukta but not the vowel sign, so each spelling that actually occurs needs its own pattern.
+    patterns: ["आवाज़ बढ़ाओ", "आवाज़ बढ़ा दो", "आवाज बढ़ाओ", "volume badhao",
+               "वॉल्यूम बढ़ाओ", "वाल्यूम बढ़ाओ", "आवाज़ तेज़ करो", "ज़ोर करो"]
     const: {change: 10}
     spoken: "आवाज़ बढ़ा रहा हूँ।"
 
   - id: volume_down
     tool: volume_set
-    patterns: ["आवाज़ कम करो", "आवाज़ कम कर दो", "आवाज कम करो", "volume kam karo", "आवाज़ धीमी करो"]
+    # T7.4, measured. Two separate gaps, both from the same real transcript:
+    #
+    # 1. `medium` heard "volume kam karo" as "वाल्यूम कम करो" - every word correct, written in
+    #    Devanagari. The pack only had the Latin form, so a perfect recognition scored as a miss.
+    # 2. `small` heard "आवाज़ कम करो" as "अवास ..." - the recogniser's spelling of the native
+    #    word, not the loanword. Same cause: one accepted spelling, several real ones.
+    #
+    # The number of spellings is not infinite and these are the ones measured, not imagined. A
+    # phonetic matcher would generalise further; it is deliberately not here, because a slot that
+    # matches "anything close to आवाज़" is a slot that matches the wrong command.
+    patterns: ["आवाज़ कम करो", "आवाज़ कम कर दो", "आवाज कम करो", "volume kam karo",
+               "वॉल्यूम कम करो", "वाल्यूम कम करो", "वाल्युम कम करो", "आवाज़ धीमी करो"]
     const: {change: -10}
     spoken: "आवाज़ कम कर रहा हूँ।"
 
