@@ -1,8 +1,10 @@
 # Status
 
-Next action: **T2.6, the Marathi and Bhojpuri packs.** T2.5 is finished and it did its job: the measurement exists and it immediately refuted the assumption Stage 2 was built on. English is **0.0% word error, 100% intent**. Hindi is **78.6% word error, 17% intent** on the same corpus. So Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met, and no amount of further pack work will meet it**: the packs are matching, and the recogniser is not hearing the Hindi words. That finding is T2.5's real output and it belongs to T7.4 (speech-model decision per language) and T7.2 (a recorded corpus). T2.6 stays next because a native speaker reviewing the Marathi pack is independent of the Hindi recognition problem, and because a pack nobody has reviewed is not worth shipping either.
+Next action: **T7.4, the speech-model decision per language, with T7.2 behind it.** That is a reordering, and the reason is the one finding that now dominates this file. T2.5 measured Stage 2 and it fails: English is **0.0% word error, 100% intent**; Hindi is **78.6% / 17%**. T2.6 then added Marathi and Bhojpuri, so Dracula now offers four languages of which **three cannot be recognised reliably**. T7.4 decides which speech model each language gets; T7.2 is the recorded corpus that would say whether the fault is the model, the corpus, or both. Building the next stage on top of that would be building where the measurements say there is no floor.
 
-T2.1 to T2.4 remain `unit-tested only`; T2.5 does not change that and was never going to. What T2.5 does change is that the claim is no longer untested — it is tested, and it fails.
+Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met, and no further pack work meets it**: the packs match correctly and the recogniser does not return the words. T2.1–T2.4 and T2.6 remain `unit-tested only`, and that is now a weaker statement than it looks: the text layer works, and the thing feeding it does not.
+
+T2.6 is **`in progress`, not verified**, and deliberately so: the work order's bar is "a native speaker must review each pack", and no native speaker has. Both packs carry `status: beta` in their own data, which the tests assert, so the caveat travels with the code rather than living only in this file.
 
 Still open from earlier stages, none of them a code problem: nobody has watched hostile page text produce the warning notice in the running HUD (T1.7), `jarvis audit verify` has not run against a real session's database (T1.8), T0.6 stays `in progress` because "CI is green on both" cannot be run from this machine, and T0.3's upstream licence issue needs your GitHub account.
 
@@ -159,7 +161,7 @@ Commands run in this repository, in this order. Full output in `docs/baseline/`.
 | T2.3 Pack engine `dracula/nlu/` | unit-tested only | commit `683bba3`. `dracula/nlu/{__init__,engine,pack,numbers}.py`, `packs/en.yaml`, `packs/hi.yaml`, `packs/numbers_hi.yaml`. `match()` returns the same shape as `fast_path.match` (one import changed in the orchestrator); `match_all()` is the new capability — "Chrome kholo aur volume kam karo" gives two intents. **Found:** a greedy text slot swallowed the connector — "open chrome and mute" became `apps_open(name="chrome and mute")`; fixed by splitting before matching whole, which still leaves "Rock and Roll" reachable. **Found:** pack patterns and utterances were normalised differently (NFC nukta vs combining nukta), so they matched by luck; patterns now go through the same `normalise()`. The loader refuses a template naming an unoffered tool — the exact silent-failure class `fast_path` shipped with. `tests/dracula/test_nlu_packs.py`, 396 checks: 96 phrases per pack, each asserted registered, offered, and validating against the tool's own model. `fast_path.py` is **not** deleted: it stays as the fallback until parity is measured. | **unit-tested only** — phrases are written, not recorded | not run |
 | T2.4 Language choice per utterance | unit-tested only | `dracula/nlu/detect.py`. The order the work order gives is the design: the speech model's detected code, then marker words, then the user's preference. `nlu.identify()` decides once and the orchestrator stores it on the run, so the rules, the model's instructions and the reply voice all agree instead of being asked separately. **Found:** re-exporting `detect` as a *function* from `nlu/__init__` shadowed the *module*, so `detect.marker_scores` raised AttributeError; `identify` is the entry point and `detect` stays a module. **Found:** pack markers were never normalised, so "आवाज़" with a nukta never equalled the NFC-folded token and every marker test failed silently. **Found:** one marker scored below the decision threshold, so ordinary commands like "Chrome खोलो" fell through to English. **Found:** `play karo` ties one English and one Hindi marker; a tie now goes to the non-English pack, because Hindi speakers borrow English words and English speakers do not borrow Hindi grammar. **Found:** `detect.reply_language` duplicated `languages.reply_language`; the duplicate is gone and the voice engines' own implementation is the only one, so the words and the voice cannot disagree. The reply language now travels orchestrator → `assistant.done` → `gateway._say` → `speech.say` → `edge_voice`. `tests/dracula/test_language_choice.py`, 32 checks including 13 sample transcripts. | **unit-tested only** — the transcripts are written, not recorded; no microphone and no voice have been involved | not run |
 | T2.5 `scripts/eval_stt.py` | **verified** — it runs, and it says Hindi is not good enough | `src/jarvis/dracula/eval/{wer,corpus,harness}.py` + `scripts/eval_stt.py` + `eval/manifest.yaml` (10 clips) + `eval/report.txt`. Runs on the 10-clip sample, as the work order asks. **English 0.0% WER, 100% intent. Hindi 78.6% WER, 17% intent.** The three defects the harness found in *itself* before it could be trusted, and the one real product finding, are in the T2.5 section below. `tests/dracula/test_eval_stt.py`, 31 checks. | **the measurement is verified; the Hindi result is a failure it reports** | not run |
-| T2.6 Marathi and Bhojpuri packs (beta) | not started | | | |
+| T2.6 Marathi and Bhojpuri packs (beta) | **in progress** — 61 Marathi and 33 Bhojpuri phrases match; **no native speaker has reviewed either** | `packs/mr.yaml`, `packs/bho.yaml`, both `status: beta`; `Pack.status` in `nlu/pack.py`; an explicit tie order in `nlu/detect.py`. `tests/dracula/test_beta_packs.py`, 198 checks: every phrase matches its tool and survives the tool's own model, both packs are `beta`, and Hindi still wins a shared-marker tie. **Found:** `आवाज़` is a marker in both Hindi and Marathi; the runner-up test used `>` on scores alone, so the tie resolved to *nothing* and `आवाज़ 50` fell through to the preference. A written tie order is useless if the comparison after it refuses to accept a tie. | **unit-tested only** — the phrases are written, not spoken, and not reviewed by a speaker | not run |
 
 ### T2.5 — the measurement, and what it immediately proved, 2026-12-03
 
@@ -219,6 +221,65 @@ the answer is no.
 only` — nothing here has heard a microphone. But their claim is no longer untested; it is tested,
 and the Hindi half fails.
 
+### T2.6 — two beta packs, and the bug that adding a file caused, 2026-12-03
+
+**What exists.** `packs/mr.yaml` (61 golden phrases) and `packs/bho.yaml` (33), both
+`status: beta`. `Pack.status` is now a loaded, validated field — `load_pack` refuses anything
+other than `stable` or `beta`, so the label cannot be a typo — and `tests/dracula/test_beta_packs.py`
+(198 checks) asserts both packs are `beta`, which means flipping the label without a review fails
+the suite rather than quietly shipping as a claim.
+
+**The bug that adding a data file caused, which is the entry worth reading.**
+`आवाज़` is a marker in *both* `hi.yaml` and the new `mr.yaml` — correctly, both languages say it.
+The detector picked the winner with `max()` and then checked `scores[best] > runner_up`. A tie is
+not greater than itself, so the tie resolved to **nothing** and fell through to the user's
+preference. `आवाज़ 50` — an ordinary Hindi command that had worked since T2.3 — stopped being
+Hindi the moment a Marathi file appeared next to it. Two existing tests caught it; nothing about
+the new file looked wrong.
+
+The fix is that the runner-up comparison now uses the *same* ordering as the selection:
+`(score, -tie_rank)`. A written tie order was necessary and not sufficient — writing down who wins
+a tie is worthless if the comparison after it refuses to accept that there was a tie.
+
+**And the tie order itself had to be written down.** Packs load in filename order, so `bho.yaml`
+sorts before `hi.yaml` and `max()` returns the first maximum it meets. Any residual Hindi/Bhojpuri
+tie would have started resolving to Bhojpuri — a silent behaviour change caused by a filename.
+`_TIE_ORDER = ("hi", "en", "mr", "bho")` makes the answer explicit and `_tie_rank` is asserted
+structurally, so the next pack added inherits a defined position instead of `max()`'s whims.
+
+**Marathi versus Hindi, and Bhojpuri versus Hindi.** All three are Devanagari, so script decides
+nothing; grammar does. `करो`/`करा`, `है`/`आहे`, `है`/`बा`. The Marathi and Bhojpuri `markers` lists
+deliberately contain **none** of Hindi's markers, because a contested utterance is resolved by the
+tie order — Hindi wins — so a beta pack has to *earn* a decision, never inherit one. There is a test
+for each: `Chrome उघडा आणि आवाज कमी करा` → `mr`, `समय का बा` → `bho`, and `play karo` still → `hi`.
+
+**What this is not.** The work order's bar for T2.6 is "at least 40 golden phrases pass **and a
+native speaker must review each pack**". The first half is met and tested. The second half has not
+happened and cannot happen from here — it needs a person who speaks Marathi and a person who speaks
+Bhojpuri. So both packs are `beta`, the code says so, and the tests hold it there. The phrases were
+written by a non-native writer in the formal imperative, and a reviewer should expect to rewrite
+most of them; that is recorded in both pack headers, where whoever opens the file will see it.
+
+**Three known gaps the packs record rather than hide.**
+
+1. **`beta` is not shown to the user.** Both pack headers originally said "Settings surfaces it",
+   which was false, and I checked rather than assumed: `dracula/languages.py` describes a language
+   with code, name, native name and voice hints and has **no status field**, and `gateway.py` only
+   validates the code against `BY_CODE`. So the `beta` label is enforced in the data and asserted
+   in the tests, but a user choosing Marathi is not told it is unreviewed. The headers now say so
+   instead of claiming otherwise. Surfacing it is a small follow-up for whoever next touches the
+   language picker.
+2. **`nlu/numbers.py` serves `mr` and `bho` the *Hindi* number table.** Marathi numerals differ
+   (`पन्नास` is Marathi 50, `पचास` is Hindi). Rather than invent a numeral table nobody has
+   checked, the volume patterns take digits, which `parse` accepts in every language. A Marathi
+   speaker saying "पन्नास" will not match. Written in both file headers for the reviewer.
+3. **The phrases are typed, never spoken.** Nothing in T2.6 has been through a recogniser, and
+   T2.5 already measured Hindi at 78.6% WER on clean synthetic audio. A Marathi or Bhojpuri user
+   will hit the same wall, worse. This is why T7.4 is the next action rather than Stage 3.
+
+**Evidence.** `uv run pytest -q` → **1267 passed, 23 skipped, 0 failed** (was 1069 at T2.5;
++198). `uv run ruff check src tests scripts` → clean.
+
 ## Stage 3 — Flagship step 1 on Windows, text mode (plan M4-lite)
 
 | Task | State | Evidence | Windows | Linux |
@@ -269,7 +330,7 @@ and the Hindi half fails.
 | T7.1 Push-to-talk | not started | | | |
 | T7.2 Golden corpus per language | not started | | | |
 | T7.3 Custom "dracula" wake model | not started | | | |
-| T7.4 Speech-model decision per language | not started | | | |
+| T7.4 Speech-model decision per language | **next action** — moved ahead of Stage 3 | Nothing technical blocks it: T2.5 measured `small` on Hindi at 78.6% WER and found it transliterates Hinglish into Devanagari, so the model choice is the binding constraint on three of Dracula's four languages. The task is to pick a model per language and re-run `scripts/eval_stt.py` against it; T7.2's recorded corpus is what would make the result trustworthy. | not run | not run |
 
 ## Stage 8 — Self-learning and accessibility (plan M11)
 

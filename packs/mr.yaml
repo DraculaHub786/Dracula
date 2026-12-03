@@ -1,0 +1,204 @@
+# Marathi language pack (T2.6). **status: beta - no native speaker has reviewed this file.**
+#
+# That label is the most important line here. T2.6's "done when" is "at least 40 golden phrases
+# for Marathi pass, and a native speaker must review each pack". The phrases below pass; the
+# review has not happened, because it needs a person and this was written by one who is not a
+# Marathi speaker. So the pack is `beta`, and the label lives in the data rather than in a comment
+# - `load_pack` validates it and `tests/dracula/test_beta_packs.py` asserts it, so it cannot drift
+# to `stable` without a review. Shipping this as `stable` would claim a verification that did not
+# occur.
+#
+# KNOWN GAP, stated here because it is not yet true: Settings does **not** display this label.
+# `dracula/languages.py` describes a language with code, name, native name and voice hints, and
+# has no status field, so the user is not told that Marathi is beta. The label is enforced in the
+# data and in the tests, but it is not yet surfaced in the product. Wiring it through Settings and
+# the HUD is a small follow-up that belongs with whichever task next touches the language picker.
+#
+# What that means in practice: a Marathi speaker may find phrases here that are stiff, bookish,
+# or simply not how anyone talks. Marathi in Pune, in Mumbai and in Vidarbha differs. The
+# patterns are written the way a careful non-native writer would - full Devanagari, formal
+# imperative - and real speech is looser than that. Expect the reviewer to rewrite most of
+# them, and expect that to be a good thing.
+#
+# **Marathi versus Hindi.** Both are Devanagari, so script cannot separate them; the imperative
+# ending is the signal. Hindi says करो, Marathi says करा. Hindi है, Marathi आहे. That is why
+# `markers` deliberately contains none of Hindi's markers: an utterance scoring for both packs
+# is resolved by the written tie order in `nlu/detect.py`, and Hindi wins ties there. These
+# markers are what let Marathi *earn* a decision instead of losing one.
+#
+# **Numbers.** `nlu/numbers.py` serves `mr` the Hindi table, and Marathi numerals differ
+# (पन्नास is Marathi 50, पचास is Hindi). Rather than silently invent a Marathi number table
+# nobody has checked, the volume patterns here take digits, which `numbers.parse` accepts in
+# every language. A Marathi speaker saying "पन्नास" will not match - a real gap, recorded here
+# so the reviewer sees it rather than discovering it later.
+
+language: mr
+name: मराठी
+status: beta
+
+# "Chrome उघडा आणि आवाज कमी करा" is two commands.
+connectors: [आणि, ani]
+
+# T2.6: function words and imperative endings that say "this is Marathi". Chosen against Hindi:
+# आहे not है, करा not करो, किती not कितना, उघडा not खोलो. The Latin forms are here because a
+# bilingual speaker types and dictates in Latin letters too.
+markers: [आहे, करा, किती, उघडा, लावा, दाखवा, गाणं, आवाज, वेळ, बॅटरी, आणि,
+          kara, aahe, ughada, lava, kiti]
+
+send_words: [पाठवा, पाठव, सबमिट, send]
+stop_words: [थांबा, थांब, थांबवा, बंद करा, stop]
+confirm_words: [हो, होय, ठीक, ठीक आहे, बरं, yes, ok]
+deny_words: [नको, नाही, थांबा, no]
+
+templates:
+  # -- आवाज / volume -------------------------------------------------------------------------
+  - id: volume_percent
+    tool: volume_set
+    patterns:
+      - "आवाज {level}"
+      - "आवाज {level} टक्के"
+      - "आवाज {level} वर करा"
+      - "व्हॉल्यूम {level}"
+      - "volume {level}"
+    slots:
+      level: {type: number, arg: percent, min: 0, max: 100}
+    spoken: "आवाज {level} टक्के करत आहे."
+
+  - id: volume_up
+    tool: volume_set
+    patterns: ["आवाज वाढवा", "आवाज वाढव", "आवाज जास्त करा", "volume vadha", "मोठा आवाज करा"]
+    const: {change: 10}
+    spoken: "आवाज वाढवत आहे."
+
+  - id: volume_down
+    tool: volume_set
+    patterns: ["आवाज कमी करा", "आवाज कमी कर", "आवाज घटवा", "volume kami kara", "हळू करा"]
+    const: {change: -10}
+    spoken: "आवाज कमी करत आहे."
+
+  - id: mute
+    tool: volume_set
+    patterns: ["आवाज बंद करा", "म्यूट करा", "आवाज बंद", "mute kara"]
+    const: {mute: true}
+    spoken: "आवाज बंद केला."
+
+  - id: unmute
+    tool: volume_set
+    patterns: ["आवाज चालू करा", "अनम्यूट करा", "आवाज सुरू करा", "unmute kara"]
+    const: {mute: false}
+    spoken: "आवाज चालू केला."
+
+  # -- संगीत / media ---------------------------------------------------------------------------
+  - id: media_play
+    tool: media_control
+    patterns: ["गाणं लावा", "गाणं सुरू करा", "संगीत लावा", "चालू करा", "play kara"]
+    const: {action: play_pause}
+    spoken: "गाणं लावत आहे."
+
+  - id: media_pause
+    tool: media_control
+    patterns: ["गाणं थांबवा", "संगीत थांबवा", "गाणं थांबव", "pause kara", "गाणं बंद करा"]
+    const: {action: play_pause}
+    spoken: "गाणं थांबवलं."
+
+  - id: media_next
+    tool: media_control
+    patterns: ["पुढचं गाणं", "पुढील गाणं", "पुढचं गाणं लावा", "next गाणं"]
+    const: {action: next}
+    spoken: "पुढचं गाणं लावत आहे."
+
+  - id: media_previous
+    tool: media_control
+    patterns: ["मागचं गाणं", "मागील गाणं", "मागचं गाणं लावा", "previous गाणं"]
+    const: {action: previous}
+    spoken: "मागचं गाणं लावत आहे."
+
+  # -- मशीन / machine state ---------------------------------------------------------------------
+  - id: lock
+    tool: power_lock
+    patterns: ["स्क्रीन लॉक करा", "लॉक करा", "कंप्यूटर लॉक करा", "lock kara", "स्क्रीन बंद करा"]
+    spoken: "स्क्रीन लॉक करत आहे."
+
+  - id: system_status
+    tool: system_status
+    patterns: ["किती वाजले", "वेळ काय आहे", "बॅटरी", "बॅटरी किती आहे", "सिस्टम स्टेटस", "time kaya aahe"]
+    spoken: "बघत आहे."
+
+  # -- ॲप आणि विंडो / apps and windows ---------------------------------------------------------
+  # web_open before open_app, for the same reason as the English pack.
+  - id: web_open
+    tool: web_open
+    patterns:
+      - "वेबसाइट {url} उघडा"
+      - "वेबसाइट {url} उघड"
+      - "साइट {url} उघडा"
+      - "website {url} ughada"
+      - "{url} वेबसाइट उघडा"
+    slots:
+      url: {type: text, arg: url}
+    spoken: "{url} उघडत आहे."
+
+  - id: open_app
+    tool: apps_open
+    patterns:
+      - "{app} उघडा"
+      - "{app} उघड"
+      - "{app} सुरू करा"
+      - "{app} ughada"
+      - "{app} चालू करा"
+    slots:
+      app: {type: text, arg: name}
+    spoken: "{app} उघडत आहे."
+
+  - id: close_window
+    tool: window_close
+    patterns:
+      - "{app} बंद करा"
+      - "{app} बंद कर"
+      - "{app} band kara"
+    slots:
+      app: {type: text, arg: title_contains}
+    spoken: "{app} बंद करत आहे."
+
+  - id: focus_window
+    tool: window_focus
+    patterns:
+      - "{app} वर जा"
+      - "{app} वर स्विच करा"
+      - "{app} कडे जा"
+    slots:
+      app: {type: text, arg: title_contains}
+    spoken: "{app} वर जात आहे."
+
+  - id: list_windows
+    tool: windows_list
+    patterns: ["कोणत्या विंडो उघड्या आहेत", "विंडो दाखवा", "उघड्या विंडो दाखवा"]
+    spoken: "उघड्या विंडो दाखवत आहे."
+
+  # -- क्लिपबोर्ड / clipboard -------------------------------------------------------------------
+  - id: clipboard_read
+    tool: clipboard_read
+    patterns: ["क्लिपबोर्ड मध्ये काय आहे", "क्लिपबोर्ड दाखवा", "क्लिपबोर्ड वाचा", "clipboard dakhava"]
+    spoken: "क्लिपबोर्ड वाचत आहे."
+
+  - id: clipboard_write
+    tool: clipboard_write
+    patterns: ["{text} कॉपी करा", "{text} क्लिपबोर्ड मध्ये टाका", "{text} copy kara"]
+    slots:
+      text: {type: text, arg: text}
+    spoken: "कॉपी केलं."
+
+  # -- फाइली / files ---------------------------------------------------------------------------
+  - id: apps_search
+    tool: apps_search
+    patterns: ["{name} ॲप शोधा", "{name} ॲप ढुंडा", "{name} app shodha", "{name} इन्स्टॉल आहे का"]
+    slots:
+      name: {type: text, arg: name}
+    spoken: "{name} ॲप शोधत आहे."
+
+  - id: find_files
+    tool: files_search
+    patterns: ["{query} फाइल शोधा", "{query} फाइल ढुंडा", "{query} file shodha", "{query} शोधा"]
+    slots:
+      query: {type: text, arg: query}
+    spoken: "{query} शोधत आहे."

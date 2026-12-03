@@ -1,0 +1,185 @@
+# Bhojpuri language pack (T2.6). **status: beta - no native speaker has reviewed this file.**
+#
+# The same honesty as packs/mr.yaml, and for the same reason: T2.6 says a native speaker must
+# review each pack, that has not happened, and the label is enforced in the data - `load_pack`
+# validates it and `tests/dracula/test_beta_packs.py` asserts it - rather than leaving it in a
+# comment. Bhojpuri is spoken by roughly 50 million people across Bihar, eastern Uttar Pradesh
+# and the Bhojpuri belt of Nepal, and the variety here is the western/standardised written form.
+# A speaker from Ballia and a speaker from Champaran will both find things to change.
+#
+# KNOWN GAP: as with Marathi, Settings does not display this label yet - see the same note in
+# packs/mr.yaml. The `beta` status is real and tested; surfacing it to the user is not done.
+#
+# **Bhojpuri versus Hindi is the hardest call in this file.** The two share most of their
+# vocabulary, and Bhojpuri is often written in Devanagari with Hindi-like spelling, so nothing
+# in the script separates them. The markers below are chosen for the *grammar* that is
+# distinctly Bhojpuri:
+#
+#   बा      "is"      (Hindi है)        <- the single most reliable Bhojpuri signal
+#   करीं    imperative (Hindi करो)
+#   खोलीं   "open"     (Hindi खोलो)
+#   चलाईं   "play"     (Hindi चलाओ)
+#   रउरा    "you" (respectful)
+#   हमरा    "my"
+#
+# None of Hindi's own markers appear here. An utterance that only matches shared words scores
+# nothing for this pack and falls to the preference, which is the right outcome: a Bhojpuri
+# speaker who has chosen Bhojpuri gets Bhojpuri, and a Hindi speaker is never silently moved
+# into a beta pack. The written tie order in `nlu/detect.py` makes Hindi win any tie.
+#
+# **Numbers.** As with Marathi, `nlu/numbers.py` serves `bho` the Hindi table, and the Bhojpuri
+# numerals differ (पचास is shared, but साठ/साठी and above diverge). The patterns take digits so
+# nothing wrong is silently assumed; spoken numerals are a known gap for the reviewer.
+
+language: bho
+name: भोजपुरी
+status: beta
+
+# "Chrome खोलीं आवाज कम करीं" is two commands. और is shared with Hindi, which is correct:
+# Bhojpuri uses it too.
+connectors: [आ, और, aur, फेर]
+
+# T2.6: grammar that says Bhojpuri, not Hindi. See the header for why each was chosen.
+markers: [बा, करीं, खोलीं, चलाईं, रउरा, हमरा, बानी, देखीं, सुनीं, गइल, भइल,
+          ba, karIN, kareen, kholin, raura, hamara]
+
+send_words: [भेजीं, भेज, पठईं, send]
+stop_words: [रुकीं, थमीं, बंद करीं, रोकीं, stop]
+confirm_words: [हाँ, ह, ठीक बा, ठीक, जी, yes, ok]
+deny_words: [ना, नाहीं, मत करीं, no]
+
+templates:
+  # -- आवाज / volume -------------------------------------------------------------------------
+  - id: volume_percent
+    tool: volume_set
+    patterns:
+      - "आवाज {level}"
+      - "आवाज {level} प्रतिशत"
+      - "आवाज {level} करीं"
+      - "volume {level}"
+    slots:
+      level: {type: number, arg: percent, min: 0, max: 100}
+    spoken: "आवाज {level} प्रतिशत करत बानी."
+
+  - id: volume_up
+    tool: volume_set
+    patterns: ["आवाज बढ़ाईं", "आवाज बढ़ावीं", "आवाज तेज करीं", "volume badha"]
+    const: {change: 10}
+    spoken: "आवाज बढ़ा रहल बानी."
+
+  - id: volume_down
+    tool: volume_set
+    patterns: ["आवाज कम करीं", "आवाज घटाईं", "आवाज धीमा करीं", "volume kam karIN"]
+    const: {change: -10}
+    spoken: "आवाज कम करत बानी."
+
+  - id: mute
+    tool: volume_set
+    patterns: ["आवाज बंद करीं", "म्यूट करीं", "आवाज बंद"]
+    const: {mute: true}
+    spoken: "आवाज बंद कर देलीं."
+
+  - id: unmute
+    tool: volume_set
+    patterns: ["आवाज चालू करीं", "अनम्यूट करीं", "आवाज खोलीं"]
+    const: {mute: false}
+    spoken: "आवाज चालू कर देलीं."
+
+  # -- गाना / media -----------------------------------------------------------------------------
+  - id: media_play
+    tool: media_control
+    patterns: ["गाना चलाईं", "गाना चालू करीं", "संगीत चलाईं", "play करीं"]
+    const: {action: play_pause}
+    spoken: "गाना चला रहल बानी."
+
+  - id: media_pause
+    tool: media_control
+    patterns: ["गाना रोकीं", "गाना बंद करीं", "संगीत रोकीं", "pause करीं"]
+    const: {action: play_pause}
+    spoken: "गाना रोक देलीं."
+
+  - id: media_next
+    tool: media_control
+    patterns: ["अगिला गाना", "अगिला गाना चलाईं", "next गाना"]
+    const: {action: next}
+    spoken: "अगिला गाना चला रहल बानी."
+
+  - id: media_previous
+    tool: media_control
+    patterns: ["पछिला गाना", "पछिला गाना चलाईं", "previous गाना"]
+    const: {action: previous}
+    spoken: "पछिला गाना चला रहल बानी."
+
+  # -- मशीन / machine state ---------------------------------------------------------------------
+  - id: lock
+    tool: power_lock
+    patterns: ["स्क्रीन लॉक करीं", "लॉक करीं", "कंप्यूटर लॉक करीं", "lock करीं"]
+    spoken: "स्क्रीन लॉक करत बानी."
+
+  - id: system_status
+    tool: system_status
+    patterns: ["केतना बजल बा", "समय का बा", "बैटरी", "बैटरी केतना बा", "time kya ba"]
+    spoken: "देखत बानी."
+
+  # -- ऐप आउर विंडो / apps and windows ----------------------------------------------------------
+  - id: web_open
+    tool: web_open
+    patterns:
+      - "वेबसाइट {url} खोलीं"
+      - "साइट {url} खोलीं"
+      - "website {url} kholIN"
+    slots:
+      url: {type: text, arg: url}
+    spoken: "{url} खोलत बानी."
+
+  - id: open_app
+    tool: apps_open
+    patterns:
+      - "{app} खोलीं"
+      - "{app} चालू करीं"
+      - "{app} kholIN"
+    slots:
+      app: {type: text, arg: name}
+    spoken: "{app} खोलत बानी."
+
+  - id: close_window
+    tool: window_close
+    patterns:
+      - "{app} बंद करीं"
+      - "{app} band karIN"
+    slots:
+      app: {type: text, arg: title_contains}
+    spoken: "{app} बंद करत बानी."
+
+  - id: list_windows
+    tool: windows_list
+    patterns: ["कवन विंडो खुलल बा", "विंडो देखाईं", "खुलल विंडो देखाईं"]
+    spoken: "खुलल विंडो देखा रहल बानी."
+
+  # -- क्लिपबोर्ड / clipboard -------------------------------------------------------------------
+  - id: clipboard_read
+    tool: clipboard_read
+    patterns: ["क्लिपबोर्ड में का बा", "क्लिपबोर्ड देखाईं", "clipboard dekhIN"]
+    spoken: "क्लिपबोर्ड देखत बानी."
+
+  - id: clipboard_write
+    tool: clipboard_write
+    patterns: ["{text} कॉपी करीं", "{text} क्लिपबोर्ड में डालीं", "{text} copy karIN"]
+    slots:
+      text: {type: text, arg: text}
+    spoken: "कॉपी कर देलीं."
+
+  # -- फाइल / files -----------------------------------------------------------------------------
+  - id: apps_search
+    tool: apps_search
+    patterns: ["{name} ऐप खोजीं", "{name} ऐप ढूंढीं", "{name} app khojIN"]
+    slots:
+      name: {type: text, arg: name}
+    spoken: "{name} ऐप खोजत बानी."
+
+  - id: find_files
+    tool: files_search
+    patterns: ["{query} फाइल खोजीं", "{query} फाइल खोजा", "{query} file khojIN"]
+    slots:
+      query: {type: text, arg: query}
+    spoken: "{query} खोजत बानी."

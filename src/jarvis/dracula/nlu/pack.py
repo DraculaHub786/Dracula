@@ -31,6 +31,13 @@ PACKS_DIR = Path(__file__).resolve().parents[4] / "packs"
 # time they are all "the rest of the words", and the tool validates the result.
 SLOT_TYPES = frozenset({"number", "text", "word"})
 
+# T2.6: how much a pack can be trusted. A `beta` pack is one no native speaker has reviewed.
+# The work order requires that review for Marathi and Bhojpuri, and it has not happened, so
+# the label is carried in the data rather than in a comment nobody reads. It is deliberately
+# not used to change matching: a beta pack that matched nothing would be worse than one whose
+# phrases are imperfect, and the label exists to inform the user, not to disable the feature.
+STATUSES = frozenset({"stable", "beta"})
+
 
 class PackError(Exception):
     """A pack is malformed. Raised at load, never at match time."""
@@ -76,6 +83,9 @@ class Pack:
     stop_words: frozenset[str]
     confirm_words: frozenset[str]
     deny_words: frozenset[str]
+    # T2.6: "stable" or "beta". Last because it has a default, and a dataclass forbids a
+    # defaulted field before one that has none.
+    status: str = "stable"
 
     def template_for(self, tool: str) -> Template | None:
         return next((t for t in self.templates if t.tool == tool), None)
@@ -170,6 +180,9 @@ def load_pack(path: Path, offered: frozenset[str]) -> Pack:
     language = str(raw.get("language") or "").strip()
     if not language:
         raise PackError(f"{path.name}: missing `language`")
+    status = str(raw.get("status") or "stable").strip().lower()
+    if status not in STATUSES:
+        raise PackError(f"{path.name}: `status` must be one of {sorted(STATUSES)}, not {status!r}")
     templates = tuple(_template_from(t, offered) for t in (raw.get("templates") or []))
     if not templates:
         raise PackError(f"{path.name}: no templates")
@@ -183,6 +196,7 @@ def load_pack(path: Path, offered: frozenset[str]) -> Pack:
         name=str(raw.get("name") or language),
         templates=templates,
         connectors=tuple(str(c).casefold() for c in (raw.get("connectors") or [])),
+        status=status,
         markers=_marker_words(raw.get("markers")),
         send_words=_words(raw.get("send_words")),
         stop_words=_words(raw.get("stop_words")),

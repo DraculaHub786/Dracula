@@ -40,6 +40,22 @@ from .pack import Pack
 _MARKER_WEIGHT = 0.5
 _MARKER_THRESHOLD = 0.5
 
+# T2.6: which pack wins when two score identically. A written order, not whatever `max()`
+# happened to see first.
+#
+# This had to be decided once Bhojpuri existed. Packs load in filename order, so `bho.yaml`
+# sorts before `hi.yaml` and `max()` returns the first maximum it meets - meaning "play karo"
+# (one English marker, one Hindi, and one Bhojpuri, because the languages share "karo") would
+# quietly have started being detected as Bhojpuri. A silent behaviour change caused by adding a
+# data file is exactly what this project refuses to allow by accident.
+#
+# The order is by how much each language is actually served: Hindi is the flagship, English is
+# the fallback when nothing disagrees, and Marathi and Bhojpuri are beta packs that must never
+# win a tie against Hindi on shared Devanagari vocabulary. A user's explicit `preference` still
+# beats all of it - it is consulted after markers - so a Marathi speaker who has chosen Marathi
+# gets Marathi.
+_TIE_ORDER = ("hi", "en", "mr", "bho")
+
 
 @dataclass(frozen=True)
 class Detection:
@@ -84,6 +100,11 @@ def _strip_region(code: str) -> str:
     return (code or "").strip().lower().split("-")[0]
 
 
+def _tie_rank(code: str) -> int:
+    """Where `code` sits in `_TIE_ORDER`; a language not listed ranks last."""
+    return _TIE_ORDER.index(code) if code in _TIE_ORDER else len(_TIE_ORDER)
+
+
 def detect(text: str, packs: dict[str, Pack], *, heard: str = "", preference: str = "auto") -> Detection:
     """The language of one utterance, by the order the work order gives.
 
@@ -101,16 +122,25 @@ def detect(text: str, packs: dict[str, Pack], *, heard: str = "", preference: st
     # 2. Marker words, when one language is clearly ahead.
     scores = marker_scores(text, packs)
     if scores:
-        best = max(scores, key=lambda code: scores[code])
-        runner_up = max((v for k, v in scores.items() if k != best), default=0.0)
-        if scores[best] >= _MARKER_THRESHOLD and scores[best] > runner_up:
+        # Sort by score, then by the written order, so the answer never depends on the order
+        # the packs happened to load in. See _TIE_ORDER.
+        #
+        # The runner-up comparison must use the *same* ordering as the selection. An earlier
+        # version compared only scores with `>`, which meant a genuine tie resolved to nothing
+        # and fell through to the user's preference - so "आवाज़ 50", a marker shared by the
+        # Hindi and Marathi packs, stopped being Hindi the moment Marathi existed. A written
+        # tie order is worthless if the code after it refuses to accept a tie.
+        best = max(scores, key=lambda code: (scores[code], -_tie_rank(code)))
+        runner_up = max(((scores[code], -_tie_rank(code)) for code in scores if code != best),
+                        default=(0.0, 0))
+        if scores[best] >= _MARKER_THRESHOLD and (scores[best], -_tie_rank(best)) > runner_up:
             # Calibrated against the sample transcripts rather than guessed. A single distinct
             # function word ("karo" in "play karo") is enough to be confident: a common verb in
             # the right language almost never appears by accident in the other one. Two markers
             # score higher still, so "Chrome kholo aur ..." cannot be beaten by a stray English
             # word sitting beside it.
             hits = scores[best] / _MARKER_WEIGHT
-            confidence = min(0.9, 0.7 + 0.08 * (hits - 1) + 0.05 * (scores[best] - runner_up))
+            confidence = min(0.9, 0.7 + 0.08 * (hits - 1) + 0.05 * (scores[best] - runner_up[0]))
             return Detection(best, "markers", confidence)
 
     # 3. The user's preference, when it is a real choice rather than "auto".

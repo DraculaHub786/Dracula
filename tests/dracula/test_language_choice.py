@@ -40,10 +40,16 @@ def test_the_speech_model_language_is_used_when_it_has_a_pack():
 
 
 def test_a_detected_language_without_a_pack_is_not_trusted():
-    """Marathi has no pack until T2.6. Answering "mr" would select a reply voice and then
-    find no rules, which is worse than answering in the fallback."""
-    found = identify("काहीतरी करा", heard="mr", preference="en")
-    assert found.language != "mr"
+    """Tamil has no pack, and will not have one in this plan. Answering "ta" would select a
+    reply voice and then find no rules, which is worse than answering in the fallback.
+
+    This used to name Marathi as the example. T2.6 added a Marathi pack, so "mr" is now
+    correctly trusted - which is what made the original assertion stale rather than wrong.
+    A language with no pack has to stay the example, so the example moved.
+    """
+    found = identify("hello there", heard="ta", preference="en")
+    assert found.language == "en"
+    assert found.source == "preference"
 
 
 def test_a_region_qualified_detected_code_is_folded():
