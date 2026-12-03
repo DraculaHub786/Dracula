@@ -1,6 +1,6 @@
 # Status
 
-Next action: **T7.2, the recorded corpus per language.** T7.4 is done and its answer is uncomfortable: the best model measured improves Hindi from **78.6% to 71.4% word error and from 17% to 33% intent**, which is real progress and still means **two Hindi commands in three do not work**. No further model available on this path closes that gap. What is left is to stop measuring synthetic audio — every number in this file is `edge-tts` output, the easiest input a recogniser will ever get — and record real human speech in real rooms. That is T7.2, and until it exists there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
+Next action: **T7.2's recordings — two people, a microphone, and about an hour each.** The tooling is built and tested; what is missing cannot be produced by code. T7.4's answer is uncomfortable: the best model measured improves Hindi from **78.6% to 71.4% word error and from 17% to 33% intent**, which is real progress and still means **two Hindi commands in three do not work**. No further model on this path closes that gap. What is left is to stop measuring synthetic audio — every number in this file is `edge-tts` output, the easiest input a recogniser will ever get — and record real human speech in real rooms. `docs/T7.2-recording.md` is the procedure; until somebody runs it there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
 
 Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met**. English meets it and exceeds it. Hindi does not, and the two things that were supposed to fix it have now both been tried: better packs (T2.3, T2.6) and a better model (T7.4). Both helped. Neither closed it.
 
@@ -381,9 +381,71 @@ drift from the code that produced them.
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
 | T7.1 Push-to-talk | not started | | | |
-| T7.2 Golden corpus per language | not started | | | |
+| T7.2 Golden corpus per language | **in progress — tooling complete and tested; no recordings exist** | `eval/prompts.yaml` (102 English + 110 Hindi prompts), `src/jarvis/dracula/eval/prompts.py` (loader), `eval/audio.py` (encryption at rest), `scripts/record_corpus.py` (the sitting), `docs/T7.2-recording.md` (procedure), `tests/dracula/test_corpus_audio.py` (12 checks). `corpus.load()` gained a `speaker`/`condition` requirement and a **consent gate that refuses to load a speaker's audio without an entry in `eval/consent.yaml`**. **The recordings themselves do not exist**: T7.2's bar is 2 speakers × quiet and noisy, and that needs two people at a microphone. | **tooling unit-tested; no audio captured** | not run |
 | T7.3 Custom "dracula" wake model | not started | | | |
 | T7.4 Speech-model decision per language | **verified for English and Hindi; blocked for Marathi and Bhojpuri** | `scripts/model_sweep.py` + `docs/eval_en.md` + `docs/eval_hi.md`, generated from real runs. **English:** `base.en` 0.0% WER / 100% intent, unchanged — the multilingual `base` scored 9.1%, so the English-only model wins outright. **Hindi:** `small` 78.6% / 17%, `medium` 71.4% / **33%**, `base` 107.1% / 0%. `_DEFAULT_MODELS` now ships `medium` for Indic. **Marathi and Bhojpuri have no labelled clips, so no model was chosen for them** — they inherit the Indic default by construction, not by evidence, and that is recorded in both documents. AI4Bharat checkpoints are named by the work order and are **not measured**: not installed and not on the `faster-whisper` path. | **verified** — the runs are real and reproduce | not run |
+
+### T7.2 — the tooling, and the thing tooling cannot do, 2026-12-03
+
+**What T7.2 actually asks for.** "At least 100 commands per language (English and Hindi first),
+2 speakers, quiet and noisy, with labels. Get consent from every speaker. Store encrypted."
+
+Three of those six clauses are code, and they are done. Three are not code: two people, a quiet
+room and a noisy one. This section separates them rather than reporting the task as complete.
+
+**Built, and tested.**
+
+| Piece | What it does |
+|---|---|
+| `eval/prompts.yaml` | 102 English + 110 Hindi prompts, each naming the tool it should produce |
+| `eval/prompts.py` | Loads the script and **verifies every prompt against the live packs** |
+| `eval/audio.py` | Fernet (AES-CBC + HMAC) at rest; key in the OS credential store; **no plaintext path** |
+| `scripts/record_corpus.py` | The sitting: prompts, `--condition`, `--redo`, `--status`, `--consent` |
+| `corpus.py` | `speaker` + `condition` on recorded clips, `recorded.yaml` merged, **consent enforced** |
+| `docs/T7.2-recording.md` | The procedure, written for whoever runs it |
+
+**The prompt check is the interesting part, and it is not defensive coding.** `prompts.load()`
+runs every prompt through `nlu.match()` and refuses the file if any line does not reach the tool
+it names. That exists because T7.4 measured the failure it prevents: `medium` heard
+`volume kam karo` correctly as `वाल्यूम कम करो` — every word right, in Devanagari — and the pack
+carried only the Latin form, so a perfect transcription scored "no intent matched". A recording
+session built on prompts the packs cannot match would spend an hour of a volunteer's time
+collecting audio that could never score well, and the report would blame the recogniser.
+
+It found real mistakes immediately: my first list had 5 invented lines (`"how much battery is
+left"`, `"संगीत शुरू करो"`, `"बैटरी स्टेटस"` and two more) that matched no pack pattern at all.
+They were replaced with slot-value variants of patterns that exist, not by widening the packs to
+suit the corpus — widening the packs would have made the corpus pass and the product bigger.
+
+**Why encryption is a hard requirement here rather than a nicety.** A voice recording is a
+biometric: it identifies a person, it cannot be rotated the way a password can, and `eval/` is one
+`git add -A` from being published. `audio.py` has no fallback to plaintext — if the key cannot be
+read, the write fails. The test suite proves the four properties that matter: a round trip is
+lossless, the key is not silently rotated between writes, ciphertext does not contain the
+plaintext, and a file encrypted under a different key **fails loudly** instead of decoding to
+noise that would make WER look bad for a reason that is not speech.
+
+**Why consent is a hard failure rather than a warning.** The work order says "get consent from
+every speaker". A warning is read once and forgotten, and the audio cannot be un-recorded. So a
+recorded clip whose speaker has no entry in `eval/consent.yaml` makes `corpus.load()` raise,
+naming the speaker. Three existing test fixtures created `recorded` clips with no speaker and
+started failing — which is the gate working, and they were corrected rather than the gate relaxed.
+
+**What is still missing, stated plainly.** There are **no recordings**. `--status` says so:
+
+```
+recording script: 212 prompts, 2 speakers required, conditions ['quiet', 'noisy']
+en: 102 prompts   quiet: no speakers   noisy: no speakers
+hi: 110 prompts   quiet: no speakers   noisy: no speakers
+2 more speaker(s) with consent are still needed (have none).
+```
+
+So T7.2 is `in progress`, not `verified`. The corpus is still synthetic, every accuracy figure in
+this file is still a floor, and the honest next step is the one in `docs/T7.2-recording.md`: sit
+down with two people and run the recorder.
+
+**Evidence.** `uv run pytest -q` → **1292 passed, 23 skipped, 0 failed** (was 1278; +14 new).
+`ruff check src tests scripts` → clean. `scripts/record_corpus.py --status` runs.
 
 ## Stage 8 — Self-learning and accessibility (plan M11)
 

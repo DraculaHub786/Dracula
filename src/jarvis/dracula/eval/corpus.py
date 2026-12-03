@@ -31,11 +31,22 @@ from typing import Any
 
 import yaml
 
+from . import audio
+
 # .../src/jarvis/dracula/eval/corpus.py -> parents[4] is the repository root.
 EVAL_DIR = Path(__file__).resolve().parents[4] / "eval"
 MANIFEST = EVAL_DIR / "manifest.yaml"
+# T7.2 recordings, written by `scripts/record_corpus.py`. Kept apart from the hand-written
+# manifest for one reason: appending from a script would rewrite the manifest's comments, and
+# those comments are the only place the synthetic clips' limitations are written down.
+RECORDED = EVAL_DIR / "recorded.yaml"
+# Who agreed to be recorded. A recorded clip whose `speaker` has no entry here is refused at
+# load, because "get consent from every speaker" is a work-order requirement and a comment in a
+# file enforces nothing.
+CONSENT = EVAL_DIR / "consent.yaml"
 CLIPS_DIR = EVAL_DIR / "clips"
 SOURCES = frozenset({"recorded", "synthetic"})
+CONDITIONS = frozenset({"quiet", "noisy"})
 
 
 class CorpusError(Exception):
@@ -58,6 +69,11 @@ class Clip:
     # pinning which tool it maps to.
     intent_tool: str = ""
     intent_args: dict[str, Any] = field(default_factory=dict)
+    # T7.2 only: who spoke, and how the room sounded. Empty for synthetic clips, which have
+    # neither. The report groups by condition so a noisy-room number cannot hide inside a
+    # quiet-room one, and consent can be checked against the speaker.
+    speaker: str = ""
+    condition: str = ""
 
 
 def _clip_from(raw: dict[str, Any], base: Path) -> Clip:
@@ -74,40 +90,91 @@ def _clip_from(raw: dict[str, Any], base: Path) -> Clip:
     if source not in SOURCES:
         raise CorpusError(f"clip {clip_id!r}: `source` must be one of {sorted(SOURCES)}, not {source!r}")
     audio_raw = str(raw.get("audio") or "").strip()
-    audio = (base / audio_raw) if audio_raw else None
-    if source == "recorded" and audio is None:
+    audio_path = (base / audio_raw) if audio_raw else None
+    if source == "recorded" and audio_path is None:
         raise CorpusError(f"clip {clip_id!r} claims to be recorded but names no `audio` file")
     voice = str(raw.get("voice") or "").strip()
     if source == "synthetic" and not voice:
         raise CorpusError(f"clip {clip_id!r} is synthetic but names no `voice`")
+    speaker = str(raw.get("speaker") or "").strip()
+    condition = str(raw.get("condition") or "").strip().lower()
+    if source == "recorded":
+        # Required rather than optional. A recording with no speaker cannot be checked against
+        # consent, and one with no condition silently joins the wrong average.
+        if not speaker:
+            raise CorpusError(f"clip {clip_id!r} is recorded but names no `speaker`")
+        if not condition:
+            raise CorpusError(f"clip {clip_id!r} is recorded but names no `condition`")
+        if condition not in CONDITIONS:
+            raise CorpusError(f"clip {clip_id!r}: `condition` must be one of {sorted(CONDITIONS)}, "
+                              f"not {condition!r}")
     return Clip(
         id=clip_id,
         language=language,
         text=text,
         source=source,
-        audio=audio,
+        audio=audio_path,
         voice=voice,
         note=str(raw.get("note") or ""),
         intent_tool=str(raw.get("intent_tool") or ""),
         intent_args=dict(raw.get("intent_args") or {}),
+        speaker=speaker,
+        condition=condition,
     )
 
 
-def load(path: Path = MANIFEST) -> list[Clip]:
-    """Read the manifest, or raise CorpusError naming the problem."""
+def _read(path: Path) -> list[Clip]:
+    """Every clip in one file, or CorpusError naming the file and the problem."""
     if not path.exists():
-        raise CorpusError(f"manifest not found: {path}")
+        raise CorpusError(f"corpus file not found: {path}")
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise CorpusError(f"{path.name}: invalid YAML: {exc}") from exc
-    clips = [_clip_from(entry or {}, path.parent) for entry in (raw.get("clips") or [])]
+    return [_clip_from(entry or {}, path.parent) for entry in (raw.get("clips") or [])]
+
+
+def consented(path: Path = CONSENT) -> set[str]:
+    """Speaker ids with a consent entry. A missing file means nobody has consented yet."""
+    if not path.exists():
+        return set()
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise CorpusError(f"{path.name}: invalid YAML: {exc}") from exc
+    return {str(entry.get("speaker") or "").strip()
+            for entry in (raw.get("speakers") or []) if str(entry.get("speaker") or "").strip()}
+
+
+def load(path: Path = MANIFEST, *, recorded: Path = RECORDED, consent: Path = CONSENT) -> list[Clip]:
+    """Every clip, from the manifest and any recordings, with consent enforced.
+
+    Two files rather than one because the manifest is hand-written and its comments explain each
+    synthetic clip; a recorder that appended to it would rewrite them. `eval_stt.py` still has one
+    entry point, which is what matters for a measurement.
+
+    **A recorded clip without consent stops the load.** A hard failure rather than a warning: the
+    work order requires consent from every speaker, audio cannot be un-recorded once it exists,
+    and the failure has to be loud at the moment the corpus is used.
+    """
+    clips = _read(path)
+    if recorded.exists():
+        clips += _read(recorded)
+
+    missing = sorted({c.speaker for c in clips if c.source == "recorded"} - consented(consent))
+    if missing:
+        raise CorpusError(
+            f"no consent on record for speaker(s) {missing}. Recordings cannot be measured until "
+            f"each speaker has a `speakers:` entry in {consent.name}; see the docstring of "
+            f"scripts/record_corpus.py for what the entry has to say."
+        )
+
     if not clips:
         raise CorpusError(f"{path.name}: no clips")
     seen: set[str] = set()
     for clip in clips:
         if clip.id in seen:
-            raise CorpusError(f"{path.name}: duplicate clip id {clip.id!r}")
+            raise CorpusError(f"duplicate clip id {clip.id!r} across {path.name} and {recorded.name}")
         seen.add(clip.id)
     return clips
 
@@ -133,13 +200,37 @@ def synthesize(text: str, voice: str, destination: Path) -> None:
 
 
 def build_audio(clip: Clip, *, cache: Path = CLIPS_DIR, force: bool = False) -> tuple[Path, bool]:
-    """The audio for `clip`, synthesising it if needed. Returns (path, was_synthesized)."""
+    """The audio for `clip`, synthesising it if needed. Returns (path, was_synthesized).
+
+    A recorded clip's file is usually ``NAME.wav.enc``: encrypted at rest, decrypted into `cache`
+    for the duration of a run. It is decrypted rather than kept as plaintext beside the original
+    because the point of encrypting it is that no plaintext copy is left lying around.
+    """
+    if clip.source == "recorded":
+        return _recorded_audio(clip, cache)
     if clip.audio is not None and clip.audio.exists():
         return clip.audio, False
-    if clip.source == "recorded":
-        raise CorpusError(f"clip {clip.id!r}: recorded audio missing at {clip.audio}")
     destination = cache / f"{clip.id}.mp3"
     if destination.exists() and not force:
         return destination, False
     synthesize(clip.text, clip.voice, destination)
     return destination, True
+
+
+def _recorded_audio(clip: Clip, cache: Path) -> tuple[Path, bool]:
+    """The playable file for a recorded clip, decrypting it into the cache when need be."""
+    source = clip.audio
+    if source is None or not source.exists():
+        raise CorpusError(f"clip {clip.id!r}: recorded audio missing at {source}")
+    if not audio.is_encrypted(source):
+        # A plain WAV is accepted rather than refused - it is what an older session produced -
+        # but the caller is told, because a corpus of plaintext biometrics is a mistake to fix
+        # rather than a state to sit in quietly.
+        return source, False
+    plain = cache / f"{clip.id}.wav"
+    if not plain.exists():
+        try:
+            audio.decrypt_file(source, plain)
+        except audio.AudioError as exc:
+            raise CorpusError(str(exc)) from exc
+    return plain, False

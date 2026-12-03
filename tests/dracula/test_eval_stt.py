@@ -138,6 +138,43 @@ def test_a_missing_recording_is_never_replaced_by_synthesis():
         corpus.build_audio(clip)
 
 
+def test_a_recorded_clip_must_name_its_speaker():
+    """Consent is per speaker, so a clip without one cannot be checked against it."""
+    with pytest.raises(corpus.CorpusError, match="speaker"):
+        corpus._clip_from({"id": "x", "language": "hi", "text": "नमस्ते", "source": "recorded",
+                           "audio": "x.wav", "condition": "quiet"}, Path("."))
+
+
+def test_a_recorded_clip_must_name_its_condition():
+    """Quiet and noisy answer different questions; a clip that omits it joins the wrong one."""
+    with pytest.raises(corpus.CorpusError, match="condition"):
+        corpus._clip_from({"id": "x", "language": "hi", "text": "नमस्ते", "source": "recorded",
+                           "audio": "x.wav", "speaker": "s1"}, Path("."))
+
+
+def test_an_unknown_condition_is_refused():
+    with pytest.raises(corpus.CorpusError, match="condition"):
+        corpus._clip_from({"id": "x", "language": "hi", "text": "नमस्ते", "source": "recorded",
+                           "audio": "x.wav", "speaker": "s1", "condition": "windy"}, Path("."))
+
+
+def test_recorded_audio_without_consent_stops_the_load(tmp_path: Path):
+    """The work order's "get consent from every speaker", enforced rather than written down.
+
+    A warning would be read once and forgotten; audio cannot be un-recorded once it exists, so
+    the gate is a failure at the moment the corpus is used.
+    """
+    manifest = tmp_path / "m.yaml"
+    manifest.write_text(
+        "clips:\n"
+        "  - {id: a, language: hi, text: x, source: recorded, audio: x.wav,\n"
+        "     speaker: s9, condition: quiet}\n", encoding="utf-8")
+    with pytest.raises(corpus.CorpusError, match="no consent"):
+        corpus.load(manifest, recorded=tmp_path / "none.yaml",
+                    consent=tmp_path / "none-consent.yaml")
+    assert corpus.consented(tmp_path / "none-consent.yaml") == set()
+
+
 def test_duplicate_clip_ids_are_refused(tmp_path: Path):
     manifest = tmp_path / "m.yaml"
     manifest.write_text(
@@ -222,9 +259,10 @@ def test_the_harness_runs_end_to_end_with_injected_recognition(tmp_path: Path):
     manifest.write_text(
         f"clips:\n"
         f"  - {{id: c1, language: hi, text: 'गाना चलाओ', source: recorded, audio: {audio.name},\n"
+        f"     speaker: s1, condition: quiet,\n"
         f"     intent_tool: media_control, intent_args: {{action: play_pause}}}}\n",
         encoding="utf-8")
-    clips = corpus.load(manifest)
+    clips = _consented_load(manifest, tmp_path)
 
     seen: list[str] = []
 
@@ -262,6 +300,18 @@ def test_intent_accuracy_is_none_when_nothing_asserts_an_intent():
 
 # -- the language the product actually uses -------------------------------------------------------
 
+def _consented_load(manifest: Path, tmp_path: Path) -> list[corpus.Clip]:
+    """`corpus.load` with a consent entry for the fixture speaker.
+
+    Recorded clips now require a `speaker` and a `condition`, and a speaker requires consent -
+    that is the T7.2 gate. A fixture that skipped it would be asserting a corpus state the
+    loader refuses, which is the opposite of what these tests are for.
+    """
+    consent = tmp_path / "consent.yaml"
+    consent.write_text("speakers:\n  - {speaker: s1, name: Test Speaker}\n", encoding="utf-8")
+    return corpus.load(manifest, recorded=tmp_path / "recorded.yaml", consent=consent)
+
+
 def _silent_wav(path: Path) -> Path:
     """A valid 0.1 s mono 16 kHz WAV, so decode_audio has something real to read."""
     import struct
@@ -288,9 +338,10 @@ def test_the_default_transcriber_uses_the_clips_language_not_auto(tmp_path: Path
     manifest = tmp_path / "m.yaml"
     manifest.write_text(
         f"clips:\n"
-        f"  - {{id: c1, language: hi, text: 'गाना चलाओ', source: recorded, audio: {audio.name}}}\n",
+        f"  - {{id: c1, language: hi, text: 'गाना चलाओ', source: recorded, audio: {audio.name},\n"
+        f"     speaker: s1, condition: noisy}}\n",
         encoding="utf-8")
-    clips = corpus.load(manifest)
+    clips = _consented_load(manifest, tmp_path)
 
     seen: list[str | None] = []
 
@@ -319,10 +370,12 @@ def test_each_clip_gets_the_model_production_would_load_for_it(tmp_path: Path):
     manifest = tmp_path / "m.yaml"
     manifest.write_text(
         f"clips:\n"
-        f"  - {{id: en1, language: en, text: 'open chrome', source: recorded, audio: {audio.name}}}\n"
-        f"  - {{id: hi1, language: hi, text: 'गाना चलाओ', source: recorded, audio: {audio.name}}}\n",
+        f"  - {{id: en1, language: en, text: 'open chrome', source: recorded, audio: {audio.name},\n"
+        f"     speaker: s1, condition: quiet}}\n"
+        f"  - {{id: hi1, language: hi, text: 'गाना चलाओ', source: recorded, audio: {audio.name},\n"
+        f"     speaker: s1, condition: quiet}}\n",
         encoding="utf-8")
-    clips = corpus.load(manifest)
+    clips = _consented_load(manifest, tmp_path)
 
     models: list[str] = []
 

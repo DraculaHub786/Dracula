@@ -1,0 +1,267 @@
+# The T7.2 recording script: what a speaker reads, and what it should do.
+#
+# This file is **not** the corpus. It is the list of sentences to record; running
+# `scripts/record_corpus.py` captures them and appends `recorded` entries to `manifest.yaml`.
+# Keeping the two apart matters: re-recording a prompt must not rewrite what a previous
+# speaker actually said, and the manifest has to stay the only thing `eval_stt.py` reads.
+#
+# Three rules shaped these prompts, and breaking any of them would make the corpus measure
+# something other than the product:
+#
+# 1. **Every prompt is a line the packs already claim to understand.** They were derived from
+#    `packs/en.yaml` and `packs/hi.yaml`, one per pattern place, with concrete values in the
+#    slots. A prompt that no pack pattern matches would score "no intent matched" on perfect
+#    audio, and that tells you nothing about recognition.
+# 2. **Slot text is not asserted in `intent_args`.** For `apps_open`, `web_open`,
+#    `clipboard_write`, `apps_search`, `find_files`, `window_close` and `window_focus` the
+#    argument *is* the thing under test: how a recogniser spells a borrowed product name is
+#    exactly what T7.2 exists to find out. Pinning `name: chrome` would make every Hindi app
+#    command a guaranteed miss for a reason that has nothing to do with audio, and would hide
+#    the real finding behind a formatting one.
+# 3. **Numbers are asserted, and repeated.** `volume {level}` is the one slot where a wrong
+#    answer is unambiguously wrong, and T2.5 showed numbers are the part that survives best
+#    ("आवाज़ पचास" -> "अवास पचास"). Several levels per language is deliberate: it separates
+#    "the recogniser cannot hear Hindi" from "the recogniser cannot hear one number".
+#
+# **Condition is recorded, not assumed.** T7.2 asks for quiet and noisy audio because they
+# answer different questions, and a corpus that reports one number for both cannot say which
+# one failed. The recorder takes `--condition quiet|noisy` and stamps every clip with it.
+
+version: 1
+
+# How many distinct speakers the task requires, and how many conditions per prompt.
+# Used by `scripts/record_corpus.py --status` to say what is still missing, and by the tests
+# to check this file still describes the bar rather than drifting below it.
+required_speakers: 2
+conditions: [quiet, noisy]
+
+prompts:
+  # == English ===============================================================================
+  # -- volume, with several levels so the number is exercised rather than sampled once ------
+  - {id: vol-20, language: en, text: "volume 20", tool: volume_set, args: {percent: 20}}
+  - {id: vol-30, language: en, text: "volume 30", tool: volume_set, args: {percent: 30}}
+  - {id: vol-45, language: en, text: "set volume to 45", tool: volume_set, args: {percent: 45}}
+  - {id: vol-60, language: en, text: "set the volume to 60", tool: volume_set, args: {percent: 60}}
+  - {id: vol-70, language: en, text: "volume to 70", tool: volume_set, args: {percent: 70}}
+  - {id: vol-85, language: en, text: "volume 85 percent", tool: volume_set, args: {percent: 85}}
+  - {id: vol-95, language: en, text: "volume 95", tool: volume_set, args: {percent: 95}}
+  - {id: vol-up-1, language: en, text: "volume up", tool: volume_set, args: {change: 10}}
+  - {id: vol-up-2, language: en, text: "louder", tool: volume_set, args: {change: 10}}
+  - {id: vol-up-3, language: en, text: "turn it up", tool: volume_set, args: {change: 10}}
+  - {id: vol-up-4, language: en, text: "turn the volume up", tool: volume_set, args: {change: 10}}
+  - {id: vol-down-1, language: en, text: "volume down", tool: volume_set, args: {change: -10}}
+  - {id: vol-down-2, language: en, text: "quieter", tool: volume_set, args: {change: -10}}
+  - {id: vol-down-3, language: en, text: "softer", tool: volume_set, args: {change: -10}}
+  - {id: vol-down-4, language: en, text: "turn it down", tool: volume_set, args: {change: -10}}
+  - {id: vol-down-5, language: en, text: "turn the volume down", tool: volume_set, args: {change: -10}}
+  - {id: mute-1, language: en, text: "mute", tool: volume_set, args: {mute: true}}
+  - {id: mute-2, language: en, text: "mute the sound", tool: volume_set, args: {mute: true}}
+  - {id: mute-3, language: en, text: "silence", tool: volume_set, args: {mute: true}}
+  - {id: unmute-1, language: en, text: "unmute", tool: volume_set, args: {mute: false}}
+  - {id: unmute-2, language: en, text: "unmute the sound", tool: volume_set, args: {mute: false}}
+  - {id: unmute-3, language: en, text: "sound on", tool: volume_set, args: {mute: false}}
+
+  # -- media ---------------------------------------------------------------------------------
+  - {id: play-1, language: en, text: "play", tool: media_control, args: {action: play_pause}}
+  - {id: play-2, language: en, text: "resume", tool: media_control, args: {action: play_pause}}
+  - {id: play-3, language: en, text: "unpause", tool: media_control, args: {action: play_pause}}
+  - {id: play-4, language: en, text: "play music", tool: media_control, args: {action: play_pause}}
+  - {id: pause-1, language: en, text: "pause", tool: media_control, args: {action: play_pause}}
+  - {id: pause-2, language: en, text: "pause music", tool: media_control, args: {action: play_pause}}
+  - {id: pause-3, language: en, text: "pause the music", tool: media_control, args: {action: play_pause}}
+  - {id: next-1, language: en, text: "next track", tool: media_control, args: {action: next}}
+  - {id: next-2, language: en, text: "next song", tool: media_control, args: {action: next}}
+  - {id: next-3, language: en, text: "skip", tool: media_control, args: {action: next}}
+  - {id: next-4, language: en, text: "skip song", tool: media_control, args: {action: next}}
+  - {id: prev-1, language: en, text: "previous track", tool: media_control, args: {action: previous}}
+  - {id: prev-2, language: en, text: "previous song", tool: media_control, args: {action: previous}}
+  - {id: prev-3, language: en, text: "last song", tool: media_control, args: {action: previous}}
+  - {id: prev-4, language: en, text: "go back a track", tool: media_control, args: {action: previous}}
+  - {id: stop-media-1, language: en, text: "stop music", tool: media_control, args: {action: stop}}
+  - {id: stop-media-2, language: en, text: "stop playback", tool: media_control, args: {action: stop}}
+  - {id: stop-media-3, language: en, text: "stop playing", tool: media_control, args: {action: stop}}
+
+  # -- machine state -------------------------------------------------------------------------
+  - {id: lock-1, language: en, text: "lock", tool: power_lock}
+  - {id: lock-2, language: en, text: "lock the screen", tool: power_lock}
+  - {id: lock-3, language: en, text: "lock the computer", tool: power_lock}
+  - {id: lock-4, language: en, text: "lock my screen", tool: power_lock}
+  - {id: lock-5, language: en, text: "lock the pc", tool: power_lock}
+  - {id: status-1, language: en, text: "what's the time", tool: system_status}
+  - {id: status-2, language: en, text: "what is the time", tool: system_status}
+  - {id: status-3, language: en, text: "what time is it", tool: system_status}
+  - {id: status-4, language: en, text: "battery", tool: system_status}
+  - {id: status-5, language: en, text: "battery status", tool: system_status}
+  - {id: status-6, language: en, text: "how much battery", tool: system_status}
+  - {id: status-7, language: en, text: "system status", tool: system_status}
+
+  # -- apps and windows (slot text deliberately not asserted) --------------------------------
+  - {id: open-1, language: en, text: "open chrome", tool: apps_open}
+  - {id: open-2, language: en, text: "launch notepad", tool: apps_open}
+  - {id: open-3, language: en, text: "start calculator", tool: apps_open}
+  - {id: open-4, language: en, text: "open spotify", tool: apps_open}
+  - {id: open-5, language: en, text: "launch visual studio code", tool: apps_open}
+  - {id: open-6, language: en, text: "open settings", tool: apps_open}
+  - {id: open-7, language: en, text: "start explorer", tool: apps_open}
+  - {id: open-8, language: en, text: "open paint", tool: apps_open}
+  - {id: open-9, language: en, text: "launch camera", tool: apps_open}
+  - {id: web-1, language: en, text: "open website example.com", tool: web_open}
+  - {id: web-2, language: en, text: "open the website github.com", tool: web_open}
+  - {id: web-3, language: en, text: "open site bbc.com", tool: web_open}
+  - {id: web-4, language: en, text: "open the site news.ycombinator.com", tool: web_open}
+  - {id: web-5, language: en, text: "go to the website wikipedia.org", tool: web_open}
+  - {id: web-6, language: en, text: "open website gmail.com", tool: web_open}
+  - {id: web-7, language: en, text: "open site youtube.com", tool: web_open}
+  - {id: web-8, language: en, text: "open the website maps.google.com", tool: web_open}
+  - {id: close-1, language: en, text: "close chrome", tool: window_close}
+  - {id: close-2, language: en, text: "close the notepad window", tool: window_close}
+  - {id: close-3, language: en, text: "close spotify", tool: window_close}
+  - {id: close-4, language: en, text: "close the calculator window", tool: window_close}
+  - {id: focus-1, language: en, text: "switch to chrome", tool: window_focus}
+  - {id: focus-2, language: en, text: "focus notepad", tool: window_focus}
+  - {id: focus-3, language: en, text: "go to spotify", tool: window_focus}
+  - {id: focus-4, language: en, text: "switch to visual studio code", tool: window_focus}
+  - {id: windows-1, language: en, text: "list windows", tool: windows_list}
+  - {id: windows-2, language: en, text: "what windows are open", tool: windows_list}
+  - {id: windows-3, language: en, text: "show windows", tool: windows_list}
+  - {id: windows-4, language: en, text: "which windows are open", tool: windows_list}
+
+  # -- clipboard -----------------------------------------------------------------------------
+  - {id: clip-read-1, language: en, text: "what's on my clipboard", tool: clipboard_read}
+  - {id: clip-read-2, language: en, text: "what is on my clipboard", tool: clipboard_read}
+  - {id: clip-read-3, language: en, text: "what's in my clipboard", tool: clipboard_read}
+  - {id: clip-read-4, language: en, text: "show clipboard", tool: clipboard_read}
+  - {id: clip-read-5, language: en, text: "read clipboard", tool: clipboard_read}
+  - {id: clip-read-6, language: en, text: "paste", tool: clipboard_read}
+  - {id: clip-write-1, language: en, text: "copy hello world", tool: clipboard_write}
+  - {id: clip-write-2, language: en, text: "copy this text", tool: clipboard_write}
+  - {id: clip-write-3, language: en, text: "put my notes on the clipboard", tool: clipboard_write}
+
+  # -- search ---------------------------------------------------------------------------------
+  - {id: app-search-1, language: en, text: "find app notepad", tool: apps_search}
+  - {id: app-search-2, language: en, text: "search apps for word", tool: apps_search}
+  - {id: app-search-3, language: en, text: "is steam installed", tool: apps_search}
+  - {id: file-search-1, language: en, text: "find report.pdf", tool: files_search}
+  - {id: file-search-2, language: en, text: "find file budget.xlsx", tool: files_search}
+  - {id: file-search-3, language: en, text: "search files for presentation", tool: files_search}
+  - {id: file-search-4, language: en, text: "search for file photo", tool: files_search}
+  - {id: file-search-5, language: en, text: "find invoice", tool: files_search}
+  - {id: vol-15, language: en, text: "set volume to 15", tool: volume_set, args: {percent: 15}}
+  - {id: file-search-6, language: en, text: "find file receipts", tool: files_search}
+  - {id: clip-write-4, language: en, text: "copy this text here", tool: clipboard_write}
+  - {id: web-9, language: en, text: "open the site chat.openai.com", tool: web_open}
+
+  # == Hindi (Devanagari and Hinglish) =======================================================
+  # Hinglish is not a separate section: `packs/hi.yaml` treats "volume kam karo" and
+  # "आवाज़ कम करो" as the same instruction, so the corpus has to as well. Both are recorded by
+  # the same speaker in the same session, which is also how bilingual speech actually works.
+  - {id: hi-vol-20, language: hi, text: "आवाज़ 20", tool: volume_set, args: {percent: 20}}
+  - {id: hi-vol-35, language: hi, text: "आवाज 35", tool: volume_set, args: {percent: 35}}
+  - {id: hi-vol-45, language: hi, text: "वॉल्यूम 45", tool: volume_set, args: {percent: 45}}
+  - {id: hi-vol-60, language: hi, text: "आवाज़ 60 प्रतिशत", tool: volume_set, args: {percent: 60}}
+  - {id: hi-vol-70, language: hi, text: "volume 70", tool: volume_set, args: {percent: 70}}
+  - {id: hi-vol-80, language: hi, text: "आवाज़ को 80 करो", tool: volume_set, args: {percent: 80}}
+  - {id: hi-vol-90, language: hi, text: "आवाज़ 90 पर करो", tool: volume_set, args: {percent: 90}}
+  - {id: hi-vol-up-1, language: hi, text: "आवाज़ बढ़ाओ", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-up-2, language: hi, text: "आवाज़ बढ़ा दो", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-up-3, language: hi, text: "आवाज बढ़ाओ", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-up-4, language: hi, text: "volume badhao", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-up-5, language: hi, text: "वॉल्यूम बढ़ाओ", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-up-6, language: hi, text: "वाल्यूम बढ़ाओ", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-up-7, language: hi, text: "आवाज़ तेज़ करो", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-up-8, language: hi, text: "ज़ोर करो", tool: volume_set, args: {change: 10}}
+  - {id: hi-vol-down-1, language: hi, text: "आवाज़ कम करो", tool: volume_set, args: {change: -10}}
+  - {id: hi-vol-down-2, language: hi, text: "आवाज़ कम कर दो", tool: volume_set, args: {change: -10}}
+  - {id: hi-vol-down-3, language: hi, text: "आवाज कम करो", tool: volume_set, args: {change: -10}}
+  - {id: hi-vol-down-4, language: hi, text: "volume kam karo", tool: volume_set, args: {change: -10}}
+  - {id: hi-vol-down-5, language: hi, text: "वॉल्यूम कम करो", tool: volume_set, args: {change: -10}}
+  - {id: hi-vol-down-6, language: hi, text: "वाल्यूम कम करो", tool: volume_set, args: {change: -10}}
+  - {id: hi-vol-down-7, language: hi, text: "वाल्युम कम करो", tool: volume_set, args: {change: -10}}
+  - {id: hi-vol-down-8, language: hi, text: "आवाज़ धीमी करो", tool: volume_set, args: {change: -10}}
+  - {id: hi-mute-1, language: hi, text: "म्यूट करो", tool: volume_set, args: {mute: true}}
+  - {id: hi-mute-2, language: hi, text: "आवाज़ बंद करो", tool: volume_set, args: {mute: true}}
+  - {id: hi-mute-3, language: hi, text: "आवाज बंद करो", tool: volume_set, args: {mute: true}}
+  - {id: hi-mute-4, language: hi, text: "mute karo", tool: volume_set, args: {mute: true}}
+  - {id: hi-mute-5, language: hi, text: "आवाज़ बंद", tool: volume_set, args: {mute: true}}
+  - {id: hi-unmute-1, language: hi, text: "आवाज़ चालू करो", tool: volume_set, args: {mute: false}}
+  - {id: hi-unmute-2, language: hi, text: "आवाज चालू करो", tool: volume_set, args: {mute: false}}
+  - {id: hi-unmute-3, language: hi, text: "अनम्यूट करो", tool: volume_set, args: {mute: false}}
+  - {id: hi-unmute-4, language: hi, text: "unmute karo", tool: volume_set, args: {mute: false}}
+  - {id: hi-play-1, language: hi, text: "चलाओ", tool: media_control, args: {action: play_pause}}
+  - {id: hi-play-2, language: hi, text: "गाना चलाओ", tool: media_control, args: {action: play_pause}}
+  - {id: hi-play-3, language: hi, text: "संगीत चलाओ", tool: media_control, args: {action: play_pause}}
+  - {id: hi-play-4, language: hi, text: "play karo", tool: media_control, args: {action: play_pause}}
+  - {id: hi-play-5, language: hi, text: "गाना शुरू करो", tool: media_control, args: {action: play_pause}}
+  - {id: hi-pause-1, language: hi, text: "रोको", tool: media_control, args: {action: play_pause}}
+  - {id: hi-pause-2, language: hi, text: "गाना रोको", tool: media_control, args: {action: play_pause}}
+  - {id: hi-pause-3, language: hi, text: "संगीत रोको", tool: media_control, args: {action: play_pause}}
+  - {id: hi-pause-4, language: hi, text: "pause karo", tool: media_control, args: {action: play_pause}}
+  - {id: hi-pause-5, language: hi, text: "गाना रोक दो", tool: media_control, args: {action: play_pause}}
+  - {id: hi-next-1, language: hi, text: "अगला गाना", tool: media_control, args: {action: next}}
+  - {id: hi-next-2, language: hi, text: "अगला गाना चलाओ", tool: media_control, args: {action: next}}
+  - {id: hi-next-3, language: hi, text: "next गाना", tool: media_control, args: {action: next}}
+  - {id: hi-next-4, language: hi, text: "अगला ट्रैक", tool: media_control, args: {action: next}}
+  - {id: hi-prev-1, language: hi, text: "पिछला गाना", tool: media_control, args: {action: previous}}
+  - {id: hi-prev-2, language: hi, text: "पिछला गाना चलाओ", tool: media_control, args: {action: previous}}
+  - {id: hi-prev-3, language: hi, text: "previous गाना", tool: media_control, args: {action: previous}}
+  - {id: hi-prev-4, language: hi, text: "पिछला ट्रैक", tool: media_control, args: {action: previous}}
+  - {id: hi-lock-1, language: hi, text: "स्क्रीन लॉक करो", tool: power_lock}
+  - {id: hi-lock-2, language: hi, text: "लॉक करो", tool: power_lock}
+  - {id: hi-lock-3, language: hi, text: "कंप्यूटर लॉक करो", tool: power_lock}
+  - {id: hi-lock-4, language: hi, text: "lock karo", tool: power_lock}
+  - {id: hi-lock-5, language: hi, text: "स्क्रीन बंद करो", tool: power_lock}
+  - {id: hi-status-1, language: hi, text: "कितना बजा है", tool: system_status}
+  - {id: hi-status-2, language: hi, text: "समय क्या है", tool: system_status}
+  - {id: hi-status-3, language: hi, text: "बैटरी", tool: system_status}
+  - {id: hi-status-4, language: hi, text: "बैटरी कितनी है", tool: system_status}
+  - {id: hi-status-5, language: hi, text: "सिस्टम स्टेटस", tool: system_status}
+  - {id: hi-status-6, language: hi, text: "time kya hai", tool: system_status}
+  - {id: hi-open-1, language: hi, text: "क्रोम खोलो", tool: apps_open}
+  - {id: hi-open-2, language: hi, text: "नोटपैड खोल दो", tool: apps_open}
+  - {id: hi-open-3, language: hi, text: "कैलकुलेटर चालू करो", tool: apps_open}
+  - {id: hi-open-4, language: hi, text: "chrome kholo", tool: apps_open}
+  - {id: hi-open-5, language: hi, text: "spotify खोलिए", tool: apps_open}
+  - {id: hi-web-1, language: hi, text: "वेबसाइट example.com खोलो", tool: web_open}
+  - {id: hi-web-2, language: hi, text: "वेबसाइट github.com खोल दो", tool: web_open}
+  - {id: hi-web-3, language: hi, text: "साइट bbc.com खोलो", tool: web_open}
+  - {id: hi-web-4, language: hi, text: "website wikipedia.org kholo", tool: web_open}
+  - {id: hi-web-5, language: hi, text: "gmail.com वेबसाइट खोलो", tool: web_open}
+  - {id: hi-close-1, language: hi, text: "क्रोम बंद करो", tool: window_close}
+  - {id: hi-close-2, language: hi, text: "नोटपैड बंद कर दो", tool: window_close}
+  - {id: hi-close-3, language: hi, text: "chrome band karo", tool: window_close}
+  - {id: hi-focus-1, language: hi, text: "क्रोम पर जाओ", tool: window_focus}
+  - {id: hi-focus-2, language: hi, text: "नोटपैड पर स्विच करो", tool: window_focus}
+  - {id: hi-focus-3, language: hi, text: "spotify पर आओ", tool: window_focus}
+  - {id: hi-windows-1, language: hi, text: "कौन सी विंडो खुली हैं", tool: windows_list}
+  - {id: hi-windows-2, language: hi, text: "विंडो दिखाओ", tool: windows_list}
+  - {id: hi-windows-3, language: hi, text: "खुली विंडो दिखाओ", tool: windows_list}
+  - {id: hi-windows-4, language: hi, text: "कौन से विंडो खुले हैं", tool: windows_list}
+  - {id: hi-clip-read-1, language: hi, text: "क्लिपबोर्ड में क्या है", tool: clipboard_read}
+  - {id: hi-clip-read-2, language: hi, text: "क्लिपबोर्ड दिखाओ", tool: clipboard_read}
+  - {id: hi-clip-read-3, language: hi, text: "क्लिपबोर्ड पढ़ो", tool: clipboard_read}
+  - {id: hi-clip-read-4, language: hi, text: "clipboard dikhao", tool: clipboard_read}
+  - {id: hi-clip-write-1, language: hi, text: "नमस्ते कॉपी करो", tool: clipboard_write}
+  - {id: hi-clip-write-2, language: hi, text: "मेरा नाम क्लिपबोर्ड में डालो", tool: clipboard_write}
+  - {id: hi-clip-write-3, language: hi, text: "test copy karo", tool: clipboard_write}
+  - {id: hi-app-search-1, language: hi, text: "नोटपैड ऐप ढूंढो", tool: apps_search}
+  - {id: hi-app-search-2, language: hi, text: "स्टीम ऐप खोजो", tool: apps_search}
+  - {id: hi-app-search-3, language: hi, text: "word app dhoondo", tool: apps_search}
+  - {id: hi-app-search-4, language: hi, text: "vlc इंस्टॉल है क्या", tool: apps_search}
+  - {id: hi-file-search-1, language: hi, text: "रिपोर्ट फाइल ढूंढो", tool: files_search}
+  - {id: hi-file-search-2, language: hi, text: "बजट फाइल खोजो", tool: files_search}
+  - {id: hi-file-search-3, language: hi, text: "invoice file dhoondo", tool: files_search}
+  - {id: hi-file-search-4, language: hi, text: "फोटो खोजो", tool: files_search}
+  - {id: hi-vol-25, language: hi, text: "आवाज़ 25", tool: volume_set, args: {percent: 25}}
+  - {id: hi-vol-55, language: hi, text: "आवाज़ 55 प्रतिशत", tool: volume_set, args: {percent: 55}}
+  - {id: hi-vol-65, language: hi, text: "volume 65", tool: volume_set, args: {percent: 65}}
+  - {id: hi-open-6, language: hi, text: "पेंट खोलो", tool: apps_open}
+  - {id: hi-focus-4, language: hi, text: "एक्सप्लोरर पर जाओ", tool: window_focus}
+  - {id: hi-close-4, language: hi, text: "स्पॉटिफ़ाई बंद करो", tool: window_close}
+  - {id: hi-app-search-5, language: hi, text: "कैलकुलेटर ऐप ढूंढो", tool: apps_search}
+  - {id: hi-focus-5, language: hi, text: "एक्सेल पर स्विच करो", tool: window_focus}
+  - {id: hi-open-7, language: hi, text: "वर्ड खोलो", tool: apps_open}
+  - {id: hi-web-6, language: hi, text: "वेबसाइट amazon.in खोलो", tool: web_open}
+  - {id: hi-file-search-5, language: hi, text: "डॉक्यूमेंट फाइल ढूंढो", tool: files_search}
+  - {id: hi-close-5, language: hi, text: "पेंट बंद करो", tool: window_close}
+  - {id: hi-open-8, language: hi, text: "टर्मिनल खोल दो", tool: apps_open}
+  - {id: hi-web-7, language: hi, text: "साइट reddit.com खोलो", tool: web_open}
