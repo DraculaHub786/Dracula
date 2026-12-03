@@ -49,6 +49,7 @@ from . import (
     persona_tools,
     preset_tools,
     privacy_tools,
+    profile_tools,
     project_tools,
     quick_settings_tools,
     regulatory_tools,

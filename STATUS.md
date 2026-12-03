@@ -338,7 +338,7 @@ drift from the code that produced them.
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
 | T3.1 Chrome profile mapping | **built, 23 tests, checked against real Chrome; the confirm-and-remember half is not wired** | `src/jarvis/dracula/browser/profiles.py` reads `Local State`, decides availability from the profile *folder* rather than `info_cache`, and returns `(profile, ambiguous)` so the caller is told when "my default" was a guess. `tests/dracula/test_chrome_profiles.py`, 23 checks. **Run against the real browser on this machine**: 9 profiles found (Afjal, Jahagir, Farhana, Devil, NLP-Digitox, jdcoem.ac.in, Dracula, Wallah), all folders present, `ambiguous: True`. That run found a case the fixtures had missed - **two profiles are both named "Afjal"** - and `by_name` now returns None for a duplicate name instead of silently picking the first. | **passed** - the reader is verified against a real Chrome | not run |
-| T3.2 `browser_launch_profile` tool | not started | | | |
+| T3.2 `browser_launch_profile` tool | **built, 31 tests, and launched real Chrome on a real profile** | `src/jarvis/dracula/browser/launch.py` (argv construction, the forbidden-flag guard, the injectable `Spawn`) + `src/jarvis/tools/profile_tools.py` (the tool and profile choice). 31 checks in `tests/dracula/test_launch_profile.py`, with a fake launcher as the work order asks. Registered in `OFFERED` with `effects={read, navigate}`; Appendix A predates the task so the allowlist test records it separately rather than editing the Appendix A list. **Manual check on real Chrome:** `browser_launch_profile(profile="Profile 8", url="https://example.com")` → a window appeared titled **"Example Domain - Google Chrome"** (pid 330034). **Found a real bug the tests caught:** the profile guard rejected any directory containing a space, and Chrome's own second-profile folder is literally `Profile 1` - every non-default profile was unlaunchable. | **passed** - verified on real Chrome | not run |
 | T3.3 Site alias table | not started | | | |
 | T3.4 Flagship e2e, text mode | not started | | | |
 
@@ -405,6 +405,67 @@ includes remembering the confirmation, and nothing remembers one.
 src/jarvis/dracula/browser tests/dracula/test_chrome_profiles.py` → clean. The real-Chrome run
 above is not a test and is not in the suite; it is a one-off check recorded here because it found
 the duplicate-name bug.
+
+### T3.2 — the launcher, and two wrong checks before the right one, 2026-12-03
+
+**What T3.2 asks for.** A `browser_launch_profile` tool that starts Chrome with
+`--profile-directory=<dir>` and a URL, **with no debugging port**, opening a window in the already-
+running Chrome if there is one, and **never killing Chrome**. Test with a fake launcher, a manual
+check on real Chrome, and a verifier that uses the window title or process.
+
+**Two modules, by what they can prove.** `dracula/browser/launch.py` builds an argv and starts a
+process; it is injected with a `Spawn` callable so a test passes a recorder. `tools/profile_tools.py`
+is the tool: it picks the profile (T3.1's reader), reports what it started, and turns each failure
+into a message a person can act on.
+
+**Three prohibitions, asserted rather than commented.**
+
+1. **No debugging port.** `build_plan` inspects its own argv against `FORBIDDEN_PREFIXES` and raises
+   rather than returning a plan containing one. Chrome 136+ ignores the flag on the default data
+   directory anyway, and attaching a debugger to the browser holding every sign-in is not a
+   capability this task grants. A test passes a URL containing `--remote-debugging-port=9222` and
+   asserts it stays a single query-string argument.
+2. **Never kill Chrome.** A test reads `launch.py`'s own source for `.kill(`, `.terminate(`,
+   `taskkill` and `os.kill`, so a future edit that adds one fails the suite. Killing is the obvious
+   way to "fix" a launch that did not take, and it would close every tab the user has open.
+3. **Only http(s).** `file:///C:/Windows/System32` is refused before any process is created, and a
+   test asserts the fake launcher recorded **zero** calls when it was.
+
+**The bug the tests caught, which a reviewer would not have.** The first version of the directory
+guard rejected anything containing a space. Chrome's own folder name for a second profile is
+literally **`Profile 1`** - so every non-default profile was unlaunchable, including `Profile 8`,
+the one this machine calls "Dracula". Three tests failed with
+`not a usable profile directory: 'Profile 1'`. The check now forbids what actually matters (a
+leading `-`, quotes, path separators, `=`, control characters) and allows spaces, with a test
+naming the reason.
+
+**The manual check on real Chrome, and the two attempts that lied.** Required by the task, and it
+took three tries because the first two checks were wrong:
+
+1. **Wrong check.** Scanned hwnds `range(1, 4000)`. Window handles are large integers - the real
+   ones here are 591448 and 330034 - so the scan found nothing and reported "no window". The tool
+   was fine; the check could not see.
+2. **Wrong check again.** Rewrote it with `EnumWindows` and diffed the before/after sets - but the
+   window from attempt 1 was already open, so it landed in "before" and the diff was empty.
+3. **Right check.** Listed every visible window with its owning process. Result:
+
+```
+330034  chrome.exe  Example Domain - Google Chrome
+```
+
+That is the window the tool opened, on `Profile 8`, at `https://example.com`. A diagnostic run had
+already confirmed the mechanism from the other side: running Chrome directly printed
+**`Opening in existing browser session.`** with exit 0 - the hand-off the module docstring
+describes, and the reason `launch()` reports a pid rather than claiming a window appeared.
+
+**What is not proved, stated plainly.** The already-running hand-off was observed, and a window did
+appear. What was **not** tested is the cold start - Chrome not running at all - because this machine
+always had it open. The code path is the same `Popen`; only Chrome's behaviour after it differs. The
+launch also used `Profile 8` ("Dracula") rather than `Default`, so no personal session was disturbed.
+
+**Evidence.** `test_launch_profile.py` + `test_allowlist.py` + `test_chrome_profiles.py` +
+`test_effects.py` → **124 passed** in 0.93 s. Full suite and tree-wide `ruff` are in the commit. The
+real-Chrome window above is a one-off check, not a test.
 
 ## Stage 4 — Orb (plan M3)
 

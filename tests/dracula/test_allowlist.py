@@ -32,6 +32,11 @@ KEEP = frozenset({
     "ui_snapshot", "ui_click", "ui_type", "ui_hotkey",
 })
 
+# T3.2 adds one tool by name that Appendix A predates. It is kept out of KEEP so the Appendix A
+# list above stays a verbatim record of what the work order wrote, and its inclusion is a visible,
+# separate decision rather than a silent edit to that record.
+ADDED_AFTER_APPENDIX_A = frozenset({"browser_launch_profile"})
+
 # Appendix A "Keep as the separate-profile fallback only" - 8 tools.
 BROWSER_FALLBACK = frozenset({
     "browser_open", "browser_snapshot", "browser_read", "browser_click",
@@ -49,24 +54,33 @@ REMOVED = frozenset({
 
 
 def test_default_allowlist_is_exactly_keep_plus_browser_fallback():
-    expected = KEEP | BROWSER_FALLBACK
+    expected = KEEP | BROWSER_FALLBACK | ADDED_AFTER_APPENDIX_A
     actual = tools.default_allowlist()
     print(f"\nallowlisted: {len(actual)} of {len(tools.REGISTRY)} registered")
     print(f"  keep      {len(KEEP)}")
     print(f"  fallback  {len(BROWSER_FALLBACK)}")
+    print(f"  added by a later task {len(ADDED_AFTER_APPENDIX_A)}")
     print(f"  restricted, not offered {len(RESTRICTED)}")
     assert actual == expected
 
 
 def test_every_allowlisted_name_exists_in_the_registry():
-    missing = sorted((KEEP | BROWSER_FALLBACK | RESTRICTED) - tools.REGISTRY.keys())
+    missing = sorted((KEEP | BROWSER_FALLBACK | RESTRICTED | ADDED_AFTER_APPENDIX_A) - tools.REGISTRY.keys())
     assert not missing, f"allowlist names that are not registered: {missing}"
 
 
 def test_exposed_schemas_equal_the_allowlist():
     exposed = {s["name"] for s in tools.schemas()}
     print(f"\nexposed to the model: {len(exposed)}")
-    assert exposed == KEEP | BROWSER_FALLBACK
+    assert exposed == KEEP | BROWSER_FALLBACK | ADDED_AFTER_APPENDIX_A
+
+
+def test_browser_launch_profile_can_only_navigate():
+    """T3.4 depends on this: the flagship utterance grants launch and navigate, and a click or
+    type must then be refused. If this tool ever declared `click` or `type`, the gate would let
+    the launch hand over more than the user asked for."""
+    assert tools.effects_for("browser_launch_profile") == frozenset({"read", "navigate"})
+    assert tools.resolve("browser_launch_profile") is not None
 
 
 def test_chrome_run_js_is_not_exposed_and_cannot_be_resolved():
