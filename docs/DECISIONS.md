@@ -84,3 +84,37 @@ Every change to a locked choice, and every new dependency, gets an entry here wi
 **Replaces:** the inherited `.gitignore` from JARVIS, unchanged since the fork.
 
 **Revisit if:** T10.5 packaging needs a `scripts/` entry that is genuinely a build artefact and belongs in the ignore list instead.
+
+---
+
+## DEC-005 2026-12-04 The orb is pywebview + a Pillow-rendered spec, not a PySide6 window
+
+**Decision:** T4.2's orb is built in `src/jarvis/dracula/orb/` as three separable pieces, none of which needs a display:
+
+| Piece | What it does | Why it is separate |
+|---|---|---|
+| `spec.py` | The look: 56 px, `#050505`, 1.5 px white border, per-state tint and non-colour cue | The numbers in the plan, in one place, testable |
+| `motion.py` | Critically-damped springs and per-state motion profiles | Pure functions of time; a 60 fps animation costs a microsecond in a test |
+| `render.py` | `render(state, t) -> PIL.Image`, plus reduced motion | Offscreen render is what T4.2's "Done when" actually asks for |
+| `position.py` | Remembered position, clamped to the screen | Survives a resolution change; no Qt event loop |
+
+The window itself is shown by the host that already exists (pywebview, DEC-001) as a second, small,
+frameless, always-on-top, taskbar-hidden window pointed at the orb's own HUD route. It connects to the
+same gateway with the same token, so the orb and the console are one client, not two.
+
+**Reason:** This is rung 5 of the ladder — the dependency is already installed. The tree's UI is a
+React HUD inside pywebview; adding PySide6 would mean a second GUI toolkit, a second event loop, a
+second DPI story and roughly 200 MB of wheels, to draw a 56 px circle that Pillow and a browser
+canvas both already draw. T4.2's own acceptance criteria are "offscreen render test for every state"
+and "appear within 150 ms in a budget test with fake events" — both are properties of the spec, the
+springs and the state machine, and both are *easier* to prove without a window toolkit in the way.
+
+**Replaces:** the PySide6 choice in `docs/plan/Project plan.md` §2 and §9, and the PySide6 line in
+DEC-003's donor table. PyGPT's `ui/tray.py` DPI pre-initialisation is no longer a donor for T4.2,
+because there is no Qt DPI to pre-initialise. Its tray code remains a donor for T6.5/T10.5.
+
+**Revisit if:** the orb cannot meet the 150 ms appear budget through the webview (a cold WebView2
+window is slower than a Qt widget), or if click-through on Windows turns out to be impossible in
+pywebview — the plan's orb is click-through except on itself. In that case the fallback is a small
+Qt window that renders the *same* `spec`/`motion`/`render` modules, so the tests and the state
+machine are unaffected by the swap.

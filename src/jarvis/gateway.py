@@ -330,6 +330,9 @@ class Hub:
         # so a Hindi answer is not read aloud by the English voice. "en" until a run says otherwise.
         self._reply_language = "en"
         self._ui_speaks = False
+        # T4.1: what the voice is doing, so the orb can show it. The level itself comes from the
+        # audio actually playing (`speech.set_play_observer`), never from a timer.
+        self._speaking = False
         self._wake_ack: tuple[bool, str, str] = (True, "Yes?", "")
         self._dictation_keys = ""
         self._ptt_keys = ""  # the chord, canonicalised, or "" when push-to-talk is off
@@ -353,6 +356,9 @@ class Hub:
 
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
+        # Every spoken word - cloud voice, the Windows voice - reaches the device through
+        # `speech.play`, so this is the single place to watch for it (T4.1).
+        speech.set_play_observer(self._on_play)
         self._tasks = [asyncio.create_task(self._telemetry_loop()), asyncio.create_task(self._probe_loop()),
                        asyncio.create_task(self._heal_loop())]
         logging.getLogger().addHandler(self._fault_handler)
@@ -489,6 +495,10 @@ class Hub:
     def _track_reply(self, message: dict[str, Any]) -> None:
         """Speak the answer to a request that was made by voice (once, when the final turn completes)."""
         kind = message.get("type")
+        if kind == "state" and message.get("state") not in (None, "speaking", "idle"):
+            # A run has taken the machine back (T4.1): whatever was being said is no longer the
+            # newest fact about the agent, so a finishing clip must not restore `speaking` over it.
+            self._speaking = False
         if kind == "assistant.start":
             self._reply_text = ""
         elif kind == "assistant.delta":
@@ -747,6 +757,30 @@ class Hub:
 
     def _on_level(self, level: float) -> None:
         self.call_soon(lambda: self.broadcast(msg("voice.level", level=round(level, 3))))
+
+    def _on_play(self, active: bool, level: float) -> None:
+        """The playback thread reporting what the voice is doing (T4.1). Runs off the event loop.
+
+        `active` is True for each level while the clip plays, then False once it has stopped. The
+        level is the reply's own envelope, so the orb moves with the words rather than to a wave
+        this code invented.
+
+        A run in flight keeps the state it set: `thinking` or `acting` is a fact about the agent, and
+        a spoken sentence in the middle of it - "I need your approval to continue" - does not change
+        that. The level is still sent, because the orb can show sound without being told the agent
+        changed state.
+        """
+        rounded = round(level, 3)
+        if active:
+            self.call_soon(lambda: self.broadcast(msg("speech.level", level=rounded)))
+            if not self._speaking and not self.orchestrator.busy:
+                self._speaking = True
+                self.call_soon(lambda: self.broadcast(msg("state", state="speaking", detail="")))
+            return
+        self.call_soon(lambda: self.broadcast(msg("speech.level", level=0.0)))
+        if self._speaking:
+            self._speaking = False
+            self.call_soon(lambda: self.broadcast(msg("state", state="idle", detail="")))
 
     async def _after_wake(self, delay: float = 0.45) -> None:
         """Press the user's dictation shortcut (Wispr Flow hands-free): once to start, once more to finish."""

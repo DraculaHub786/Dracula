@@ -6,8 +6,11 @@ import io
 import logging
 import math
 import struct
+import tempfile
 import threading
 import wave
+from contextlib import suppress
+from pathlib import Path
 from typing import Any
 
 from . import host
@@ -23,6 +26,9 @@ _CATEGORIES = (
 # Windows names first, then the macOS ones; a system only ever has one family installed.
 PREFERRED_MALE = ("George", "Ravi", "David", "Mark", "James", "Guy", "Ryan",
                   "Daniel", "Alex", "Oliver", "Arthur", "Aaron", "Tom", "Fred")
+
+# SSFMCreateForWrite: create the SAPI file stream for writing.
+_SSFM_CREATE_FOR_WRITE = 3
 
 _speak_lock = threading.Lock()
 _chime_lock = threading.Lock()
@@ -117,6 +123,42 @@ def default_voice() -> str:
     return males[0] if males else (voices[0]["name"] if voices else "")
 
 
+def synth_wav(text: str, voice_name: str = "") -> bytes:
+    """Render the Windows voice to a WAV in memory. Blocking; raises if SAPI is unavailable.
+
+    Rendering rather than speaking straight to the device is what lets the HUD show the reply as
+    sound (T4.1): the level comes from these samples. `voice.Speak(text)` gives no access to the
+    audio it is about to play, so the orb would have had no honest source for a speaking level and
+    would have had to invent one. SAPI can divert its output to a `SpFileStream`, which is the
+    documented way to capture the same synthesis it would otherwise have played.
+    """
+    import pythoncom
+    import win32com.client
+
+    path = Path(tempfile.mkstemp(suffix=".wav")[1])
+    pythoncom.CoInitialize()
+    try:
+        voice = win32com.client.Dispatch("SAPI.SpVoice")
+        wanted = voice_name or default_voice()
+        if wanted:
+            for token in _tokens():
+                if str(token.GetDescription()) == wanted:
+                    voice.Voice = token
+                    break
+        stream = win32com.client.Dispatch("SAPI.SpFileStream")
+        stream.Open(str(path), _SSFM_CREATE_FOR_WRITE, False)
+        try:
+            voice.AudioOutputStream = stream
+            voice.Speak(text)
+        finally:
+            stream.Close()
+        return path.read_bytes()
+    finally:
+        pythoncom.CoUninitialize()
+        with suppress(OSError):
+            path.unlink(missing_ok=True)
+
+
 def _say(text: str, voice_name: str) -> None:
     if not _speak_lock.acquire(blocking=False):
         return  # already speaking; do not stack replies
@@ -125,21 +167,11 @@ def _say(text: str, voice_name: str) -> None:
             if host.IS_MAC:
                 host.mac.speak(text, voice_name or default_voice())
             return
-        import pythoncom
-        import win32com.client
+        # Generated here, played through `speech.play`, so the Windows voice reaches the HUD by the
+        # same route as a cloud voice: one playback path, one place the speaking level comes from.
+        from . import speech
 
-        pythoncom.CoInitialize()
-        try:
-            voice = win32com.client.Dispatch("SAPI.SpVoice")
-            wanted = voice_name or default_voice()
-            if wanted:
-                for token in _tokens():
-                    if str(token.GetDescription()) == wanted:
-                        voice.Voice = token
-                        break
-            voice.Speak(text)
-        finally:
-            pythoncom.CoUninitialize()
+        speech.play(synth_wav(text, voice_name))
     except Exception:
         log.debug("spoken reply failed", exc_info=True)
     finally:

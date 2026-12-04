@@ -13,6 +13,7 @@ import { useHud, type View } from './store';
 
 const STATE_TEXT: Record<AgentState, string> = {
   idle: 'Idle', thinking: 'Thinking', acting: 'Executing', awaiting_approval: 'Needs approval', error: 'Fault',
+  listening: 'Listening', speaking: 'Speaking', handoff: 'Your turn',
 };
 const PRIVACY_TEXT = { local: 'Local only', hybrid: 'Hybrid', cloud: 'Cloud' } as const;
 

@@ -20,6 +20,7 @@ from typing import Any
 from pydantic import Field
 
 from .. import host
+from ..dracula import self_target
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 from .system import NoArgs
@@ -157,6 +158,45 @@ def _resolve(ref: str) -> Any:
     return ctl
 
 
+def _top_level(ctl: Any) -> Any:
+    """The window a control belongs to, or None when the host will not say."""
+    for attempt in (lambda: ctl.GetTopLevelControl(), lambda: _uia.GetForegroundControl()):
+        try:
+            top = attempt()
+        except Exception:
+            continue
+        if top is not None:
+            return top
+    return None
+
+
+def _self_guard(ctl: Any) -> None:
+    """Refuse input aimed at Dracula's own window (standing rule 5).
+
+    Called for every click, type and hotkey target rather than once at snapshot time: the refs a
+    model holds were taken from *some* window, and the foreground can change between the snapshot and
+    the action. Re-checking at the moment of the action is what closes that gap.
+    """
+    if host.IS_MAC:
+        # The macOS snapshot has no pid, so `refusal_reason` falls to its title rule with whatever
+        # name the host recorded for the window.
+        name = str(ctl.get("window") or ctl.get("name") or "") if isinstance(ctl, dict) else ""
+        self_target.assert_not_self(name, None)
+        return
+    top = _top_level(ctl)
+    if top is None:
+        return  # cannot identify the window; the tool's own failure path reports that
+    try:
+        pid = int(top.ProcessId)
+    except Exception:
+        pid = None
+    try:
+        title = str(top.Name or "")
+    except Exception:
+        title = ""
+    self_target.assert_not_self(title, pid)
+
+
 class ClickArgs(Args):
     ref: str = Field(..., pattern=r"^e\d{1,4}$", description="Ref from the latest ui_snapshot")
     double: bool = False
@@ -165,6 +205,7 @@ class ClickArgs(Args):
 
 def _click(a: ClickArgs) -> dict:
     ctl = _resolve(a.ref)
+    _self_guard(ctl)
     if host.IS_MAC:
         host.mac.click_at(ctl["x"], ctl["y"], right=a.right, double=a.double)
         return {"clicked": str(ctl["name"])[:80], "method": "mouse"}
@@ -246,6 +287,7 @@ def _type_macos(a: TypeArgs) -> dict:
     into = ""
     if a.ref:
         ctl = _resolve(a.ref)
+        _self_guard(ctl)
         host.mac.click_at(ctl["x"], ctl["y"])  # focus the field; the password check runs on what got focus
         time.sleep(0.2)
         into = str(ctl["name"])[:80]
@@ -259,6 +301,10 @@ def _type(a: TypeArgs) -> dict:
     if not host.IS_WINDOWS:
         raise host.unsupported("Typing into other apps")
     target = _resolve(a.ref) if a.ref else _uia.GetFocusedControl()
+    if target is not None:
+        # Rule 5 runs before the password check, because it is the stronger refusal: a password field
+        # is one we must not type into, while our own window is one we must not touch at all.
+        _self_guard(target)
     if target is not None and _is_password(target):
         # SEC-11: Jarvis never enters credentials.
         raise ToolError("That is a password field. Jarvis does not type passwords — enter it yourself.")
@@ -335,6 +381,13 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
 
 
 def _hotkey(a: HotkeyArgs) -> dict:
+    # A hotkey goes to whatever holds focus, so the window to refuse is the foreground one, not a
+    # control the caller named. Without this, the rule has a one-keystroke hole: focus our card, send
+    # Enter, and the approval is granted by injected input after all.
+    if not host.IS_MAC:
+        foreground = _uia.GetForegroundControl()
+        if foreground is not None:
+            _self_guard(foreground)
     if host.IS_MAC:
         host.mac.send_hotkey(a.keys)
         return {"sent": a.keys}

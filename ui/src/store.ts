@@ -75,6 +75,9 @@ export interface HudState {
   training: VoiceTraining | null;
   // A spoken request in progress: Jarvis heard its name and is listening until the user finishes.
   voice: { active: boolean; text: string; level: number; levels: number[]; startedAt: number; windowS: number };
+  // The assistant's own voice while it speaks. A separate channel from `voice` on purpose: one is
+  // the microphone, the other is the speaker, and they are never active at the same time.
+  speech: { active: boolean; level: number; levels: number[] };
   voiceCommand: { id: number; text: string } | null; // spoken after the wake word; the command bar sends it
   setView: (v: View) => void;
   setConn: (c: Conn, attempt?: number) => void;
@@ -127,8 +130,13 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
     case 'state':
       return {
         agent: m.state, agentDetail: m.detail, busy: m.state !== 'idle' && m.state !== 'error',
+        // Leaving `speaking` means the clip has finished (or a run took the machine back): the level
+        // must go to zero in the same update, or the orb would hold its last frame of sound.
+        speech: m.state === 'speaking' ? s.speech : { active: false, level: 0, levels: s.speech.levels },
         events: m.state === s.agent ? s.events : log(s, m.state === 'error' ? 'error' : 'info', `state → ${m.state.replace('_', ' ')}`),
       };
+    case 'speech.level':
+      return { speech: { active: m.level > 0, level: m.level, levels: [...s.speech.levels.slice(-39), m.level] } };
     case 'telemetry': {
       const { type: _t, ...t } = m;
       return {
@@ -320,6 +328,7 @@ export const initialState = {
   selfheal: { faults: [] as Fault[], repairs: [] as Recovery[] },
   training: null,
   voice: { active: false, text: '', level: 0, levels: [] as number[], startedAt: 0, windowS: 10 },
+  speech: { active: false, level: 0, levels: [] as number[] },
 };
 
 export const useHud = create<HudState>((set) => ({

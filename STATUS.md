@@ -1,6 +1,10 @@
 # Status
 
-Next action: **T7.2's recordings — two people, a microphone, and about an hour each.** T7.1's hold/release machine is built and tested, but no test can press a physical key: hold ctrl+space, say something, and let go. T7.2's recordings cannot be produced by code. T7.4's answer is uncomfortable: the best model measured improves Hindi from **78.6% to 71.4% word error and from 17% to 33% intent**, which is real progress and still means **two Hindi commands in three do not work**. No further model on this path closes that gap. What is left is to stop measuring synthetic audio — every number in this file is `edge-tts` output, the easiest input a recogniser will ever get — and record real human speech in real rooms. `docs/T7.2-recording.md` is the procedure; until somebody runs it there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
+Next action: **T4.4 — background start at login.** Stage 4 now has its states, its orb and its approval card, and the card's trustworthiness is no longer a claim: `dracula/self_target.py` refuses every click, keystroke and hotkey aimed at our own window, which is precisely what stops the assistant approving its own card. T4.4 is what makes any of it present without being launched by hand — start at login, hidden until summoned, and the window that hosts the orb and the card.
+
+Two things stay open from Stage 4 and are recorded rather than hidden: the orb's *window* is not yet an always-on-top, taskbar-hidden, click-through widget (T4.4 owns the summon-free start, and click-through on Windows is DEC-005's open question), and T4.1's audio level, while measured from real playback, has not been heard on a speaker by a person. To those T4.3 adds a third: **no person has clicked a card.** Six were rendered and their pixels, corners and aspect ratios checked, and every key and voice word is tested — but a rendered card is not a card somebody used.
+
+T7.2 remains the honest blocker on accuracy rather than a code problem: T7.1's hold/release machine is built and tested, but no test can press a physical key. T7.4's best model improves Hindi from **78.6% to 71.4% word error and 17% to 33% intent**, which still means **two Hindi commands in three do not work**, and every number is `edge-tts` output — the easiest input a recogniser will ever get. `docs/T7.2-recording.md` is the procedure; until somebody records real speech in a real room, there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
 
 Stage 2's gate — "English and Hindi commands for the 10 most common actions work in text mode" — **is not met**. English meets it and exceeds it. Hindi does not, and the two things that were supposed to fix it have now both been tried: better packs (T2.3, T2.6) and a better model (T7.4). Both helped. Neither closed it.
 
@@ -514,6 +518,54 @@ test failure rather than a debugging session.
 **Evidence.** `uv run pytest -q` → **1385 passed, 23 skipped, 0 failed** (was 1358; +27).
 `ruff check src tests scripts` → clean.
 
+### T4.1 + T4.2 — the orb's states, and a screenshot that caught what a pixel count could not, 2026-12-04
+
+**The engine question, answered before any code (DEC-005).** T4.2 names PySide6. It is not installed,
+and the tree's UI is a React HUD inside pywebview. Adding Qt would mean a second toolkit, a second
+event loop, a second DPI story and ~200 MB of wheels, to draw a 56 px circle. So the orb was built in
+`src/jarvis/dracula/orb/` as four pieces that need no display — `spec` (the numbers), `motion` (the
+springs), `render` (the Pillow frame), `position` (placement) — and the window is the host that
+already exists. That is also what makes T4.2's own acceptance testable: "offscreen render for every
+state" and "appear within 150 ms" are properties of those modules, not of a widget.
+
+**The audio level is measured, not animated (T4.1).** `dracula/levels.py` computes one RMS value per
+window from the WAV that is actually playing; `speech.play` reports start → one level per window →
+end, timed against real playback on a worker thread; and `ack._say` renders the Windows voice to a
+WAV and plays it through that same path, so the default voice reaches the HUD by the same route as a
+cloud voice. Silence returns zeros rather than amplifying noise into a performance.
+
+**Two real bugs the tests caught, and one that only a screenshot caught.**
+
+1. **The listening ring was clipped.** `_draw_border` drew the accent ring at `radius * 1.12` while
+   the body already used 86 % of the frame, so the ring ran past the left and right edges — at the
+   loudest moment, which is when it matters most. Every pixel-count test passed. The **rendered PNG**
+   showed it in two seconds. Fixed by naming every element's outer reach in one table (`REACH_RING`,
+   `REACH_ORBIT`, `REACH_RIPPLE`) and dividing the body radius by it, so the ring fits by
+   construction. The regression test asserts that **no state at any audio level touches the frame
+   border**, which is the check that had been missing.
+2. **The audio level scaled the whole body.** The plan says the *ring* pulses with mic RMS; scaling
+   the body made the circle grow into the frame edge at full level. The level now moves the ring, and
+   the reply's envelope drives the speaking ripple.
+3. **The 150 ms budget measured itself.** `on_event` stamped the frame time, so the budget was the gap
+   between two events — always ~0 — and would have passed with a blank window. Now `mark_drawn()` is
+   called by whoever actually produced a frame, and a test asserts that **no event counts as a draw**.
+
+**The HUD disagreed with the controller, and the HUD was wrong.** `protocol.ts` declares `RUN_STATES`
+with the comment "a voice event must not overwrite one" — and nothing used it. `Core.tsx` checked
+`hearing` first, so hearing a word during `acting` flipped the orb to LISTENING and claimed the
+assistant had stopped working. `coreVisual()` now mirrors the Python controller exactly — offline >
+run > handoff > speaking > listening > agent — and four tests pin each rung. The test found a second
+case in the same function on its first run: `speaking` was being overridden by the microphone.
+
+**What is unverified.** The window is not yet opened as a separate always-on-top, taskbar-hidden
+widget: T4.4 owns "hidden until summoned" and the background start, and click-through on Windows is
+the open question recorded in DEC-005. What exists is everything the orb *shows* and *decides*, plus
+ten rendered screenshots in `screenshots/orb-*.png`.
+
+**Evidence.** `uv run pytest -q` → **1514 passed, 23 skipped, 0 failed**. HUD `vitest` → **23 passed**.
+`tsc --noEmit` clean, `npm run build` clean (365.72 kB), `ruff check src tests scripts` clean.
+`scripts/orb_states.py` reproduces the ten images.
+
 ### T3.4 — the flagship sentence, and the ordering that makes it one command, 2026-12-03
 
 **What T3.4 asks for.** "Dracula, open Chrome with default account and search kimi" must work in
@@ -571,10 +623,72 @@ cannot tell them apart. Verifying it properly means watching the window.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T4.1 Protocol states: `listening`, `speaking`, `handoff` | not started | | | |
-| T4.2 Orb window | not started | | | |
-| T4.3 Approval card in the orb | not started | | | |
+| T4.1 Protocol states: `listening`, `speaking`, `handoff` | **verified** | `protocol.py` + `protocol.ts`: three states added, `RUN_STATES` names the three a run owns, `speech.level` declared. An honest output level: `dracula/levels.py` computes a per-window RMS envelope from the WAV that is actually playing; `speech.play` reports start → level per window → end from a worker thread, and `ack._say` routes the Windows voice through it, so the level is measured, not invented. `browser_type` raises `NeedsUser` on password/OTP/payment fields → `handoff`. `tests/dracula/test_orb_protocol.py`, `test_speech_levels.py`, `test_wake_unicode.py`. | **passed** | not run |
+| T4.2 Orb window (`src/jarvis/dracula/orb/`) | **built and tested; the window itself is shown by pywebview, not a Qt widget (DEC-005)** | `spec.py` (the plan's numbers: 56 px, `#050505`, 1.5 px border, a non-colour cue and label per state), `motion.py` (closed-form critically-damped springs, interruptible, exact at a dropped frame; appear/breath/shake/ripple; reduced motion), `render.py` (offscreen Pillow frame per state, supersampled, every reach in one table), `controller.py` (gateway events → one state, `RUN_STATES` precedence, a paint-measured 150 ms budget), `position.py` (remembered and clamped to the screen). `scripts/orb_states.py` writes `screenshots/orb-<state>.png`. `tests/dracula/test_orb.py`, **84 checks**. | **passed** — 84 tests, and the rendering was inspected in a browser | not run |
+| T4.3 Approval card in the orb | **built, 68 tests; the card draws and is answerable, but the window that would host it is T4.4's** | `orb/card.py` (the model: 320 px / 12 px radius, the exact tool and verbatim arguments, a *stated* cut), `orb/card_actions.py` (keys, the plan's voice words in four languages, and the verdicts the orchestrator really honours), `orb/card_render.py` (one conversion between supersampled and final pixels), `orb/__init__.py:compose_card` (PNG bytes). The controller holds `pending`, cleared only by a **matching** `approval.resolved`. **Standing rule 5 is enforced where it can be:** `dracula/self_target.py` refuses any click, keystroke or hotkey aimed at our own window by process id, falling back to the title only when the host reports no pid; wired into `ui_click`, `ui_type` (both platforms) and `ui_hotkey`. `tests/dracula/test_self_target.py` (21) proves the rule *and its wiring*; `test_approval_card.py` (47) proves the card, the answers, the controller and the drawing. | **unit-tested** — six cards rendered and their pixels checked; no person has clicked one | not run |
 | T4.4 Background start at login | not started | | | |
+
+### T4.3 — the card, the unit bug that made it 607 px tall, and the rule that stops self-approval, 2026-12-04
+
+**What T4.3 asks for.** An approval card sized 320 px with a 12 px radius, dark, that shows the exact
+action, the target, and for red actions the full payload, with Approve / Edit / Cancel and the
+plan's voice words. **"Done when": tools must refuse any click or key aimed at a Dracula window, so
+the assistant cannot approve its own card.**
+
+**The four modules, split by what each can prove.**
+
+| File | What it owns | Why it is separate |
+|---|---|---|
+| `orb/card.py` | What the card *says*: the tool, the verbatim arguments, the target, the stated cut | Pure data. Frozen, so two cards compare as values and a test can assert one without a display. |
+| `orb/card_actions.py` | What an *answer* means: keys, voice words, and the verdict | The only part that must be strict about what a word is allowed to mean. Kept away from the drawing. |
+| `orb/card_render.py` | Pixels | The one place in the orb that draws words. |
+| `orb/__init__.py:compose_card` | PNG bytes for the same webview the orb draws into | So the whole path from `approval.request` to pixels is testable without a display. |
+
+**The bug that a test caught because it asked about proportions, not a pixel count.** The first
+renderer computed the card's height in *supersampled* pixels and then multiplied by `SUPERSAMPLE`
+again for the canvas, used that doubled number as the final height, and resized to it. The result was
+a **320×607** card - correct width, twice the height, visibly squashed text - for a two-line action.
+Every size assertion I had written up to that point passed, because they all checked the width. The
+test that found it asked whether scaling to 2× dpi scales *both* dimensions: `scaled.height ==
+round(base.height * dpi)`. That invariant cannot be satisfied by a card whose height is computed in
+one unit and consumed in another.
+
+The fix is one unit convention stated in the module docstring: every measurement is in supersampled
+pixels, and `render_card` converts to final pixels in exactly one place. The comment names the bug,
+because a future reader changing `PADDING` needs to know which space they are in.
+
+**A second bug, found by writing the test rather than by reading the code.** `buttons()` offered
+"Allow for session" whenever `can_remember` was true, including on a **red** card. The plan is
+explicit that `auth_grant`, `send_external`, `delete`, `install` and `spend` "always confirm, even
+inside the contract, even with a session grant". So that button's only possible outcome was a
+refusal, and - worse - it *looked like it worked*. Now `2 <= tier < 3`: a session grant is offered
+only where it can actually take effect.
+
+**Standing rule 5 is enforced where it can be, and the wiring is what is tested.**
+`dracula/self_target.py` refuses any click, keystroke or hotkey aimed at our own window, matching by
+**process id** and falling back to the window title only when the host reports no pid. It is wired
+into `ui_click`, `ui_type` (both platforms) and `ui_hotkey`; `tests/dracula/test_self_target.py` (21
+checks) proves the rule *and* that each of those three tools consults it, because a rule nothing
+calls is the exact failure T1.7 shipped once.
+
+**The card never invents a verdict.** `card_actions.decide` returns only `allow` / `deny` / `edit`,
+and a test asserts that set against what `orchestrator._execute` actually honours - it compares
+against `"allow"` and treats everything else as a refusal. A card returning a plausible-sounding but
+unknown verdict would silently deny the user's own approval.
+
+**The controller clears only on a matching resolution.** `approval.resolved` for an older request
+must not dismiss the card now on screen; `test_a_stale_resolution_leaves_the_current_card_alone`
+pins it.
+
+**Honest limits.** Six cards were rendered and their size, corners, opacity, aspect ratio and text
+presence checked programmatically - the browser tool needed to *look* at them was not available in
+this environment. **No person has clicked a card.** The keys and the voice words are tested as
+functions, not pressed. And the card has no window to live in yet: `compose_card` returns bytes, and
+T4.4 is the task that hosts them.
+
+**Evidence.** `uv run pytest -q` → **1582 passed, 23 skipped, 0 failed**. `uv run ruff check src tests
+scripts` → clean. `scripts/card_states.py` writes six PNGs: 320×240 (write), 320×272 (shell, red),
+320×224 (send), 320×316 (overflow, with the cut stated), 320×220 (Hindi), 320×100 (bare).
 
 ## Stage 5 — Chrome extension, native host, Kimi flow (plan M9, M10)
 

@@ -127,6 +127,7 @@ SERVER_TYPES = frozenset({
     "ready", "state", "telemetry", "providers", "history", "user.echo", "assistant.start", "assistant.delta",
     "assistant.done", "tool.start", "tool.end", "approval.request", "approval.resolved", "settings",
     "audit.page", "ui.focus", "notice", "error", "integrations", "wake.calibration", "voice.training", "voice.session", "voice.level",
+    "speech.level",
     "selfheal",
     "memory.update", "schedule.fire", "agent.update", "clipboard.new", "screen.capture",
     "telegram.message", "ha.state",
@@ -134,7 +135,18 @@ SERVER_TYPES = frozenset({
     "runs.page", "routine.fire", "routine.result", "undo.pushed", "verify.result", "ladder.stats",
 })
 
-AgentState = Literal["idle", "thinking", "acting", "awaiting_approval", "error"]
+# B10: the orb has to be able to say "I am listening", "I am speaking" and "your turn". Those are
+# not run states: `thinking` and `acting` describe what the agent is doing with tools, while
+# `listening` and `speaking` describe the microphone and the voice, and `handoff` describes a step
+# only a person can take (a login or a one-time code). Kept in one Literal so the HUD, the orb and
+# the core cannot disagree about the vocabulary - a state the display does not know is a state it
+# renders as nothing.
+AgentState = Literal["idle", "thinking", "acting", "awaiting_approval", "error",
+                     "listening", "speaking", "handoff"]
+
+# States in which a run owns the machine. A voice event must not overwrite one of these: the
+# microphone hearing something while a tool is running is not the agent changing what it is doing.
+RUN_STATES: frozenset[str] = frozenset({"thinking", "acting", "awaiting_approval"})
 
 
 def msg(type_: str, **fields: Any) -> dict[str, Any]:

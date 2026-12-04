@@ -21,6 +21,7 @@ from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
 from .dracula import nlu
 from .dracula.execute import ToolTimeout, run_bounded
 from .dracula.gate import ContractGate
+from .errors import NeedsUser
 from .policy import Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
 from .providers import Completion, ProviderError, Router, TextDelta, ToolCall
@@ -543,6 +544,13 @@ class Orchestrator:
             budget = TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0)
             result = await run_bounded(tool.handler(args), budget)
             status, error = "ok", None
+        except NeedsUser as exc:
+            # T4.1: a step only the person can take. Not a failure and not a fault - the `handoff`
+            # state stays until they act, because the work genuinely cannot continue without them.
+            # Raised after the tool was allowed, so this is the assistant correctly declining part of
+            # a task it was permitted to do, which is exactly the case that needs telling.
+            result, status, error = None, "error", str(exc)
+            await self._broadcast(msg("state", state="handoff", detail=str(exc)[:200]))
         except tools.ToolError as exc:
             result, status, error = None, "error", str(exc)
         except ToolTimeout:

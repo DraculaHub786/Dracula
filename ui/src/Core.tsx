@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react';
-import type { AgentState } from './protocol';
+import { coreVisual, type Visual } from './coreVisual';
 import { useHud } from './store';
-
-type Visual = AgentState | 'listening' | 'offline';
 
 const LABEL: Record<Visual, string> = {
   idle: 'STANDING BY', listening: 'LISTENING', thinking: 'THINKING', acting: 'EXECUTING',
   awaiting_approval: 'AWAITING APPROVAL', error: 'FAULT', offline: 'CORE OFFLINE',
+  speaking: 'SPEAKING', handoff: 'YOUR TURN',
 };
 
 // Motion profile per state: rotation speed, cloud radius, turbulence, brightness.
@@ -18,6 +17,10 @@ const PROFILE: Record<Visual, { spin: number; radius: number; turb: number; glow
   awaiting_approval: { spin: 0.05, radius: 0.84, turb: 0.01, glow: 0.95 },
   error: { spin: 0.25, radius: 0.9, turb: 0.3, glow: 0.85 },
   offline: { spin: 0.03, radius: 0.78, turb: 0.0, glow: 0.3 },
+  // Speaking mirrors listening's energy but slower, so the two are told apart at a glance.
+  speaking: { spin: 0.42, radius: 0.94, turb: 0.06, glow: 1.0 },
+  // Handoff is the slowest state in the set: nothing is happening until the person acts.
+  handoff: { spin: 0.04, radius: 0.8, turb: 0.008, glow: 0.9 },
 };
 
 const POINTS = 2200;
@@ -60,8 +63,13 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
   const conn = useHud((s) => s.conn);
   const detail = useHud((s) => s.agentDetail);
   const hearing = useHud((s) => s.voice.active);
-  const visual: Visual = conn !== 'online' ? 'offline' : hearing ? 'listening' : agent === 'idle' && listening ? 'listening' : agent;
-  const live = useRef({ visual, cpu: 0, ram: 0, gpu: 0, net: 0, hasGpu: false, pulse: 0, pulseAt: 0, hearing: false, voice: 0 });
+  // The precedence lives in `coreVisual` so it can be tested without a canvas; it is the order
+  // `protocol.RUN_STATES` names, and a run in flight outranks the microphone.
+  const visual: Visual = coreVisual(conn, agent, hearing, listening);
+  const live = useRef({
+    visual, cpu: 0, ram: 0, gpu: 0, net: 0, hasGpu: false, pulse: 0, pulseAt: 0, hearing: false, voice: 0,
+    speaking: false, speech: 0, speechLevels: [] as number[],
+  });
   live.current.visual = visual;
 
   useEffect(() => useHud.subscribe((s) => {
@@ -74,6 +82,11 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     if (s.pulse !== live.current.pulse) { live.current.pulse = s.pulse; live.current.pulseAt = performance.now(); }
     live.current.hearing = s.voice.active;
     live.current.voice = s.voice.active ? s.voice.level : 0;
+    // The assistant's own voice (T4.1): the level and the recent envelope both come from the audio
+    // that is really playing, so the orb answers the speaker rather than an animation of its own.
+    live.current.speaking = s.speech.active;
+    live.current.speech = s.speech.level;
+    live.current.speechLevels = s.speech.levels;
   }), []);
 
   useEffect(() => {
@@ -90,6 +103,9 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     const cur = { ...PROFILE.idle };
     const shown = { cpu: 0, ram: 0, gpu: 0 };
     let voice = 0; // smoothed microphone level while a spoken request is being heard
+    let spoken = 0; // the same, for the assistant's own voice while it speaks
+    let speakFlare = 0; // 0..1, present while a reply is being read aloud
+    let speechCursor = 0; // which envelope window of the current clip is showing
     let flare = 0; // 0..1 glow boost that snaps on when the name is heard and eases off afterwards
     let angle = 0;
     let ringA = 0;
@@ -125,6 +141,12 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
 
       voice += (live.current.voice - voice) * Math.min(dt * 14, 1);
       flare += ((live.current.hearing ? 1 : 0) - flare) * Math.min(dt * (live.current.hearing ? 12 : 3), 1);
+      // The assistant's own voice: `speakFlare` is present while a clip plays, and `spoken` is the
+      // clip's real level, so the ring below is the reply made visible, not an animation.
+      spoken += (live.current.speech - spoken) * Math.min(dt * 16, 1);
+      speakFlare += ((live.current.speaking ? 1 : 0) - speakFlare) * Math.min(dt * (live.current.speaking ? 16 : 4), 1);
+      const envelope = live.current.speechLevels;
+      speechCursor = envelope.length ? (speechCursor + dt * 15) % envelope.length : 0;
       const c = size / 2;
       const R = size * 0.5 - 30; // leave room for marker labels
       const rgb = v === 'awaiting_approval' ? col.amber : v === 'error' ? col.danger : v === 'offline' ? col.faint : col.ion;
@@ -288,6 +310,31 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
           const wave = 0.35 + 0.65 * Math.abs(Math.sin(t * (5 + (i % 7)) + i * 1.7));
           const len = (3 + (R * 0.2) * voice * wave + 2 * Math.sin(t * 2 + i)) * flare;
           ctx.strokeStyle = stroke(Math.min(1, 0.35 + 0.65 * voice) * flare, hot);
+          ctx.beginPath();
+          ctx.moveTo(c + Math.cos(a) * base, c + Math.sin(a) * base);
+          ctx.lineTo(c + Math.cos(a) * (base + Math.max(1, len)), c + Math.sin(a) * (base + Math.max(1, len)));
+          ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
+      }
+
+      // ---- speaking ring: the reply's own envelope, mirrored on the opposite side --------------
+      // Mirrored rather than overlapping the microphone ring, so a glance tells which direction
+      // the sound is going: bars outward from the core are the user's voice, this arc is Jarvis's.
+      if (speakFlare > 0.02) {
+        const bars = 48;
+        const base = sphereR * 1.16;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(2, size / 160);
+        for (let i = 0; i < bars; i++) {
+          const a = Math.PI + (i / bars) * Math.PI; // the lower half only: the speaker's own side
+          // Sampling the clip's envelope (wrapped) is what makes the arc move with the words. When
+          // no envelope arrived the level alone drives it, so a voice still shows as sound.
+          const sampled = envelope.length
+            ? envelope[Math.floor((speechCursor + i * 0.6) % envelope.length)] ?? 0
+            : spoken;
+          const len = (3 + R * 0.18 * sampled) * speakFlare;
+          ctx.strokeStyle = stroke(Math.min(1, 0.4 + 0.6 * Math.max(sampled, spoken)) * speakFlare, hot);
           ctx.beginPath();
           ctx.moveTo(c + Math.cos(a) * base, c + Math.sin(a) * base);
           ctx.lineTo(c + Math.cos(a) * (base + Math.max(1, len)), c + Math.sin(a) * (base + Math.max(1, len)));

@@ -20,6 +20,7 @@ import os
 import re
 import threading
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,8 @@ log = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 TIMEOUT_S = 20.0
+# How often a level is reported while speaking. Matches dracula.levels.LEVEL_RATE_HZ.
+LEVEL_RATE_HZ = 15.0
 VOICESTUDIO_URL = os.environ.get("VOICESTUDIO_URL", "http://127.0.0.1:3900")
 
 
@@ -514,13 +517,88 @@ def synthesize(text: str, engine_id: str, settings: dict[str, Any], model: str =
 
 _play_lock = threading.Lock()
 
+# Called from the playback thread with (active, level): active is True for each window while the
+# clip plays and False once it has finished; level is 0..1. Set by the gateway so the HUD can show
+# the reply as sound (T4.1) from the audio that is really playing rather than an invented waveform.
+_play_observer: Callable[[bool, float], None] | None = None
+
+
+def set_play_observer(observer: Callable[[bool, float], None] | None) -> None:
+    """Install (or clear, with None) the callback told when speech starts, moves and ends. Thread-safe."""
+    global _play_observer
+    _play_observer = observer
+
 
 def play(wav: bytes) -> None:
-    """Play a WAV through the default output and wait for it to finish."""
+    """Play a WAV through the default output and wait for it to finish.
+
+    The observer runs on this thread and is never allowed to break playback: a HUD that has gone
+    away must not stop the assistant from speaking.
+    """
     from . import host
 
+    observer = _play_observer
     with _play_lock:
-        host.play_wav(wav)
+        levels = _levels_for(wav)
+        if observer is not None:
+            try:
+                observer(True, levels[0] if levels else 0.0)
+            except Exception:
+                log.debug("play observer failed on start", exc_info=True)
+        if observer is not None and levels:
+            _report_during_playback(wav, levels, observer)
+        else:
+            host.play_wav(wav)
+        if observer is not None:
+            try:
+                observer(False, 0.0)
+            except Exception:
+                log.debug("play observer failed on end", exc_info=True)
+
+
+def _levels_for(wav: bytes) -> list[float]:
+    """The envelope of this clip, or [] if it cannot be read (playback still goes ahead)."""
+    from .dracula import levels as levels_mod
+
+    try:
+        return levels_mod.envelope(wav)
+    except Exception:
+        log.debug("could not read the clip's levels; playing without them", exc_info=True)
+        return []
+
+
+def _report_during_playback(wav: bytes, levels: list[float], observer: Callable[[bool, float], None]) -> None:
+    """Play the clip while reporting one level per window, then wait for it to finish.
+
+    Playback itself stays `host.play_wav` on a worker thread: the point of this function is only to
+    time the reports against it, so the orb moves with the words. If the timing slips, the worst
+    outcome is an orb that lags its own voice - never audio that does not play.
+    """
+    import threading as _threading
+    import time
+
+    from . import host
+
+    finished = _threading.Event()
+
+    def _play() -> None:
+        try:
+            host.play_wav(wav)
+        finally:
+            finished.set()
+
+    worker = _threading.Thread(target=_play, name="jarvis-play", daemon=True)
+    worker.start()
+    step = 1.0 / LEVEL_RATE_HZ
+    for level in levels:
+        if finished.is_set():
+            break
+        try:
+            observer(True, level)
+        except Exception:
+            log.debug("play observer failed mid-clip", exc_info=True)
+        time.sleep(step)
+    finished.wait()
 
 
 def say(text: str, settings: dict[str, Any], fallback: Any, reply_language: str = "") -> None:

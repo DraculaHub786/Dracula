@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+
+import { coreVisual } from './coreVisual';
+import { RUN_STATES } from './protocol';
 import { detectProvider, isValidName, parsePairs, splitCommand } from './text';
 import { classifyInput } from './dictation';
 import type { ServerMessage } from './protocol';
@@ -42,6 +45,33 @@ describe('key handling helpers', () => {
     expect(parsePairs('')).toEqual({});
     expect(parsePairs('no separator here')).toBeNull();
     expect(parsePairs('bad name=1')).toBeNull();
+  });
+});
+
+describe('orb state precedence', () => {
+  it('a run in flight outranks the microphone', () => {
+    // Hearing a background word while a tool executes must not claim the assistant stopped working.
+    // This is the regression that shipped: `hearing` used to be checked first.
+    for (const state of RUN_STATES) {
+      expect(coreVisual('online', state, true, true)).toBe(state);
+    }
+  });
+
+  it('listening shows only when nothing is running', () => {
+    expect(coreVisual('online', 'idle', true, false)).toBe('listening');
+    expect(coreVisual('online', 'idle', false, true)).toBe('listening');
+    expect(coreVisual('online', 'idle', false, false)).toBe('idle');
+  });
+
+  it('speaking and handoff are not overridden by the microphone', () => {
+    expect(coreVisual('online', 'speaking', true, false)).toBe('speaking');
+    expect(coreVisual('online', 'handoff', true, false)).toBe('handoff');
+  });
+
+  it('an offline core overrides every other state', () => {
+    for (const conn of ['connecting', 'offline', 'rejected'] as const) {
+      expect(coreVisual(conn, 'acting', true, true)).toBe('offline');
+    }
   });
 });
 
@@ -105,6 +135,43 @@ describe('store reducer', () => {
     expect(s.voiceCommand).toBeNull();
     s = run([{ type: 'voice.level', level: 0.9 }], s);
     expect(s.voice.level).toBe(0);
+  });
+
+  it('shows the assistant speaking from the reply levels, and stops when the clip ends', () => {
+    let s = run([
+      { type: 'state', state: 'speaking', detail: '' },
+      { type: 'speech.level', level: 0.62 },
+    ]);
+    expect(s.speech).toMatchObject({ active: true, level: 0.62 });
+    expect(s.speech.levels).toEqual([0.62]);
+    // A finished clip sends a zero level and the state leaves `speaking`; both must clear the ring.
+    s = run([{ type: 'speech.level', level: 0 }, { type: 'state', state: 'idle', detail: '' }], s);
+    expect(s.speech).toMatchObject({ active: false, level: 0 });
+  });
+
+  it('keeps the speaking level apart from the microphone level', () => {
+    const s = run([
+      { type: 'voice.session', state: 'listening', text: '' },
+      { type: 'voice.level', level: 0.4 },
+      { type: 'state', state: 'speaking', detail: '' },
+      { type: 'speech.level', level: 0.9 },
+    ]);
+    // Two channels: the microphone keeps its own reading while the assistant's voice is tracked.
+    expect(s.voice.level).toBe(0.4);
+    expect(s.speech.level).toBe(0.9);
+  });
+
+  it('a run taking the machine back clears the speaking ring', () => {
+    let s = run([{ type: 'state', state: 'speaking', detail: '' }, { type: 'speech.level', level: 0.7 }]);
+    // `thinking` is the agent's own fact, so the voice state must not linger over it.
+    s = run([{ type: 'state', state: 'thinking', detail: '' }], s);
+    expect(s.speech.active).toBe(false);
+    expect(s.speech.level).toBe(0);
+  });
+
+  it('a handoff stays put rather than reading as an idle agent', () => {
+    const s = run([{ type: 'state', state: 'handoff', detail: 'That is a password field.' }]);
+    expect(s).toMatchObject({ agent: 'handoff', busy: true, agentDetail: 'That is a password field.' });
   });
 
   it('keeps 60 telemetry samples', () => {

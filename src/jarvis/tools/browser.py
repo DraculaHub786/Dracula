@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import Field
 
 from ..config import DATA_DIR
+from ..errors import NeedsUser
 from ..policy import Tier, normalise_web_url
 from .registry import Args, ToolError, tool
 from .system import NoArgs
@@ -257,7 +258,10 @@ async def browser_type(a: TypeArgs) -> dict:
             raise ToolError(f"No element {a.ref} on this page. Take a new browser_snapshot.")
         kind = await _guard(target.evaluate(_FIELD_CHECK_JS), "Checking the field")
         if kind:
-            raise ToolError(f"That is a {kind} field. Jarvis does not enter credentials, codes or payment details — "
+            # NeedsUser, not ToolError: this is a handover, not a failure (T4.1). The orchestrator
+            # shows it as `handoff` ("your turn"), which stays until the person acts, because the
+            # step genuinely cannot proceed without them.
+            raise NeedsUser(f"That is a {kind} field. Jarvis does not enter credentials, codes or payment details — "
                             "fill it in yourself in the browser window.")
         await _guard(target.fill(a.text, timeout=8000), "Typing")
         if a.submit:

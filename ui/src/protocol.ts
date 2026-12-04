@@ -1,7 +1,13 @@
 // WebSocket wire protocol (v1). Mirror of src/jarvis/protocol.py — change both together.
 // A pytest (test_protocol_parity_with_typescript) asserts the `type: '…'` literals here match the core.
 
-export type AgentState = 'idle' | 'thinking' | 'acting' | 'awaiting_approval' | 'error';
+// B10: `listening` and `speaking` describe the microphone and the voice; `handoff` is a step only a
+// person can take (a login, a one-time code). Mirrors AgentState in src/jarvis/protocol.py.
+export type AgentState = 'idle' | 'thinking' | 'acting' | 'awaiting_approval' | 'error'
+  | 'listening' | 'speaking' | 'handoff';
+
+/** States in which a run owns the machine; a voice event must not overwrite one. Mirrors RUN_STATES. */
+export const RUN_STATES: ReadonlySet<AgentState> = new Set<AgentState>(['thinking', 'acting', 'awaiting_approval']);
 export type PrivacyMode = 'local' | 'hybrid' | 'cloud';
 export type Tier = 0 | 1 | 2 | 3;
 
@@ -195,6 +201,7 @@ export type ServerMessage =
   | ({ type: 'voice.training' } & VoiceTraining)
   | { type: 'voice.session'; state: 'listening' | 'final' | 'ended'; text: string; window_s?: number }
   | { type: 'voice.level'; level: number }
+  | { type: 'speech.level'; level: number } // output level while the assistant is speaking, 0..1
   | { type: 'notice'; level: 'info' | 'warn'; message: string }
   | { type: 'error'; message: string; code: string; run_id?: string }
   | { type: 'memory.update'; id: string; op: string; [k: string]: unknown }
