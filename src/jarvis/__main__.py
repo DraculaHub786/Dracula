@@ -10,6 +10,7 @@ import secrets as pysecrets
 import sys
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import uvicorn
@@ -161,16 +162,38 @@ def main() -> None:
         except Exception:
             log.exception("bringing the window forward failed")
 
-    def summon() -> None:
-        bring_forward()
+    def show_orb() -> None:
+        """Show the orb for a summon, from whichever thread asked.
+
+        Only sets state - `OrbHost.tick` draws on the web view's own thread - so it is safe to call
+        from the gateway's asyncio thread and from the hotkey thread alike. A no-op before the window
+        exists (there is none under `--no-window`) and when it failed to create.
+        """
         if orb_host is not None:
-            orb_host.appear()  # the loop draws it; this only sets the state (see OrbHost.appear)
+            orb_host.appear()
+
+    def summon_from_gateway() -> None:
+        """The assistant was summoned by the wake word or by push-to-talk.
+
+        **This is where the orb is shown, and it used to be where it was not.** `hub.summon` was
+        bound straight to `bring_forward`, so hearing "Jarvis" raised the HUD and left the orb
+        hidden - only the global hotkey ever called `OrbHost.appear`. The orb is the point of the
+        wake word: it is what the user is meant to watch while they speak. Found by following the
+        summon path rather than by reading the orb, because every orb test passed. The composition
+        lives in `summon_actions`, so a test can assert both halves run rather than only that each
+        half works in isolation.
+        """
+        summon_actions(bring_forward=bring_forward, show_orb=show_orb)()
+
+    def summon() -> None:
+        summon_from_gateway()
         hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="hotkey")))
 
     def kill() -> None:
         hub.call_soon(lambda: hub.orchestrator.cancel("Stopped by kill switch."))
 
-    hub.summon = bring_forward
+    # The wake word and push-to-talk both summon through the gateway; that path shows the orb too.
+    hub.summon = summon_from_gateway
     hotkeys = HotkeyThread(summon, kill)
     hotkeys.start()
     if not args.no_window and tray.AVAILABLE:
@@ -250,6 +273,26 @@ def _audit_verify(*, as_json: bool = False) -> int:
     if not report.intact:
         return 1
     return 0 if report.ok else 2
+
+
+def summon_actions(*, bring_forward: Callable[[], None] | None,
+                   show_orb: Callable[[], None] | None) -> Callable[[], None]:
+    """Compose "the assistant was summoned" out of what it has to do, skipping what is missing.
+
+    Module level and taking its parts as arguments, so a test can prove both halves run without a
+    window, a web view or a display. That seam is the whole reason this is not a closure: the bug it
+    exists to prevent was a **binding** - `hub.summon` pointed at `bring_forward` alone, so the wake
+    word raised the HUD and never showed the orb, and no test could see it because every orb test
+    called `OrbHost` directly.
+
+    Either half may be None: there is no HUD under `--no-window`, and the orb window may have failed
+    to create. A summon must still do whatever it can rather than raising on the missing part.
+    """
+    def summon() -> None:
+        for step in (bring_forward, show_orb):
+            if step is not None:
+                step()
+    return summon
 
 
 def _saved_orb_position(hub: Hub) -> tuple[int, int] | None:

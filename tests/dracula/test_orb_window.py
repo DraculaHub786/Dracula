@@ -15,6 +15,7 @@ import asyncio
 
 import pytest
 
+from jarvis import __main__ as entry
 from jarvis.dracula.orb import window
 from jarvis.gateway import Hub
 from jarvis.store import Store
@@ -498,3 +499,69 @@ def test_a_hidden_orb_does_not_dismiss_itself_repeatedly():
     host.tick()
 
     assert len(fake.frames) == drawn, "a hidden orb has nothing left to dismiss"
+
+
+# -- the summon path reaches the orb ---------------------------------------------------------------
+
+
+def _recorder(calls: list[str], name: str):
+    def step() -> None:
+        calls.append(name)
+    return step
+
+
+def test_a_summon_brings_the_hud_forward_and_shows_the_orb():
+    """**The regression.** `hub.summon` was bound straight to `bring_forward`.
+
+    So hearing the wake word - the gesture the whole orb exists for - raised the HUD and left the
+    orb hidden. Only the global hotkey ever called `OrbHost.appear`, and no orb test could see it
+    because every one of them drives `OrbHost` directly instead of the path a user takes. The broken
+    thing was a binding in the entry point, which is why the seam here is a module-level function.
+    """
+    calls: list[str] = []
+
+    entry.summon_actions(bring_forward=_recorder(calls, "hud"),
+                         show_orb=_recorder(calls, "orb"))()
+
+    assert calls == ["hud", "orb"], "a summon must do both, not just raise the HUD"
+
+
+def test_a_summon_with_no_orb_window_still_brings_the_hud_forward():
+    """`--no-window` has no orb, and the orb window may have failed to create.
+
+    A missing half must not stop the other: an assistant that refuses to come forward because a
+    garnish failed to draw is worse than one with no orb.
+    """
+    calls: list[str] = []
+
+    entry.summon_actions(bring_forward=_recorder(calls, "hud"), show_orb=None)()
+
+    assert calls == ["hud"]
+
+
+def test_a_summon_with_no_hud_window_still_shows_the_orb():
+    """The reverse case: the HUD window is gone, but the orb must still appear."""
+    calls: list[str] = []
+
+    entry.summon_actions(bring_forward=None, show_orb=_recorder(calls, "orb"))()
+
+    assert calls == ["orb"]
+
+
+def test_a_summon_with_nothing_available_is_silent():
+    """Both halves missing is a real state - `--no-window` in development. It must not raise."""
+    entry.summon_actions(bring_forward=None, show_orb=None)()
+
+
+def test_a_failing_half_is_not_swallowed():
+    """An exception propagates rather than being hidden.
+
+    Swallowing is tempting and wrong here: `bring_forward` already logs and contains its own
+    failures, so an exception reaching this point is a bug - and hiding it would recreate exactly
+    the class of problem these tests exist for: something not happening, quietly.
+    """
+    def explode() -> None:
+        raise RuntimeError("the window manager refused")
+
+    with pytest.raises(RuntimeError):
+        entry.summon_actions(bring_forward=explode, show_orb=None)()
