@@ -766,7 +766,7 @@ each other found it. The four regression tests are in `test_orb_window.py`.
 | Showing does not take focus | **proved live** — foreground window title identical before and after |
 | The window is always-on-top | **proved live** — `WS_EX_TOPMOST` set |
 | The window draws the orb, and draws a different one per state | **proved** — the table above, captured from the live window |
-| **The space around the orb is transparent on screen** | **NOT PROVED.** The captured corner reads `(32,32,32)`, a dark grey rather than the desktop behind it. That is what a capture of a layered window returns for fully transparent pixels, so it is consistent with correct transparency *and* with a dark box — this instrument cannot tell those apart. Answering it needs a person's eyes, or a screenshot tool that composites what is actually on screen |
+| **The space around the orb is transparent on screen** | **NOT PROVED, and neither instrument here can settle it.** `PrintWindow` returns the window's own pixels, where fully transparent reads as a dark grey that is indistinguishable from a dark box. Copying the *desktop* instead — the obvious control — returns **all black**, even for the rectangle captured while the window is hidden, so this session has no composited desktop to compare against. pywebview's own code does the right thing (`DefaultBackgroundColor = Color.Transparent` plus its Chromium transparency hack), but code that looks right is not a measurement. This one needs a person's eyes on the screen |
 
 So T4.4 stays `in progress`. Not because the orb is invisible — it draws, per state, measured — but
 because its last two words are "a person confirms it", and nobody has yet looked at the screen while
