@@ -17,8 +17,9 @@ bottom is the thin part that talks to pywebview.
    that resizes and repaints the control.
 
 2. *The window is a rectangle and the orb is a circle.* A 56 px black square with square corners over
-   your desktop is not the design. The page background is transparent and the PNG carries alpha
-   outside the circle, so what is on screen is a circle.
+   your desktop is not the design. `transparent=True` does **not** deliver this on Windows (measured -
+   see `TRANSPARENCY_KEY_RGB`), so the page paints one exact colour and `apply_transparency_key` has
+   Windows punch that colour out. The orb's own PNG still carries alpha for its own edge.
 
 3. *A hidden window still costs a window creation to show.* The plan's appear budget is 150 ms, and
    creating a web view inside that is not plausible. The window is created once, hidden, at start-up,
@@ -62,6 +63,40 @@ DEFAULT_DPI = 1.0
 # orb so the circle is not stretched across the extra width.
 MIN_WIDTH_PX = 118
 
+# The colour the window punches through, as `#rrggbb`, and its Win32 `COLORREF` (0x00BBGGRR).
+#
+# **`transparent=True` alone does not make this window transparent on Windows, and that was measured.**
+# pywebview only sets WebView2's `DefaultBackgroundColor = Transparent`, which lets the *page* paint
+# see-through but does nothing to the top-level form: reading the created window's extended style
+# returned `0x8050008` - NOACTIVATE, APPWINDOW, CONTROLPARENT, TOPMOST, and **no** `WS_EX_LAYERED`.
+# Windows will only composite a top-level window against the desktop per-pixel through a layered
+# window, so the rectangle behind the orb was opaque black whatever the CSS said. A colour key is the
+# other way to get the same effect and works on an ordinary window: `SetLayeredWindowAttributes` with
+# `LWA_COLORKEY` makes every pixel of one exact colour disappear.
+#
+# **The key colour has to be one the orb never draws, and the obvious choice was wrong.** Magenta
+# looked safe against a blue-grey palette; sampling every state across four animation phases showed
+# `thinking` produces exactly one `#ff00ff` pixel, which the key would have punched into a hole. Lime
+# was checked the same way - 2,291 distinct colours drawn across those frames, lime not among them -
+# and sits far from every hue in the palette. `test_orb_transparency.py` re-runs that check so a new
+# look cannot quietly introduce the key colour.
+#
+# The page's background is set to the same value below; the two must agree or the hole will not be
+# where the page is empty.
+#
+# **This is a trade, and the cost is on the card.** A colour key is exact-match: a pixel is either
+# the key colour or it is not. The orb's frame is drawn on a fully transparent canvas, so keying it
+# is lossless. The approval card is not - `card_render` draws a 12 px rounded rectangle on that same
+# transparent canvas, so its corners and its 1 px border are antialiased blends between the card and
+# the background. Under per-pixel alpha those blends are correct; under a key they land on lime,
+# leaving a green fringe around the card. The alternative is an opaque black rectangle behind the
+# orb, which is worse and is what the window actually had. Recorded in STATUS.md rather than hidden.
+TRANSPARENCY_KEY_RGB = "#00ff00"
+TRANSPARENCY_KEY_COLORREF = 0x0000FF00  # 0x00BBGGRR, so B=0x00, G=0xFF, R=0x00
+WS_EX_LAYERED = 0x00080000
+GWL_EXSTYLE = -20
+LWA_COLORKEY = 0x00000001
+
 
 def data_url(png: bytes) -> str:
     """A PNG as a data URL the web view will draw. Base64 of the bytes, ASCII only."""
@@ -88,7 +123,11 @@ def page() -> str:
         # not resolve, so `height:100%` fell back to the PNG's intrinsic size and the orb rendered
         # 119 px square inside a 68 px tall window - clipped, not scaled. Measured from
         # `getBoundingClientRect`, which returned {"width":119.2,"height":119.2} for a 118x68 window.
-        "html,body{margin:0;padding:0;height:100%;background:transparent;overflow:hidden;"
+        # The page paints the transparency key, not `transparent`. A colour key is matched against
+        # the pixels Windows actually gets, so "empty" has to be a real colour for the key to find.
+        # `background:transparent` here would leave the WebView2 default behind the page, which is
+        # not the key, and nothing would be punched out.
+        f"html,body{{margin:0;padding:0;height:100%;background:{TRANSPARENCY_KEY_RGB};overflow:hidden;"
         "user-select:none;-webkit-user-select:none;cursor:default}"
         # `object-fit:contain`, not a stretch: the window is not square (a frameless WinForms window
         # keeps a minimum width of ~118 px even at 68 px tall), so filling it would draw an ellipse.
@@ -102,6 +141,43 @@ def page() -> str:
         "window.clearFrame = function () { document.getElementById('orb').removeAttribute('src'); };"
         "</script>"
     )
+
+
+def apply_transparency_key(hwnd: int) -> bool:
+    """Punch the page's background out of the window so the desktop shows through.
+
+    Returns whether Windows accepted it. False on any non-Windows platform, on a zero handle, or if
+    either call fails, and every caller treats that as "no transparency" rather than as an error: a
+    rectangular orb is still a usable orb, and the assistant must not fail to start over a garnish.
+
+    `WS_EX_LAYERED` is set **before** `SetLayeredWindowAttributes`, which fails with
+    `ERROR_INVALID_PARAMETER` on a window that is not layered. Both are idempotent, so re-applying
+    after a skin change is harmless.
+    """
+    if sys.platform != "win32" or not hwnd:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        # The pointer-sized getter, so the style is not truncated on 64-bit Windows.
+        #
+        # **Not `getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)`.** A `getattr`
+        # default is evaluated eagerly, so that form touches `GetWindowLongW` on every call and
+        # raises on any object that has only the pointer-sized pair - which is how this was found,
+        # against a fake. Two lookups, no eager evaluation.
+        get_long = getattr(user32, "GetWindowLongPtrW", None) or user32.GetWindowLongW
+        set_long = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+        get_long.restype = ctypes.c_ssize_t
+        set_long.restype = ctypes.c_ssize_t
+        style = get_long(hwnd, GWL_EXSTYLE)
+        set_long(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED)
+        ok = user32.SetLayeredWindowAttributes(
+            hwnd, ctypes.c_uint32(TRANSPARENCY_KEY_COLORREF), 0, LWA_COLORKEY)
+    except Exception:
+        log.debug("the transparency key could not be applied", exc_info=True)
+        return False
+    return bool(ok)
 
 
 def visible_for(state: OrbState) -> bool:
@@ -239,13 +315,35 @@ class OrbWindow:
         placing a window at a guessed coordinate is how an orb ends up off the bottom of a laptop
         panel. A failure is logged rather than raised - a badly placed orb is still a working orb.
         """
-        if not self.available or screen is None:
+        if not self.available:
+            return
+        # Before the screen check, deliberately. The key needs only a window handle, not a screen,
+        # and putting it after an early `return` would leave the orb a black rectangle on any machine
+        # that reported no screens. It runs here rather than in `create` because the handle does not
+        # exist until pywebview has built the form, and this is the first method the loop calls.
+        self.apply_key()
+        if screen is None:
             return
         try:
             x, y = origin(self._saved, screen, dpi=self.dpi, size=self.size())
             self.window.move(x, y)
         except Exception:
             log.debug("the orb window could not be moved", exc_info=True)
+
+    def apply_key(self) -> bool:
+        """Punch the page's background out of this window. True if Windows accepted it.
+
+        Separate from `reposition` so it can be re-applied (a re-created handle after a skin change
+        needs it again) and so a test can call it without knowing anything about screens.
+        """
+        if not self.available:
+            return False
+        try:
+            hwnd = int(self.window.native.Handle.ToInt32())
+        except Exception:
+            log.debug("the orb window has no handle to key yet", exc_info=True)
+            return False
+        return apply_transparency_key(hwnd)
 
     def size(self) -> tuple[int, int] | None:
         """The window's real (width, height) in logical pixels, or None before it is shown.

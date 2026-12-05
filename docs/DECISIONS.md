@@ -118,3 +118,50 @@ window is slower than a Qt widget), or if click-through on Windows turns out to 
 pywebview — the plan's orb is click-through except on itself. In that case the fallback is a small
 Qt window that renders the *same* `spec`/`motion`/`render` modules, so the tests and the state
 machine are unaffected by the swap.
+
+---
+
+## DEC-006 2026-12-05 The orb window is made transparent by a colour key, not `transparent=True`
+
+**Decision:** `OrbWindow` adds `WS_EX_LAYERED` to the window's extended style and calls
+`SetLayeredWindowAttributes` with `LWA_COLORKEY` on `#00ff00`, and the page paints that same colour as
+its background. pywebview's `transparent=True` stays passed but is not what produces the effect.
+
+**Reason:** `transparent=True` does not make the window transparent on Windows, and that was measured
+rather than assumed. pywebview's `platforms/winforms.py` only sets WebView2's
+`DefaultBackgroundColor = Color.Transparent`; it never sets `WS_EX_LAYERED`, `TransparencyKey` or
+`AllowTransparency` on the form. Reading the created window's extended style returned `0x8050008` —
+NOACTIVATE, APPWINDOW, CONTROLPARENT and TOPMOST, with **no** layered bit — so Windows had no
+per-pixel alpha to composite and the rectangle behind the orb was solid. DEC-005's own note that
+"the page background is transparent" was therefore describing the page, not the window. A colour key
+is the other documented way to get the same visual result on an ordinary window, and it needed no new
+dependency: two Win32 calls through the `ctypes` already in use.
+
+Three pixel probes were needed before the answer was trustworthy, and each failure is worth recording
+because each looked like a reading: a desktop copy cannot see a layered window at all (the orb is
+simply absent from it); `PrintWindow` returns the *window's* render, where transparent reads as a dark
+grey that is indistinguishable from a dark box; and `PrintWindow`'s alpha byte comes back uniformly
+255 because it composites onto the device context instead of preserving per-pixel opacity. Only
+reading the window's own style bits answers the question.
+
+**The cost, stated plainly.** A colour key is exact-match, so it cannot antialias. The orb is drawn on
+a fully transparent canvas and keying is lossless for it, but the approval card in the same window is
+a 12 px rounded rectangle whose corners and 1 px border are blends — those will pick up a green fringe
+where they meet the key. That is a regression against T4.3's verified card rendering and it is
+recorded in `STATUS.md` rather than hidden. It is still better than the alternative it replaced, which
+was a solid rectangle behind the orb.
+
+**The key colour was chosen by measurement, not by eye.** Magenta (`#ff00ff`) was the first choice and
+would have punched a one-pixel hole in the `thinking` state, which draws exactly that colour
+mid-animation. Sampling every state across four animation phases (2,291 distinct colours) found lime
+(`#00ff00`) absent, and `tests/dracula/test_orb_transparency.py` re-runs that check so a new look
+cannot quietly reintroduce the problem.
+
+**Replaces:** the implied claim in DEC-005 and in `orb/window.py`'s docstring that passing
+`transparent=True` makes the region around the orb see-through on Windows.
+
+**Revisit if:** pywebview gains real per-pixel transparency on WinForms (check for `WS_EX_LAYERED` or
+`TransparencyKey` in `platforms/winforms.py`), in which case the key should be removed rather than
+layered on top — the card fringe goes away with it. Also revisit if the card fringe is judged
+unacceptable in use, in which case the card needs its own opaque-background window rather than sharing
+the orb's.

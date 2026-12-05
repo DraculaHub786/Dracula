@@ -120,7 +120,9 @@ def test_the_page_exposes_the_entry_points_the_host_calls():
     html = window.page()
     for name in ("window.setFrame", "window.clearFrame", "window.ready"):
         assert name in html
-    assert "background:transparent" in html
+    # The page paints the colour key, not `transparent`: measured, `transparent=True` does not make
+    # the Win32 window see-through (see test_orb_transparency.py).
+    assert window.TRANSPARENCY_KEY_RGB in html
 
 
 # -- the host loop ---------------------------------------------------------------------------------
