@@ -33,9 +33,13 @@ class FakeWindow:
     def __init__(self) -> None:
         self.frames: list[tuple[str, float]] = []
         self.moved: list[tuple[int, int]] = []
+        self.cards: list[str] = []
 
     def render(self, state, *, level=0.0, step=None, reduced_motion=False, t=0.0) -> None:
         self.frames.append((state, level))
+
+    def render_card(self, approval) -> None:
+        self.cards.append(approval.approval_id)
 
     def reposition(self, screen) -> None:
         self.moved.append((screen.x, screen.y))
@@ -215,7 +219,82 @@ def test_a_broken_observer_does_not_stop_a_broadcast():
     asyncio.run(hub.broadcast({"type": "notice", "level": "info", "message": "hi"}))  # must not raise
 
 
-# -- the error state, which the window could draw but the controller could not reach ---------------
+# -- the approval card reaching the screen ----------------------------------------------------------
+
+
+def _approval(approval_id: str = "a1") -> dict:
+    return {
+        "type": "approval.request",
+        "approval_id": approval_id,
+        "tool": "files_write",
+        "summary": "Create the file",
+        "args": {"path": "notes.txt"},
+        "tier": 2,
+        "reason": "needs approval",
+    }
+
+
+def test_a_pending_approval_is_drawn_as_a_card_not_as_an_orb():
+    """The regression this test exists for: `render_card` had **no production caller at all**.
+
+    The card was drawn by `test_approval_card.py` and by `scripts/card_states.py`, so every card
+    check passed while the running app showed a 56 px orb instead of the decision a person was
+    being asked to make. Asserting the *wiring* is the only thing that catches that: the renderer
+    was never the broken part.
+    """
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event(_approval())
+
+    host.tick()
+
+    assert fake.cards == ["a1"], "a pending approval must reach render_card"
+    assert fake.frames == [], "the orb must not be drawn in place of the card"
+
+
+def test_a_card_is_drawn_once_rather_than_every_frame():
+    """A card repainted 60 times a second is a flicker and a wasted PNG encode per frame."""
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event(_approval())
+
+    host.tick()
+    host.tick()
+    host.tick()
+
+    assert fake.cards == ["a1"]
+
+
+def test_a_second_approval_is_drawn_after_the_first():
+    """Two questions in one run are two cards. Comparing by id rather than `is not None` matters."""
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event(_approval("a1"))
+    host.tick()
+
+    host.on_event({"type": "approval.resolved", "approval_id": "a1"})
+    host.on_event(_approval("a2"))
+    host.tick()
+
+    assert fake.cards == ["a1", "a2"]
+
+
+def test_answering_the_approval_redraws_the_orb_at_once():
+    """The window was resized to the card, so the orb must be drawn again in the orb's own size.
+
+    Without this the next state (a `success` or an `error` face) would be squeezed into a rectangle
+    the shape of a question that has already been answered.
+    """
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event(_approval())
+    host.tick()
+    assert fake.cards == ["a1"] and fake.frames == []
+
+    host.on_event({"type": "approval.resolved", "approval_id": "a1"})
+    host.tick()
+
+    assert fake.frames, "the orb must be drawn again once the card is answered"
 
 
 def test_a_failed_run_shows_the_error_face_rather_than_idle():

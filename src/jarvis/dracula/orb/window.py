@@ -475,6 +475,9 @@ class OrbHost:
         self._drawn_state: OrbState | None = None
         self._drawn_level: float = -1.0
         self._step: tuple[int, int] | None = None
+        # The approval id last drawn as a card, so a card is drawn once rather than every frame -
+        # and so it is redrawn when the request changes, which is what a second approval needs.
+        self._drawn_card: str | None = None
         self._started_at = time.monotonic()
 
     def on_event(self, message: dict) -> OrbState:
@@ -506,10 +509,31 @@ class OrbHost:
         state the window failed to draw is retried rather than remembered as done. The level is
         compared too: a listening orb whose microphone level moved is a different picture.
         """
+        pending = self.controller.pending
         state = self.controller.state
         level = round(self.controller.level, 2)
         if self.controller.step is not None:
             self._step = self.controller.step
+        if pending is not None:
+            # **A pending approval is drawn as a card, not as an orb.** This is the whole point of
+            # `awaiting_approval`: the orb is 56 px and the decision needs its exact arguments on
+            # screen. Without this branch `OrbWindow.render_card` had no caller at all, so the card
+            # was rendered by tests and by `scripts/card_states.py` and never by the running app -
+            # the one thing the window exists to show would not have appeared.
+            if not force and pending.approval_id == self._drawn_card:
+                return
+            self.window.render_card(pending)
+            self.controller.mark_drawn()
+            self._drawn_card = pending.approval_id
+            self._drawn_state = state
+            self._drawn_level = level
+            return
+        if self._drawn_card is not None:
+            # The approval was answered. The window is still sized to the card, so the orb is drawn
+            # again before anything else and the card is forgotten, or the next state would be
+            # squeezed into a rectangle the shape of a dismissed question.
+            self._drawn_card = None
+            force = True
         if not force and state == self._drawn_state and level == self._drawn_level:
             return
         elapsed = time.monotonic() - self._started_at
