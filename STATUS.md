@@ -1,8 +1,8 @@
 # Status
 
-Next action: **T4.4 — background start at login.** Stage 4 now has its states, its orb and its approval card, and the card's trustworthiness is no longer a claim: `dracula/self_target.py` refuses every click, keystroke and hotkey aimed at our own window, which is precisely what stops the assistant approving its own card. T4.4 is what makes any of it present without being launched by hand — start at login, hidden until summoned, and the window that hosts the orb and the card.
+Next action: **T4.5 — Stage 4 end to end, watched by a person.** T4.4 built the window that hosts the orb and the approval card, and it is wired end to end: created once, hidden at start-up, driven by the gateway's own message stream, shown on summon, dismissed on command. What no test on this machine can say is that it is *seen* — see the T4.4 section for exactly which claim failed and which was proved.
 
-Two things stay open from Stage 4 and are recorded rather than hidden: the orb's *window* is not yet an always-on-top, taskbar-hidden, click-through widget (T4.4 owns the summon-free start, and click-through on Windows is DEC-005's open question), and T4.1's audio level, while measured from real playback, has not been heard on a speaker by a person. To those T4.3 adds a third: **no person has clicked a card.** Six were rendered and their pixels, corners and aspect ratios checked, and every key and voice word is tested — but a rendered card is not a card somebody used.
+Things stay open from Stage 4 and are recorded rather than hidden. The orb's window is now always-on-top and frameless, but **the transparent window does not paint on this machine** — measured, see the T4.4 section — so whether the orb is visible on real glass is unproven. Click-through remains DEC-005's open question. T4.1's audio level, while measured from real playback, has not been heard on a speaker by a person. And **no person has clicked a card**: six were rendered and their pixels, corners and aspect ratios checked, and every key and voice word is tested — but a rendered card is not a card somebody used.
 
 T7.2 remains the honest blocker on accuracy rather than a code problem: T7.1's hold/release machine is built and tested, but no test can press a physical key. T7.4's best model improves Hindi from **78.6% to 71.4% word error and 17% to 33% intent**, which still means **two Hindi commands in three do not work**, and every number is `edge-tts` output — the easiest input a recogniser will ever get. `docs/T7.2-recording.md` is the procedure; until somebody records real speech in a real room, there is no honest way to say whether Hindi is 33% or 60% in a kitchen.
 
@@ -626,7 +626,7 @@ cannot tell them apart. Verifying it properly means watching the window.
 | T4.1 Protocol states: `listening`, `speaking`, `handoff` | **verified** | `protocol.py` + `protocol.ts`: three states added, `RUN_STATES` names the three a run owns, `speech.level` declared. An honest output level: `dracula/levels.py` computes a per-window RMS envelope from the WAV that is actually playing; `speech.play` reports start → level per window → end from a worker thread, and `ack._say` routes the Windows voice through it, so the level is measured, not invented. `browser_type` raises `NeedsUser` on password/OTP/payment fields → `handoff`. `tests/dracula/test_orb_protocol.py`, `test_speech_levels.py`, `test_wake_unicode.py`. | **passed** | not run |
 | T4.2 Orb window (`src/jarvis/dracula/orb/`) | **built and tested; the window itself is shown by pywebview, not a Qt widget (DEC-005)** | `spec.py` (the plan's numbers: 56 px, `#050505`, 1.5 px border, a non-colour cue and label per state), `motion.py` (closed-form critically-damped springs, interruptible, exact at a dropped frame; appear/breath/shake/ripple; reduced motion), `render.py` (offscreen Pillow frame per state, supersampled, every reach in one table), `controller.py` (gateway events → one state, `RUN_STATES` precedence, a paint-measured 150 ms budget), `position.py` (remembered and clamped to the screen). `scripts/orb_states.py` writes `screenshots/orb-<state>.png`. `tests/dracula/test_orb.py`, **84 checks**. | **passed** — 84 tests, and the rendering was inspected in a browser | not run |
 | T4.3 Approval card in the orb | **built, 68 tests; the card draws and is answerable, but the window that would host it is T4.4's** | `orb/card.py` (the model: 320 px / 12 px radius, the exact tool and verbatim arguments, a *stated* cut), `orb/card_actions.py` (keys, the plan's voice words in four languages, and the verdicts the orchestrator really honours), `orb/card_render.py` (one conversion between supersampled and final pixels), `orb/__init__.py:compose_card` (PNG bytes). The controller holds `pending`, cleared only by a **matching** `approval.resolved`. **Standing rule 5 is enforced where it can be:** `dracula/self_target.py` refuses any click, keystroke or hotkey aimed at our own window by process id, falling back to the title only when the host reports no pid; wired into `ui_click`, `ui_type` (both platforms) and `ui_hotkey`. `tests/dracula/test_self_target.py` (21) proves the rule *and its wiring*; `test_approval_card.py` (47) proves the card, the answers, the controller and the drawing. | **unit-tested** — six cards rendered and their pixels checked; no person has clicked one | not run |
-| T4.4 Background start at login | not started | | | |
+| T4.4 Background start at login | **in progress** — the window, the summon wiring and the placement are built and tested; **the transparent window does not paint on this machine, so the orb being visible is unproven** | `orb/window.py` (`origin`/`visible_for`/`data_url` pure; `OrbWindow` owns one pywebview window; `OrbHost` is controller + window), `gateway.Hub.on_message` (an observer that fires before the no-clients early return), `shell.run_window(on_start=…)`, `__main__` (creates the host, saves position, honours reduced motion). `tests/dracula/test_orb_window.py`, **18 checks**. **Five defects found by measuring, not reading**: pywebview's default `min_size` inflated the orb to 200x200; `show()` steals focus even with `focus=False`; the frameless window is 118 px wide even at 68 px tall, so placement by the orb size hung it off the screen edge; `height:100%` never resolved, so the orb drew 119 px in a 68 px window; and a window created both hidden and transparent never builds its web view. | **in progress** — 18 unit checks and a live run; the orb was not seen on screen | not run |
 
 ### T4.3 — the card, the unit bug that made it 607 px tall, and the rule that stops self-approval, 2026-12-04
 
@@ -685,6 +685,67 @@ presence checked programmatically - the browser tool needed to *look* at them wa
 this environment. **No person has clicked a card.** The keys and the voice words are tested as
 functions, not pressed. And the card has no window to live in yet: `compose_card` returns bytes, and
 T4.4 is the task that hosts them.
+
+### T4.4 — the window, and the five defects that only running it could find, 2026-12-05
+
+**What T4.4 asks for.** Start at login without a console, hidden until summoned, and a window that
+hosts the orb and the card. The "Done when" is that the orb appears on summon and disappears on
+command, over other windows, without stealing focus.
+
+**What exists.** `orb/window.py`. The split follows T4.2's precedent: everything decidable without a
+screen is a pure function (`origin`, `visible_for`, `data_url`, `screen_rect`, `scaled_size`), and the
+classes at the bottom are the thin part that talks to pywebview. `OrbWindow` owns one window;
+`OrbHost` is the controller plus that window, and is testable with a fake. `gateway.Hub.on_message` is
+the observer that feeds it — called **before** the no-clients early return, because the normal case
+for a background assistant is no browser tab open at all, and an observer after that return would
+never fire. `shell.run_window(on_start=…)` runs the host loop on the web view's own thread, and
+`__main__.py` creates the host, passes the saved position and honours reduced motion.
+
+**Five defects, every one found by running the thing rather than by reading it.**
+
+1. **`show()` steals focus even with `focus=False`.** Measured on pywebview 6.2.1 / WebView2. An
+   assistant that pulls focus out of what you are typing into, every time you say its name, is worse
+   than no orb. `show()` records the foreground window and puts it back. What is deliberately *not*
+   done is calling `ShowWindow` directly — `shell.py` already records that doing so leaves the
+   embedded WebView2 unpainted.
+2. **pywebview's default `min_size` is `(200, 100)`.** An 84 px orb became a 200×200 window, which at
+   the bottom-right corner ran off the screen. `create` now passes `min_size` explicitly.
+3. **The frameless window is 118 px wide even when 68 px tall.** Measured, and `resizable` made no
+   difference either way, so it is not the caption buttons — it is a WinForms minimum that
+   `FormBorderStyle = None` does not give back. Placement by the orb size alone therefore hung the
+   right edge off-screen. `position.clamp_box`/`load_box` take width and height separately, `origin`
+   accepts the measured size, and `reposition` reads it back from the live window.
+4. **`height:100%` on the image never resolved.** With no height on `html,body`, the orb drew at its
+   intrinsic 119 px inside a 68 px window — clipped, not scaled. `getBoundingClientRect` returned
+   `{"width":119.2,"height":119.2}` for a 118×68 window, which is how it was found.
+5. **A window created both `hidden` and `transparent` never builds its web view.** pywebview's own
+   source calls its show/hide pair "a hack to make transparent window work", and that branch only
+   runs when the window is created visible. The window is now created visible and hidden on the
+   first frame — calling `hide()` before `webview.start()` raises `Main window failed to start`,
+   which is what the first attempt did.
+
+**What is proved, and the one thing that is not.**
+
+| Claim | Status |
+|---|---|
+| Placement keeps the window inside the 24 px margin | **proved** — `origin` returns `(1778, 988)` for a measured 118×68 window on 1920×1080; right edge 1896, exactly 24 px in |
+| Summon shows, dismiss hides | **proved live** — `IsWindowVisible` true after a `listening` event, false after `hidden` |
+| Showing does not take focus | **proved live** — foreground window title identical before and after |
+| The window is always-on-top | **proved live** — `WS_EX_TOPMOST` set |
+| The page, the PNG pipeline and the CSS render the orb correctly | **proved** — an opaque window with the identical page and frame produced a 402-colour rendered circle, centre `(12,17,20)` against corner `(18,18,18)` |
+| **The transparent window paints on screen** | **NOT PROVED — and it did not.** Screen captures of the window's rectangle came back byte-identical to the empty desktop while `evaluate_js` reported the image loaded and `getBoundingClientRect` gave the right box. The same page in an opaque window painted fine. So the drawing code is right and this machine's transparent WebView2 shows nothing |
+
+That last row is why T4.4 is `in progress` and not `verified`. Its "Done when" is that the orb
+*appears*; a capture that cannot see it is not evidence that it appeared, and I am not reporting
+`verified` on the strength of the code being correct. The likely causes are the WebView2 transparency
+hack itself, or GPU compositing; the next step is a different renderer or `background_color` fallback,
+which is a decision (DEC-005 territory) rather than a bug fix.
+
+**Evidence.** `tests/dracula/test_orb_window.py` → **18 checks** (placement and clamping, the
+`min_size` and 118 px regressions, visibility, the page's entry points, the host loop's redraw
+avoidance, `appear`/`dismiss` being state-only so the hotkey thread never draws, and the observer
+firing with no HUD client). Full suite **1601 passed, 23 skipped, 0 failed**. `ruff check src tests
+scripts` → clean.
 
 **Evidence.** `uv run pytest -q` → **1582 passed, 23 skipped, 0 failed**. `uv run ruff check src tests
 scripts` → clean. `scripts/card_states.py` writes six PNGs: 320×240 (write), 320×272 (shell, red),

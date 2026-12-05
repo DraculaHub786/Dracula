@@ -79,11 +79,18 @@ def _force_foreground_windows() -> bool:
 
 
 def run_window(url: str, window_ref: dict[str, Any], title: str = "Jarvis", hidden: bool = False,
-               on_closing: Callable[[], bool] | None = None) -> None:
+               on_closing: Callable[[], bool] | None = None,
+               on_start: Callable[[], None] | None = None) -> None:
     """Blocks on the main thread until the window is closed.
 
     `on_closing` is asked before any close (the HUD's button, Alt+F4, the taskbar); returning False keeps the
     window, which is how closing becomes "hide and keep running". `hidden` starts without showing the window.
+
+    `on_start` runs once the web view's own loop is up, on a worker thread (T4.4). That ordering is the
+    point: pywebview reports the screen geometry only after `start`, and every window must already exist
+    before it, so anything that needs both - placing the orb, drawing its first frame - has to happen
+    here rather than before. It must not return until the app is closing, or pywebview treats the worker
+    as finished; the orb loop it runs is written to run forever.
     """
     # The web view opens a native Save As dialog for report downloads.
     webview.settings["ALLOW_DOWNLOADS"] = True
@@ -98,4 +105,7 @@ def run_window(url: str, window_ref: dict[str, Any], title: str = "Jarvis", hidd
     options: dict[str, Any] = {"private_mode": False, "storage_path": str(DATA_DIR / "webview")}
     if sys.platform == "win32":
         options["icon"] = str(ROOT / "assets" / "logo.ico")
+    if on_start is not None:
+        webview.start(on_start, **options)
+        return
     webview.start(**options)

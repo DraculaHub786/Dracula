@@ -353,6 +353,10 @@ class Hub:
         self.clients: set[WebSocket] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self._tasks: list[asyncio.Task[None]] = []
+        # T4.4: an in-process observer of every server message, so the orb window sees what the HUD
+        # sees without opening a second WebSocket. Called on the event loop, before any client is
+        # sent to, and never allowed to break a broadcast - an orb is a viewer, not a dependency.
+        self.on_message: Callable[[dict[str, Any]], None] | None = None
 
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
@@ -520,6 +524,15 @@ class Hub:
 
     async def broadcast(self, message: dict[str, Any]) -> None:
         self._track_reply(message)
+        # T4.4: the orb window is an in-process viewer rather than a second WebSocket client. It is
+        # told about every message *before* the early return below, so the orb keeps working when no
+        # HUD tab is open - which is the normal case for a background assistant. A failure here is
+        # logged and swallowed: an orb that cannot draw must not stop the assistant answering.
+        if self.on_message is not None:
+            try:
+                self.on_message(message)
+            except Exception:
+                log.debug("the orb observer failed", exc_info=True)
         if not self.clients:
             return
         data = json.dumps(message, default=str, ensure_ascii=False)

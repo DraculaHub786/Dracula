@@ -78,6 +78,11 @@ def main() -> None:
 
     window_ref: dict[str, Any] = {}
     background: dict[str, Any] = {"quitting": False, "told": False, "icon": None}
+    # T4.4: the orb lives in its own small always-on-top window, created here (before webview.start,
+    # which requires every window to exist first) and placed once the loop reports the screen size.
+    # `--no-window` skips it: that mode is for development, with no web view running at all.
+    orb_host: Any = None
+    orb_window: Any = None
 
     def window_control(action: str) -> None:
         win = window_ref.get("win")
@@ -158,6 +163,8 @@ def main() -> None:
 
     def summon() -> None:
         bring_forward()
+        if orb_host is not None:
+            orb_host.appear()  # the loop draws it; this only sets the state (see OrbHost.appear)
         hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="hotkey")))
 
     def kill() -> None:
@@ -195,7 +202,16 @@ def main() -> None:
             settings = Store(DB_PATH).get_settings()
             title = (settings.get("assistant_name") or "J.A.R.V.I.S").replace(".", "")
             hidden = args.background and background["icon"] is not None  # never hidden with no way to reach it
-            run_window(url, window_ref, title=title, hidden=hidden, on_closing=closing)
+            from .dracula.orb import OrbHost, OrbWindow
+
+            orb_window = OrbWindow(title)
+            # The screen is not known yet, so the window is created unplaced and moved by the loop;
+            # a failure leaves `available` False and the assistant still runs, without an orb.
+            orb_window.create(None, saved=_saved_orb_position(hub))
+            orb_host = OrbHost(orb_window, reduced_motion=_reduced_motion(settings))
+            hub.on_message = orb_host.on_event
+            run_window(url, window_ref, title=title, hidden=hidden, on_closing=closing,
+                       on_start=orb_host.run_forever)
     except KeyboardInterrupt:
         pass
     finally:
@@ -234,6 +250,49 @@ def _audit_verify(*, as_json: bool = False) -> int:
     if not report.intact:
         return 1
     return 0 if report.ok else 2
+
+
+def _saved_orb_position(hub: Hub) -> tuple[int, int] | None:
+    """The orb's remembered position, or None if it has never been moved.
+
+    Stored in the settings kv area rather than as a setting proper: it is not something a user
+    chooses, it is something the window happens to know, and putting it in Settings would add a key
+    every validation path has to learn. A malformed value is treated as "never moved" rather than
+    raising, because a bad two numbers must not stop the window opening.
+    """
+    try:
+        saved = hub.store.kv("orb_position")
+    except Exception:
+        logging.getLogger("jarvis").debug("could not read the remembered orb position", exc_info=True)
+        return None
+    x, y = saved.get("x"), saved.get("y")
+    if isinstance(x, int) and isinstance(y, int):
+        return x, y
+    return None
+
+
+def _reduced_motion(settings: dict[str, Any]) -> bool:
+    """Whether the orb should draw without animation: the user's setting, or the operating system's.
+
+    Two sources because either is a real reason to stop moving things: a person who ticked "reduce
+    motion" in Dracula's settings, and a person who set that preference in Windows and expects every
+    app to honour it.
+    """
+    configured = settings.get("reduce_motion")
+    if isinstance(configured, bool):
+        return configured
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Control Panel\Desktop\WindowMetrics") as key:
+                # "MinAnimate" is 0 when the user has asked Windows not to animate windows.
+                value, _ = winreg.QueryValueEx(key, "MinAnimate")
+                return str(value) == "0"
+        except OSError:
+            return False
+    return False
 
 
 def _toggle_max(win: Any, ref: dict[str, Any]) -> None:

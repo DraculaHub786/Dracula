@@ -17,12 +17,13 @@ import io
 
 from PIL import Image
 
-from . import card, card_actions, card_render, motion, position, render, spec
+from . import card, card_actions, card_render, motion, position, render, spec, window
 from .spec import LOOKS, OrbState, scaled_size
+from .window import OrbHost, OrbWindow
 
 __all__ = [
-    "LOOKS", "OrbState", "card", "card_actions", "card_render", "compose", "compose_card", "motion",
-    "position", "render", "rendering", "size_for", "spec",
+    "LOOKS", "OrbHost", "OrbState", "OrbWindow", "card", "card_actions", "card_render", "compose",
+    "compose_card", "motion", "position", "render", "rendering", "size_for", "spec", "window",
 ]
 
 # `rendering` is the same function as `render.render`, exported under a name that cannot shadow the
