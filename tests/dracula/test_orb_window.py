@@ -341,3 +341,160 @@ def test_dismissing_clears_an_error_so_the_next_summon_is_clean():
     host.appear()
     host.tick()
     assert host.controller.state == "idle"
+
+
+# -- the orb leaves the screen again ---------------------------------------------------------------
+
+
+class Clock:
+    """A clock a test can move, so the 8 s rule is proved without an 8 s sleep.
+
+    `OrbHost` takes its clock from `time.monotonic` in the app and never overrides it, so nothing
+    about production timing is faked here - only the test's view of it.
+    """
+
+    def __init__(self, at: float = 1000.0) -> None:
+        self.at = at
+
+    def __call__(self) -> float:
+        return self.at
+
+    def advance(self, seconds: float) -> None:
+        self.at += seconds
+
+
+def _host_at(clock: Clock) -> tuple[window.OrbHost, FakeWindow]:
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host._clock = clock
+    return host, fake
+
+
+def test_a_finished_orb_leaves_the_screen_after_eight_seconds_of_quiet():
+    """Regression: `OrbHost.dismiss` had **no caller**, so the orb never went away by itself.
+
+    The plan's follow-up window is explicit - it scales away after 8 s of inactivity. Nothing
+    implemented that, so summoning the orb put a permanent widget over whatever the user was doing,
+    dismissable only by a hotkey nobody had told them about.
+    """
+    clock = Clock()
+    host, fake = _host_at(clock)
+    host.appear()
+    host.tick()
+    assert fake.frames[-1][0] == "idle"
+
+    clock.advance(window.IDLE_DISMISS_S + 0.1)
+    host.tick()
+
+    assert host.controller.state == "hidden"
+
+
+def test_the_dismissed_orb_is_actually_drawn_as_hidden():
+    """Changing the state is not enough: the window must be told, or the orb stays on screen."""
+    clock = Clock()
+    host, fake = _host_at(clock)
+    host.appear()
+    host.tick()
+
+    clock.advance(window.IDLE_DISMISS_S + 0.1)
+    host.tick()
+
+    assert fake.frames[-1][0] == "hidden", "the window must be told to stop drawing the orb"
+
+
+def test_the_orb_stays_before_the_eight_seconds_are_up():
+    """The rule is a timeout, not an immediate hide: 7.9 s of quiet must still show the orb."""
+    clock = Clock()
+    host, _ = _host_at(clock)
+    host.appear()
+    host.tick()
+
+    clock.advance(window.IDLE_DISMISS_S - 0.1)
+    host.tick()
+
+    assert host.controller.state == "idle"
+
+
+def test_the_quiet_timer_restarts_when_a_new_dismissable_state_appears():
+    """8 s of quiet, not 8 s since the summon. A second face earns its own 8 s.
+
+    Both states here must be dismissable, or the test proves nothing: an earlier version used
+    `thinking`, which is *never* dismissed, and failed - correctly. `error` is chosen because it is
+    the state where an 8 s timeout is most useful: the user has seen the failure and the orb should
+    get out of the way.
+    """
+    clock = Clock()
+    host, _ = _host_at(clock)
+    host.appear()
+    host.tick()
+
+    clock.advance(6.0)
+    host.on_event({"type": "error", "message": "boom"})
+    host.tick()
+    clock.advance(6.0)  # 12 s since the summon, but only 6 s of `error`
+    host.tick()
+    assert host.controller.state == "error"
+
+    clock.advance(3.0)  # 9 s of quiet error
+    host.tick()
+    assert host.controller.state == "hidden"
+
+
+@pytest.mark.parametrize("event,expected", [
+    ({"type": "voice.session", "state": "listening"}, "listening"),
+    ({"type": "state", "state": "thinking"}, "thinking"),
+    ({"type": "tool.start", "index": 0, "total": 2}, "acting"),
+    ({"type": "voice.session", "state": "handoff"}, "handoff"),
+    ({"type": "notice", "kind": "handoff"}, "handoff"),
+])
+def test_work_in_progress_and_a_request_for_the_user_are_never_dismissed(event, expected):
+    """Only an orb with nothing left to say may leave.
+
+    `handoff` is the important one: it means "your turn", and hiding it after 8 s would take the
+    prompt away from the person it is addressed to. The working states are the same argument - a
+    thinking or listening orb that vanished mid-task would look like a crash.
+    """
+    clock = Clock()
+    host, _ = _host_at(clock)
+    host.on_event(event)
+    host.tick()
+
+    clock.advance(window.IDLE_DISMISS_S * 10)
+    host.tick()
+
+    assert host.controller.state == expected
+
+
+def test_an_approval_is_never_dismissed_however_long_the_person_takes():
+    """The one that matters most: a decision left unanswered must stay on screen.
+
+    Dismissing it would clear `pending` (`OrbController.hide` does) and take away both the question
+    and the arguments it was asking about, while the run waited for an answer forever.
+    """
+    clock = Clock()
+    host, fake = _host_at(clock)
+    host.on_event(_approval())
+    host.tick()
+
+    clock.advance(window.IDLE_DISMISS_S * 100)
+    host.tick()
+
+    assert host.controller.state == "awaiting_approval"
+    assert host.controller.pending is not None
+    assert fake.cards == ["a1"], "the card must not be redrawn or replaced"
+
+
+def test_a_hidden_orb_does_not_dismiss_itself_repeatedly():
+    """`hidden` is not in `DISMISSABLE`, so the rule is inert once it has fired."""
+    clock = Clock()
+    host, fake = _host_at(clock)
+    host.appear()
+    host.tick()
+    clock.advance(window.IDLE_DISMISS_S + 0.1)
+    host.tick()
+    drawn = len(fake.frames)
+
+    clock.advance(window.IDLE_DISMISS_S * 5)
+    host.tick()
+
+    assert len(fake.frames) == drawn, "a hidden orb has nothing left to dismiss"

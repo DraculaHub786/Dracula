@@ -52,6 +52,13 @@ log = logging.getLogger("jarvis.orb")
 # How often the orb repaints while it is on screen. The plan asks for 60 fps; 16 ms is that.
 FRAME_INTERVAL_S = 1 / 60
 
+# The plan's follow-up window: an orb that has finished something scales away after 8 s of quiet.
+# Only terminal states dismiss. `listening`, `thinking`, `acting` and `speaking` are work in progress,
+# and `awaiting_approval` and `handoff` are waiting on a person - hiding any of those would take the
+# screen away mid-task or while somebody is deciding, which is the opposite of helpful.
+IDLE_DISMISS_S = 8.0
+DISMISSABLE: frozenset[OrbState] = frozenset({"idle", "success", "error"})
+
 # The web view's own scale. `screens[0].dpi` is available, but 1.0 matches what the renderer assumes
 # unless something better is known; a wrong DPI makes the orb blurry, not wrong-sized.
 DEFAULT_DPI = 1.0
@@ -479,6 +486,11 @@ class OrbHost:
         # and so it is redrawn when the request changes, which is what a second approval needs.
         self._drawn_card: str | None = None
         self._started_at = time.monotonic()
+        # When the current dismissable state first appeared, or None. Reset whenever the state
+        # changes, so the 8 s is quiet time rather than total uptime.
+        self._quiet_since: float | None = None
+        # Injectable so a test can move time without sleeping; the app never passes it.
+        self._clock = time.monotonic
 
     def on_event(self, message: dict) -> OrbState:
         """Handle one server message. Returns the state it produced."""
@@ -509,6 +521,8 @@ class OrbHost:
         state the window failed to draw is retried rather than remembered as done. The level is
         compared too: a listening orb whose microphone level moved is a different picture.
         """
+        if self._should_dismiss(self.controller.state):
+            self.controller.hide()
         pending = self.controller.pending
         state = self.controller.state
         level = round(self.controller.level, 2)
@@ -534,14 +548,26 @@ class OrbHost:
             # squeezed into a rectangle the shape of a dismissed question.
             self._drawn_card = None
             force = True
+        if state != self._drawn_state:
+            self._quiet_since = self._clock() if state in DISMISSABLE else None
         if not force and state == self._drawn_state and level == self._drawn_level:
             return
-        elapsed = time.monotonic() - self._started_at
+        elapsed = self._clock() - self._started_at
         self.window.render(state, level=level, step=self._step,
                            reduced_motion=self.reduced_motion, t=elapsed)
         self.controller.mark_drawn()
         self._drawn_state = state
         self._drawn_level = level
+
+    def _should_dismiss(self, state: OrbState) -> bool:
+        """Whether this state has been quiet long enough to scale away.
+
+        Never dismisses an approval or a handoff: those exist precisely because the orb needs to
+        stay on screen until a person answers. Never dismisses `hidden`, which is already gone.
+        """
+        if state not in DISMISSABLE or self._quiet_since is None:
+            return False
+        return (self._clock() - self._quiet_since) >= IDLE_DISMISS_S
 
     def run_forever(self, *, max_seconds: float | None = None) -> None:
         """The loop the web view calls once its event loop is running.
