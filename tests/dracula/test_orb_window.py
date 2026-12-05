@@ -1,9 +1,12 @@
 """The orb's window and its wiring to the gateway (T4.4).
 
 What can be proved without a display is proved here. What cannot - that the window appears on a real
-screen, that it is transparent, that showing it does not steal focus from the app the user is typing
-into - is recorded in `STATUS.md` as a manual check, because a test that fakes a web view would only
-prove the fake works.
+screen with the right pixels, and that showing it does not steal focus from the app the user is
+typing into - was measured against the live window with `PrintWindow` and recorded in `STATUS.md`,
+because a test that fakes a web view would only prove the fake works.
+
+One gap that measurement found is pinned here: the window could draw an `error` face that the state
+machine could never select, so the orb reported "idle" about a run that had just failed.
 """
 
 from __future__ import annotations
@@ -208,3 +211,52 @@ def test_a_broken_observer_does_not_stop_a_broadcast():
 
     hub.on_message = explode
     asyncio.run(hub.broadcast({"type": "notice", "level": "info", "message": "hi"}))  # must not raise
+
+
+# -- the error state, which the window could draw but the controller could not reach ---------------
+
+
+def test_a_failed_run_shows_the_error_face_rather_than_idle():
+    """Regression, found by capturing the live window: `error` was unreachable.
+
+    `spec.LOOKS` draws it and `visible_for` would show it, but `on_event` handled `kind == "error"`
+    by clearing `_run` alone, so the orb fell back to `idle` - "nothing to report" about a run that
+    had just failed.
+    """
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.appear()
+    host.on_event({"type": "state", "state": "thinking"})
+    host.on_event({"type": "error", "message": "the tool crashed"})
+    assert host.controller.state == "error"
+    host.tick()
+    assert fake.frames[-1][0] == "error"
+
+
+def test_an_error_outranks_a_run_still_in_flight():
+    """A fault is about the run that just ended, so a stale run flag must not mask it."""
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event({"type": "state", "state": "thinking"})
+    host.on_event({"type": "error", "message": "boom"})
+    assert host.controller.state == "error"
+
+
+def test_new_activity_clears_the_error_face():
+    """An error is not sticky forever: the next real thing that happens replaces it."""
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event({"type": "error", "message": "boom"})
+    assert host.controller.state == "error"
+    host.on_event({"type": "voice.session", "state": "listening"})
+    assert host.controller.state == "listening"
+
+
+def test_dismissing_clears_an_error_so_the_next_summon_is_clean():
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event({"type": "error", "message": "boom"})
+    host.dismiss()
+    host.appear()
+    host.tick()
+    assert host.controller.state == "idle"
