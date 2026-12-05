@@ -44,11 +44,15 @@ def precedence(flags: dict[str, object]) -> OrbState:
     """The orb state from the independent inputs, by the order in the module docstring.
 
     A fault outranks everything, including a run in flight: if the last thing that happened was an
-    error, showing "thinking" would be a lie about a run that has already failed. A run in flight
-    then wins over the rest, because it is the only group that describes work in progress.
+    error, showing "thinking" would be a lie about a run that has already failed. A completed run
+    outranks the rest for the same reason - it describes what the last run *did*, and a breathing
+    idle face would say "nothing happened" about something that just did. A run in flight then wins
+    over the rest, because it is the only group that describes work in progress.
     """
     if flags.get("error"):
         return "error"
+    if flags.get("success"):
+        return "success"
     run = flags.get("run")
     if isinstance(run, str) and run in RUN_STATES:
         return run  # type: ignore[return-value]
@@ -91,6 +95,13 @@ class OrbController:
     # can reach that state - which, before this flag existed, it could not: the `error` branch below
     # only cleared `_run`, so the orb fell back to `idle` and reported nothing was wrong.
     _error: bool = False
+    # The run finished successfully. `spec.LOOKS` draws a `success` face with a check glyph and the
+    # label DONE, and `visible_for` would show it - but before this flag existed nothing could ever
+    # select it: `precedence` had no branch for it and `on_event` never set it, so a run that worked
+    # fell straight back to `idle` and the orb said "nothing to report" about a job well done. The
+    # same shape as the `_error` flag two lines up, and found the same way: by asking which producer
+    # can reach the state the renderer knows how to draw.
+    _success: bool = False
 
     def on_event(self, message: dict) -> OrbState:
         """Handle one server message. Returns the state after handling.
@@ -108,6 +119,7 @@ class OrbController:
             if state == "listening":
                 self._listening = True
                 self._error = False
+                self._success = False
                 self._arm(now)
             elif state in ("ended", "final"):
                 self._listening = False
@@ -131,10 +143,12 @@ class OrbController:
             self._run = run if run in RUN_STATES else ""
             if self._run:
                 self._error = False
+                self._success = False
                 self._arm(now)
         elif kind == "tool.start":
             self._run = "acting"
             self._error = False
+            self._success = False
             self.step = (int(message.get("index") or 0), int(message.get("total") or 1))
             self._arm(now)
         elif kind == "tool.end":
@@ -143,6 +157,7 @@ class OrbController:
             self._run = "awaiting_approval"
             # A request for a decision is new activity, and it outranks a fault from an earlier run.
             self._error = False
+            self._success = False
             # A request without an id cannot be answered, and it is not ours to invent one for: the
             # orchestrator's `resolve_approval` looks the id up, so a made-up id would be refused on
             # the way back. The run state is still set - the orb should say "waiting for you" even if
@@ -163,14 +178,20 @@ class OrbController:
             self._handoff = True
             self._arm(now)
         elif kind == "assistant.done":
+            # A run that reaches here succeeded - `error` is a separate message and clears this flag
+            # on the way past. Setting it is the whole point: without it the orb fell straight back
+            # to `idle` after every successful job, so the check-mark face was never drawn.
             self._run = ""
             self._handoff = False
+            self._success = True
+            self._arm(now)
         elif kind == "error":
             # The run is over and it did not succeed. Clearing `_run` alone dropped the orb back to
             # `idle`, which says "nothing to report" about a run that has just failed.
             self._run = ""
             self._handoff = False
             self._error = True
+            self._success = False
             self._arm(now)
 
         self.state = self._resolve()
@@ -197,6 +218,7 @@ class OrbController:
         self._listening = False
         self._handoff = False
         self._error = False
+        self._success = False
         self.level = 0.0
         self.step = None
         self.wake_at = None
@@ -216,6 +238,7 @@ class OrbController:
     def _resolve(self) -> OrbState:
         flags = {
             "error": self._error,
+            "success": self._success,
             "run": self._run,
             "handoff": self._handoff,
             "speaking": self._speaking,

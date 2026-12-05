@@ -334,6 +334,57 @@ def test_new_activity_clears_the_error_face():
     assert host.controller.state == "listening"
 
 
+def test_a_successful_run_shows_the_check_mark_rather_than_idle():
+    """Regression: `success` was unreachable, so a run that worked said "nothing happened".
+
+    `spec.LOOKS` draws a `success` face - a check glyph and the label DONE - and `visible_for` would
+    have shown it. But `precedence` had no branch for it and `on_event` never set a flag, so
+    `assistant.done` cleared the run and the orb fell back to breathing `idle`. The same defect as
+    `error` had, found the same way: by asking which producer can reach the state the renderer knows
+    how to draw.
+    """
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event({"type": "state", "state": "thinking"})
+    host.on_event({"type": "assistant.done"})
+
+    assert host.controller.state == "success"
+    host.tick()
+    assert fake.frames[-1][0] == "success"
+
+
+def test_a_failure_after_a_success_shows_the_failure_not_the_check_mark():
+    """Success must not be sticky: it describes one run, not the assistant's mood."""
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event({"type": "assistant.done"})
+    assert host.controller.state == "success"
+
+    host.on_event({"type": "error", "message": "the next run failed"})
+    assert host.controller.state == "error"
+
+
+def test_new_activity_clears_the_success_face():
+    """A stale check mark must not survive into the next run."""
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event({"type": "assistant.done"})
+    assert host.controller.state == "success"
+
+    host.on_event({"type": "state", "state": "thinking"})
+    assert host.controller.state == "thinking"
+
+
+def test_dismissing_clears_a_success_so_the_next_summon_is_clean():
+    fake = FakeWindow()
+    host = window.OrbHost(fake)
+    host.on_event({"type": "assistant.done"})
+    host.dismiss()
+    host.appear()
+    host.tick()
+    assert host.controller.state == "idle"
+
+
 def test_dismissing_clears_an_error_so_the_next_summon_is_clean():
     fake = FakeWindow()
     host = window.OrbHost(fake)
