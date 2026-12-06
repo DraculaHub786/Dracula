@@ -265,6 +265,13 @@ class OrbWindow:
         self.available = False
         self.state: OrbState = "hidden"
         self._saved: tuple[int, int] | None = None
+        # Where to report a position worth keeping. Injected rather than imported so this class
+        # stays free of the database - the entry point supplies the writer. **Without this the
+        # remembered-position feature did nothing at all**: every read path was built and tested,
+        # and nothing ever wrote `orb_position`, so `load_box` always received `None` and placed
+        # the orb at the default corner as if it had never been moved. `position.moved` had three
+        # tests and no callers, which was the tell.
+        self.on_move: Any = None
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -314,6 +321,60 @@ class OrbWindow:
             return False
         self.available = self.window is not None
         return self.available
+
+    def remember(self) -> tuple[int, int] | None:
+        """Report the window's current position for keeping, if it is worth keeping.
+
+        Returns the stored point, or None when there was nothing to store. Called after a move
+        rather than from `reposition`: the loop re-places the window on every start, and saving then
+        would rewrite the store with the default corner before the user had touched anything.
+
+        `position.moved` is what decides "worth keeping". A click is a zero-pixel drag and some
+        window managers report a one-pixel wobble on a double-click; saving either would overwrite a
+        deliberate position with wherever a click happened to land.
+        """
+        if not self.available or self.on_move is None:
+            return None
+        try:
+            current = (int(self.window.x), int(self.window.y))
+        except Exception:
+            log.debug("the orb window has no position to remember yet", exc_info=True)
+            return None
+        if self._saved is not None and not placement.moved(self._saved, current):
+            return None
+        self._saved = current
+        try:
+            self.on_move(*current)
+        except Exception:
+            # A failed write must not take down the window: the orb is still in the right place for
+            # this session, it simply will not remember it.
+            log.warning("could not remember the orb position", exc_info=True)
+            return None
+        return current
+
+    def reset_position(self, screen: Any) -> tuple[int, int] | None:
+        """Put the orb back in its default corner and keep it there, the way a double-click should.
+
+        The escape hatch for the one failure this feature can create: a remembered position that
+        clamps somewhere unhelpful, with no drag handle to recover it by.
+        """
+        if not self.available or screen is None:
+            return None
+        try:
+            side = scaled_size(self.dpi, "listening")
+            width, height = self.size() or (side, side)
+            x, y = placement.default_box(screen_rect(screen), max(width, MIN_WIDTH_PX), height)
+            self.window.move(x, y)
+        except Exception:
+            log.debug("the orb could not be moved back to its default corner", exc_info=True)
+            return None
+        self._saved = (x, y)
+        if self.on_move is not None:
+            try:
+                self.on_move(x, y)
+            except Exception:
+                log.warning("could not remember the reset orb position", exc_info=True)
+        return x, y
 
     def reposition(self, screen: Any) -> None:
         """Move the window to its remembered spot, once the screen geometry is known.

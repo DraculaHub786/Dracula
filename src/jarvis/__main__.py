@@ -228,6 +228,13 @@ def main() -> None:
             from .dracula.orb import OrbHost, OrbWindow
 
             orb_window = OrbWindow(title)
+            # **The other half of the round trip.** `_saved_orb_position` reads `orb_position` and
+            # nothing ever wrote it, so the remembered-position feature always found None and placed
+            # the orb at the default corner as if it had never been moved - `position.moved` had
+            # three tests and no caller, which is the tell. The writer is injected rather than
+            # imported so `window.py` stays free of the database.
+            orb_window.on_move = _orb_position_writer(hub)
+            
             # The screen is not known yet, so the window is created unplaced and moved by the loop;
             # a failure leaves `available` False and the assistant still runs, without an orb.
             orb_window.create(None, saved=_saved_orb_position(hub))
@@ -312,6 +319,23 @@ def _saved_orb_position(hub: Hub) -> tuple[int, int] | None:
     if isinstance(x, int) and isinstance(y, int):
         return x, y
     return None
+
+
+def _orb_position_writer(hub: Hub) -> Callable[[int, int], None]:
+    """The save half of the orb's position, as a callable `OrbWindow.remember` can call.
+
+    Kept beside `_saved_orb_position` and written the same way - one `kv` patch - so the shape that
+    is written is the shape that is read. A failure is logged and swallowed: the orb is still in the
+    right place for this session, it just will not be remembered next time, and a database error
+    must not take down the window.
+    """
+    def write(x: int, y: int) -> None:
+        try:
+            hub.store.kv("orb_position", {"x": int(x), "y": int(y)})
+        except Exception:
+            logging.getLogger("jarvis").warning(
+                "could not save the orb position", exc_info=True)
+    return write
 
 
 def _reduced_motion(settings: dict[str, Any]) -> bool:
