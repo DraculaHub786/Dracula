@@ -4,9 +4,15 @@ Both typing tools already carried a guard before this task; their descriptions s
 was missing was any test that the guard works, which meant the promise rested on reading the
 code correctly. This file pins the behaviour.
 
-`browser_type` decides in JavaScript (`_FIELD_CHECK_JS`) because the field's attributes only
-exist in the page. Rather than mock Playwright, the test runs the same JS in node - the
-regexes are the thing under test, and running the real source is stronger than a copy of it.
+`browser_type` decides in JavaScript because the field's attributes only exist in the page.
+Rather than mock Playwright, the test runs the same JS in node - the regexes are the thing under
+test, and running the real source is stronger than a copy of it.
+
+**The rules now live in `extension/field_guard.js` and only there.** This file used to import a
+private `_FIELD_CHECK_JS` from `browser.py`; keeping that copy next to the extension's would have
+let the two drift, and a security rule that exists twice is a security rule that is wrong once. So
+`browser.py` now composes the extension's file into the expression Playwright evaluates, and this
+test exercises exactly that composition - meaning it fails if either half is broken.
 """
 
 from __future__ import annotations
@@ -17,7 +23,7 @@ import subprocess
 
 import pytest
 
-from jarvis.tools.browser import _FIELD_CHECK_JS
+from jarvis.tools.browser import field_check_script
 from jarvis.tools.computer import _is_password
 
 NODE = shutil.which("node")
@@ -45,21 +51,23 @@ FIELDS = [
 
 
 def _run_field_check(field: dict[str, str], field_id: int) -> str:
-    """Evaluate _FIELD_CHECK_JS in node against a fake element carrying these attributes.
+    """Evaluate the real guard in node against a fake element carrying these attributes.
 
-    The fake needs `getAttribute` because the real JS reads `aria-label` through it; a plain
-    object literal would throw, which is how the first version of this test failed.
+    The fake needs a general `getAttribute` because the guard reads `name`, `autocomplete`,
+    `aria-label` and `placeholder` through it. An earlier version answered only for `aria-label`,
+    which was enough for the old private copy of the regexes but not for the shared guard - the
+    fake has to be as complete as the thing it stands in for, or it tests the fake.
     """
     script = f"""
 const attrs = {json.dumps(field)};
 const el = Object.assign({{}}, attrs, {{
+  labels: [],
   getAttribute(name) {{
-    if (name === 'aria-label') return attrs['aria-label'] || null;
-    return null;
+    return Object.prototype.hasOwnProperty.call(attrs, name) ? String(attrs[name]) : null;
   }},
 }});
-const fn = {_FIELD_CHECK_JS};
-process.stdout.write(fn(el));
+const fn = {field_check_script()};
+process.stdout.write(String(fn(el)));
 """
     result = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20,
                             check=True)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field
@@ -63,20 +64,38 @@ _SNAPSHOT_JS = r"""
 
 # SEC-11: fields Jarvis refuses to fill.
 #
-# `type=password` is the common case but not the only one: a page can ask for a password in a
-# `type=text` field, and browsers expose that through `autocomplete` and the field's name. The
-# name check is last so a payment or one-time-code field gets its specific message first.
-_FIELD_CHECK_JS = r"""
-(el) => {
-  const blob = [el.type, el.name, el.id, el.autocomplete, el.getAttribute('aria-label'), el.placeholder]
-    .filter(Boolean).join(' ').toLowerCase();
-  if (el.type === 'password') return 'password';
-  if (/one.?time|otp|verification.?code|2fa|passcode|\bssn\b|social.?security|passport/.test(blob)) return 'secret';
-  if (/\bcc-|card.?number|cardnumber|cvv|cvc|security.?code|iban|routing|account.?number/.test(blob)) return 'payment';
-  if (/(^|[^a-z])(passphrase|password|passwd|passw|pwd)([^a-z]|$)/.test(blob)) return 'password';
-  return '';
-}
-"""
+# **One classifier, not two.** `extension/field_guard.js` is the canonical description of what a
+# field *is*, and the browser extension injects that same file. Keeping a second regex table here
+# would let the two drift: the day one is tightened the other stays loose, and a field this tool
+# refuses would become typeable through the extension - or the reverse, which is a leak. So this
+# module reads the extension's file and injects it, and `tests/dracula/test_extension.py` asserts
+# that no second copy exists.
+#
+# The extension's file is a classic script (MV3 content scripts are not modules), so it installs
+# itself on `globalThis.Dracula` when evaluated. Composing it into the function Playwright is given
+# keeps the call shape the element handle needs while leaving the rules in exactly one place.
+GUARD_SOURCE = Path(__file__).resolve().parents[3] / "extension" / "field_guard.js"
+
+
+def field_check_script() -> str:
+    """The Playwright expression that classifies one element using the shared guard.
+
+    Read on every call rather than cached, because the file is small and a stale copy of a security
+    rule is the one kind of caching bug this file cannot afford. A missing file is a hard error: the
+    alternative is to fall back to "no guard", which would type into a password field.
+    """
+    try:
+        source = GUARD_SOURCE.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ToolError(f"The field guard is missing at {GUARD_SOURCE}; refusing to type anywhere.") from exc
+    return (
+        "(el) => {\n"
+        + source
+        + "\nconst g = globalThis.Dracula && globalThis.Dracula.fieldGuard;\n"
+        + "if (!g) throw new Error('field guard did not install');\n"
+        + "return g.classify(g.attributesOf(el));\n"
+        + "}"
+    )
 
 
 async def _ensure() -> Any:
@@ -256,7 +275,7 @@ async def browser_type(a: TypeArgs) -> dict:
         target = _locator(page, a.ref)
         if await target.count() == 0:
             raise ToolError(f"No element {a.ref} on this page. Take a new browser_snapshot.")
-        kind = await _guard(target.evaluate(_FIELD_CHECK_JS), "Checking the field")
+        kind = await _guard(target.evaluate(field_check_script()), "Checking the field")
         if kind:
             # NeedsUser, not ToolError: this is a handover, not a failure (T4.1). The orchestrator
             # shows it as `handoff` ("your turn"), which stays until the person acts, because the

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Dracula",
+  "version": "0.1.0",
+  "description": "Lets Jarvis read and act on a page you explicitly allowed.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsJONvN4WqYVbk0IwQBm6FxK6RJ6H09ygMdk2QOtciwMctGr3hylip9eNfY8JmwbcwlSaQ7NP9FBN4j3zTYuEeUTbWpqMM1uV+UCQ9LDdTkEipVmONUzaDgCUW6UsyR8b0Hj+Urg2nbA6x7XZLNKmjxnJUfio5IxF03kqnq/blQyF50Ce3l5KX+3T1GccZ0B3HU7lAv+rYSMQ899q/pgY0/y/TBgGJC/5lnJuSPNp9dch69kiDX5naKcNMLM/tlmMpw7c7xgwyrLiMIiCQYYmi6LQWVoAdz6OyVklcUdTDoZqGSK2pfkQhRNS3BotLvgTcWCqrIT3LJ3Qdm/OF6GIPwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging", "scripting", "tabs", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Dracula"
+  }
+}
