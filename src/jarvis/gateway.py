@@ -321,6 +321,11 @@ class Hub:
         self.ha = None
         self.telegram = None
 
+        # T5.2: the bridge the browser extension's native host connects to. Created in start(), so
+        # constructing a Hub in a test never binds a port. None until then, which every browser tool
+        # reads as "no browser connected" rather than an error.
+        self.browser_bridge: Any = None
+
         self.mcp = McpManager()
         self.mcp.on_change = self.broadcast_integrations
         self._trainer: voice_training.Trainer | None = None
@@ -370,6 +375,8 @@ class Hub:
         await self.mcp.sync(settings.get("mcp_servers") or {})
         self._apply_wake(settings)
 
+        await self._start_browser_bridge()
+
         self.clipboard.start()
         self.timers.start()
         self._tasks.append(asyncio.create_task(self.scheduler.run_loop()))
@@ -377,6 +384,39 @@ class Hub:
         self._init_routines()
         self._register_agent_runner()
         self._init_integrations(settings)
+
+    async def _start_browser_bridge(self) -> None:
+        """Open the port the extension's native host connects to, and route what arrives.
+
+        A failure is logged and swallowed. A browser integration that cannot start must not stop
+        Jarvis answering questions; the tools then say "no browser connected", which is the same
+        sentence a closed browser gives and true in both cases.
+        """
+        from .dracula.browser.bridge import Bridge, token_path_for
+
+        try:
+            bridge = Bridge(self._on_extension_message, token_path_for(DATA_DIR))
+            await bridge.start()
+        except OSError as exc:
+            log.warning("the browser bridge could not start: %s", exc)
+            return
+        self.browser_bridge = bridge
+        tool_context.set_browser_bridge(bridge)
+
+    async def _on_extension_message(self, message: dict[str, Any]) -> None:
+        """What the extension says unasked: `hello`, and its own errors.
+
+        `hello` is how the core learns which extension version is live. A worker-level `error` is the
+        extension reporting on itself - a payload it could not send, a tab that vanished - and belongs
+        in the log rather than in the chat.
+        """
+        if str(message.get("type") or "") == "hello":
+            log.info("browser extension connected, version %s", message.get("version"))
+            await self.broadcast_integrations()
+            return
+        if message.get("reason") == "core_not_running":
+            return  # the host's own explanation; it has already logged this on its side
+        log.warning("the browser extension reported: %s", json.dumps(message, default=str)[:300])
 
     def _register_agent_runner(self) -> None:
         from collections.abc import Awaitable
@@ -493,6 +533,10 @@ class Hub:
         await asyncio.to_thread(self.wake.stop)
         await self.mcp.aclose()
         await browser_tools.shutdown()
+        if self.browser_bridge is not None:
+            await self.browser_bridge.stop()
+            self.browser_bridge = None
+            tool_context.set_browser_bridge(None)
         await self.router.aclose()
         self.store.close()
 

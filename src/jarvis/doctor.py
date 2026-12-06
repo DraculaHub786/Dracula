@@ -201,6 +201,24 @@ def _trash() -> Result:
     return OK, f"deletions go to the {host.TRASH_NAME}"
 
 
+def _browser_extension() -> Result:
+    """Whether Chrome could launch Dracula's native host, which is what browser control needs.
+
+    Read-only, and read from the places Chrome reads: the manifest on disk plus the registry key (or
+    on Linux the config directory). `register.status()` owns that knowledge so this check and the
+    `register` command cannot disagree about what "registered" means.
+    """
+    from .dracula.browser import register
+
+    status = register.status()
+    if status["registered"] and status["present"]:
+        return OK, f"{status['host']} registered, extension {status['extension_id']}"
+    if status["present"] and not status["registered"]:
+        return WARN, "the host manifest exists but Chrome is not pointed at it - run: python -m jarvis.dracula.browser.register register"
+    return WARN, ("the browser extension is not set up. Load extension/ as an unpacked extension in "
+                  "Chrome, then run: python -m jarvis.dracula.browser.register register")
+
+
 CHECKS: list[tuple[str, Callable[[], Result]]] = [
     ("System", _platform),
     ("Tools", _tools),
@@ -220,6 +238,7 @@ CHECKS: list[tuple[str, Callable[[], Result]]] = [
     ("Accessibility", _accessibility),
     ("Global hotkeys", _hotkeys),
     ("Trash", _trash),
+    ("Browser extension", _browser_extension),
 ]
 
 _MARK = {OK: "PASS", WARN: "WARN", FAIL: "FAIL", SKIP: "SKIP"}
