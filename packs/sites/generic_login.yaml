@@ -1,0 +1,17 @@
+# A generic username/password form, for login-wall detection and handoff. The password selector
+# exists so a flow can identify the field and stop; `find` never reads its value.
+name: generic_login
+url: https://example.com/login
+domains: [example.com]
+elements:
+  username:
+    - {autocomplete: username}
+    - {label: Email or username}
+    - {css: 'input[type="email"]'}
+  password:
+    - {autocomplete: current-password}
+    - {label: Password}
+    - {css: 'input[type="password"]'}
+  submit:
+    - {role: {role: button, name: Sign in}}
+    - {text: Sign in}

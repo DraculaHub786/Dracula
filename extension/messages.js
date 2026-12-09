@@ -32,6 +32,7 @@
   /** Every command this router will run, with the arity and argument names it requires. */
   const COMMANDS = Object.freeze({
     snapshot: { effect: 'snapshot', args: [] },
+    find: { effect: 'find', args: ['selector'] },
     click: { effect: 'click', args: ['ref'] },
     type: { effect: 'type', args: ['ref', 'text'] },
     read_field: { effect: 'read_field', args: ['ref'] },
@@ -72,6 +73,8 @@
     switch (message.command) {
       case 'snapshot':
         return actions.snapshot({ limit: message.limit });
+      case 'find':
+        return actions.find(message.selector);
       case 'click':
         return actions.click(message.ref);
       case 'type':

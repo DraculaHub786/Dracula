@@ -54,6 +54,60 @@
   }
 
   /**
+   * Resolve one strategy from a site pack to a ref, without reading the element's value.
+   *
+   * The selector kinds are the pack's: role + accessible name, semantic attributes, short
+   * structural CSS, or text. This is the only place selectors are resolved; a pack's YAML is data,
+   * but the matching lives here so a selector cannot mean different things in different callers.
+   */
+  function find(strategy) {
+    const selector = strategy && typeof strategy === 'object' ? strategy : {};
+    const kind = String(selector.kind || '');
+    const wanted = String(selector.value == null ? '' : selector.value).trim();
+    const wantedName = String(selector.name == null ? '' : selector.name).trim();
+    if (!kind || !wanted) return refuse(OUTCOME.NOTHING, 'bad selector');
+
+    const refs = Dracula.refs;
+    const all = Array.from(root.document.querySelectorAll('*'));
+    const norm = (value) => String(value || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const target = norm(wanted);
+    let candidates = [];
+
+    if (kind === 'role') {
+      const targetName = norm(wantedName);
+      candidates = all.filter((candidate) => {
+        if (norm(refs.roleOf(candidate)) !== target) return false;
+        return !targetName || norm(refs.nameOf(candidate)) === targetName;
+      });
+    } else if (kind === 'label') {
+      candidates = all.filter((candidate) => {
+        if (!candidate.labels || !candidate.labels.length) return false;
+        return norm(Array.from(candidate.labels).map((label) => label.textContent).join(' ')) === target;
+      });
+    } else if (kind === 'placeholder' || kind === 'name' || kind === 'autocomplete') {
+      candidates = all.filter((candidate) => (
+        norm(candidate.getAttribute && candidate.getAttribute(kind)) === target
+      ));
+    } else if (kind === 'css') {
+      try {
+        candidates = Array.from(root.document.querySelectorAll(wanted));
+      } catch {
+        return refuse(OUTCOME.NOTHING, 'bad selector');
+      }
+    } else if (kind === 'text') {
+      candidates = all.filter((candidate) => norm(candidate.textContent) === target);
+    } else {
+      return refuse(OUTCOME.NOTHING, 'unknown selector');
+    }
+
+    // Pages often carry a hidden mobile copy and a visible desktop copy of the same control, or a
+    // <title> whose text equals a heading. Pick the first *rendered* match, not the first match.
+    const element = candidates.find((candidate) => visible(candidate));
+    if (!element) return refuse(OUTCOME.NOTHING, kind + ':' + wanted);
+    return ok({ ref: refs.refFor(element) });
+  }
+
+  /**
    * Describe the interactive parts of the page.
    *
    * Forbidden fields are **listed but never valued** - a person reading a snapshot should know a
@@ -215,6 +269,7 @@
 
   Dracula.actions = {
     OUTCOME: OUTCOME,
+    find: find,
     snapshot: snapshot,
     click: click,
     type: type,

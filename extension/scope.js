@@ -28,6 +28,7 @@
   const EFFECTS = Object.freeze({
     SNAPSHOT: 'snapshot',
     READ_FIELD: 'read_field',
+    FIND: 'find',
     CLICK: 'click',
     TYPE: 'type',
     PRESS: 'press',
@@ -35,7 +36,7 @@
     SUBMIT: 'submit',
   });
 
-  const READ_EFFECTS = Object.freeze([EFFECTS.SNAPSHOT, EFFECTS.READ_FIELD]);
+  const READ_EFFECTS = Object.freeze([EFFECTS.SNAPSHOT, EFFECTS.READ_FIELD, EFFECTS.FIND]);
 
   /** Refusal reasons, as values. Every call site reports one, so a test can assert *why*. */
   const REASON = Object.freeze({

@@ -1,0 +1,15 @@
+# Kimi's chat surface, proved against tests/dracula/fixtures/site_packs/kimi.html.
+# These are the saved-HTML shapes, not live selectors; T5.9 re-checks real Kimi.
+name: kimi
+url: https://kimi.moonshot.cn/
+domains: [kimi.moonshot.cn]
+elements:
+  message:
+    - {role: {role: textbox, name: Message}}
+    - {css: '[contenteditable="true"]'}
+  send:
+    - {role: {role: button, name: Send}}
+    - {text: Send}
+  sign_in:
+    - {role: {role: link, name: Sign in}}
+    - {text: Sign in}

@@ -36,6 +36,7 @@ from .aliases import Site
 COMMAND_EFFECT: dict[str, str] = {
     "snapshot": "read",
     "read_field": "read",
+    "find": "read",
     "click": "click",
     "type": "type",
     "press": "click",
@@ -145,6 +146,10 @@ class Extension:
 
     async def read_field(self, ref: int) -> dict[str, Any]:
         return await self._run("read_field", ["read_field"], ref=ref)
+
+    async def find(self, selector: dict[str, Any]) -> dict[str, Any]:
+        """Resolve a pack selector to a ref. Read-only: it never returns the field's value."""
+        return await self._run("find", ["find"], selector=selector)
 
     async def press(self, key: str, ref: int | None = None) -> dict[str, Any]:
         return await self._run("press", ["press"], key=key, ref=ref)

@@ -1,0 +1,14 @@
+# Google's account chooser, proved against the saved fixture. The tile selector targets the
+# button, not the wrapper: the button is what receives the click and what a person would name.
+name: google_account_chooser
+url: https://accounts.google.com/
+domains: [accounts.google.com]
+elements:
+  account_tiles:
+    - {css: 'li[data-identifier] button'}
+    - {css: 'button:has([data-email])'}
+  continue:
+    - {role: {role: button, name: Continue}}
+    - {text: Continue}
+  heading:
+    - {text: Choose an account}

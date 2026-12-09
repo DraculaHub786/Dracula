@@ -1,0 +1,12 @@
+# A generic search box and its submit control, proved against the saved fixture.
+name: generic_search
+url: https://example.com/search
+domains: [example.com]
+elements:
+  search:
+    - {label: Search}
+    - {placeholder: Search}
+    - {css: 'input[type="search"]'}
+  submit:
+    - {role: {role: button, name: Search}}
+    - {text: Search}
