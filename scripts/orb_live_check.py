@@ -144,7 +144,7 @@ def run_sequence(host: OrbHost, *, pause: float) -> int:
     print("--- APPROVAL CARD ---")
     print("  You should see a 320 px card: the exact action, the path, dark background.")
     print("  Its rounded corners may show a THIN GREEN FRINGE - a known, recorded cost of the")
-    print("  colour key (DEC-006), not a new bug. Everything else should be on the card.")
+    print("  colour key (DEC-010), not a new bug. Everything else should be on the card.")
     host.on_event(APPROVAL)
     _run_frames(host, 3.0 * pause)
     if not _ask("  Did the card look right?"):

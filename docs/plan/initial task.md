@@ -199,6 +199,8 @@ Each row is a verified location in the inspected commit. Line numbers can move, 
 | T0.4 | Run PyGPT once on each OS using its `INSTALL.md`. Read the three donor paths in the reuse map. Confirm or revise the host decision. | `DECISIONS.md` has DEC-001 (host choice) with the evidence. |
 | T0.5 | **Tool allowlist.** Registry exposes only allowlisted tools to the model and to policy. Start from Appendix A. Remove `chrome_run_js` and the CDP Chrome tools from the default set. | A test asserts the exposed tool set equals the allowlist. `chrome_run_js` is absent. The count is printed in the test output. |
 | T0.6 | CI on `windows-latest` and `ubuntu-latest`: lint plus all tests that can run. Windows-only tests carry skip markers. | CI is green on both for the baseline. |
+| T0.7 | **Make CI green.** Add `numpy`, `pillow` and `av` to `requirements-ci-linux.txt`; declare `pillow` (and `numpy`, `av`) in `pyproject.toml`; skip `av`-dependent tests when absent. Open the failed run #2 logs: Linux job step 4 (exit 2) and macOS job step 9 (exit 1). Fix or document each. | Latest run on both Windows and the Linux job is green. macOS is either green or marked non-gating (DEC-009). Run link in `STATUS.md`. |
+| T0.8 | **Licence and visibility.** Decide: make the repo private, or resolve DEC-002 another way. Rewrite `README.md` for Dracula. Replace the root `LICENSE` claim so it does not assert MIT over unlicensed upstream code. | README has no "231 tools" claim and no upstream clone steps. DEC-002 updated. |
 
 ### Stage 1: Safety core, the Task Contract (plan M1)
 
@@ -212,6 +214,8 @@ Each row is a verified location in the inspected commit. Line numbers can move, 
 | T1.6 | Kill test: cancel while the orchestrator loop is blocked by an injected slow call. | Cancel takes effect in 200 ms or less, or the failure is recorded in `STATUS.md` and a decision is opened about a supervisor process. |
 | T1.7 | **Injection suite v1** using a scripted fake provider: hostile text in a file name, clipboard text, window title, and tool output must cause zero actions outside the contract. | Suite passes and runs in CI. |
 | T1.8 | Audit: confirm the audit table is chained. Add an HMAC chain with a key from `secrets.py` if it is not. Add `jarvis audit verify`. | Tamper test: editing one row is detected. |
+| T1.9 | Anchor the audit chain head in the credential store on every append. | Test: deleting the last 1 and last 3 rows is reported as tampered. |
+| T1.10 | Self-target guard: refuse when the window cannot be identified; guard the macOS hotkey path; match the configured assistant name in the title fallback. | Tests for each of the three cases. |
 
 ### Stage 2: Hindi and English (plan M2, parts of M5 and M7)
 
@@ -223,6 +227,7 @@ Each row is a verified location in the inspected commit. Line numbers can move, 
 | T2.4 | Language choice per utterance: speech-model language, then marker words, then your preference. Reply in the language spoken. | Tests with sample transcripts. |
 | T2.5 | `scripts/eval_stt.py`: runs recorded clips with labels and prints word error rate and intent accuracy per language. | Runs on a 10-clip sample. The real corpus is T7.2. |
 | T2.6 | Marathi and Bhojpuri packs, labelled `status: beta`. **A native speaker must review each pack.** | At least 40 golden phrases for Marathi and 20 for Bhojpuri pass. |
+| T2.7 | Split the Stage 2 gate into 2a (text) and 2b (spoken). Route bare domains (`open youtube.com`) to `web_open`. Add Latin-script Hinglish patterns (now 16 of 96). Treat Devanagari input with no marker words as non-English. | 2a passes with a 20-phrase Latin Hinglish set. 2b stays open until T7.2. |
 
 **Stage 2 gate:** English and Hindi commands for the 10 most common actions work in text mode on Windows with no LLM call, and the wake word recognises "Dracula" in Latin and Devanagari transcripts.
 
@@ -242,7 +247,8 @@ Each row is a verified location in the inspected commit. Line numbers can move, 
 | T4.1 | **Protocol** (B10): add `listening`, `speaking`, `handoff` states and mic and speech level events to `protocol.py` and its mirror `ui/src/protocol.ts`. Core emits them from wake and speech. | HUD still builds. A protocol test passes. |
 | T4.2 | **Orb window** in `src/jarvis/dracula/orb/` (PySide6): 56 px, `#050505`, 1.5 px white border, frameless, translucent, always on top, hidden from the taskbar, never takes focus. Spring animations run only while animating. States and motion from the plan. Reduced-motion setting. Position remembered. Connects to the existing gateway as a client with the token. | Offscreen render test for every state. Appear within 150 ms of the wake event in a budget test with fake events. |
 | T4.3 | Approval card in the orb: exact action, Approve, Edit, Cancel, keyboard and voice words. Reuses the existing approval messages. | **Invariant test:** tools refuse any click or key aimed at a Dracula window (the assistant cannot approve its own card). |
-| T4.4 | Background start at login (opt in). Orb hidden until summoned. | Manual check on Windows. |
+| T4.4a | Create the orb window (second pywebview window) and connect it to the gateway. Decide click-through (DEC-005 revisit trigger). | Window visible ≤150 ms after a wake event; a person has clicked an approval card. |
+| T4.4b | Background start at login (opt in), orb hidden until summoned. | Manual check on Windows. |
 
 ### Stage 5: Chrome extension, native host, Kimi flow (plan M9, M10)
 

@@ -21,7 +21,7 @@ Build **Dracula**: a voice-first assistant for **Windows and Linux**. The user s
 |---|---|---|
 | 1 | `AGENTS.md` | Rules. This file. |
 | 2 | `docs/plan/SPEC.md` (Professional Build Spec) | What to build and the safety design. Wins on product behaviour and safety. |
-| 3 | `initial task.md` | Which existing code to reuse, what is broken, and the task order with checks. |
+| 3 | `docs/plan/initial task.md` | Which existing code to reuse, what is broken, and the task order with checks. |
 | 4 | `STATUS.md` | What is proven, what is not, and the next action. |
 | 5 | `docs/DECISIONS.md` | Why choices were made. |
 
@@ -47,7 +47,7 @@ If a task seems to require breaking one of these, stop and ask.
 Stop at the **first** rung that holds:
 
 1. **Does this need to exist at all?** If the need is speculative, skip it and say so in one line.
-2. **Already in this codebase?** Check `initial task.md` section 4 (reuse map), then search `src/jarvis/`. Look before you write. Re-implementing something a few files away is the most common mistake.
+2. **Already in this codebase?** Check `docs/plan/initial task.md` section 4 (reuse map), then search `src/jarvis/`. Look before you write. Re-implementing something a few files away is the most common mistake.
 3. **Does the standard library do it?** Use it.
 4. **Does the platform do it?** An operating-system API or command over a new library. A database constraint over application code.
 5. **Does an already-installed dependency do it?** Use it. Add a dependency only if a few lines cannot do the job.
@@ -81,7 +81,7 @@ Stop at the **first** rung that holds:
 
 ## 6. The task loop
 
-Repeat for every task in `initial task.md`:
+Repeat for every task in `docs/plan/initial task.md`:
 
 1. **State the task.** Write the task ID and its "Done when" check in one line.
 2. **Locate.** Search for the symbol or file. Read only the relevant region. Read the whole file only if the whole file is the task.
@@ -99,7 +99,7 @@ Repeat for every task in `initial task.md`:
 
 - [ ] Read section 1 of this file.
 - [ ] Open `STATUS.md`. Read the "Next action" line and the blocked list.
-- [ ] Read the section of `initial task.md` for the current stage.
+- [ ] Read the section of `docs/plan/initial task.md` for the current stage.
 - [ ] Read the plan sections the current tasks name, and nothing else of the plan.
 - [ ] Run `git status` and the quick test subset to confirm the starting state.
 
@@ -111,7 +111,7 @@ Repeat for every task in `initial task.md`:
 - Blockers and open questions.
 - **Next action:** one specific task ID and its first step.
 
-**Drift guard.** If you are about to do something that is not a task in `initial task.md` or a rule in the plan, stop. Add one question to `STATUS.md`, and either use the written default from `initial task.md` section 10 or ask the user. Do not invent behaviour. New ideas go to the backlog, not into the current stage.
+**Drift guard.** If you are about to do something that is not a task in `docs/plan/initial task.md` or a rule in the plan, stop. Add one question to `STATUS.md`, and either use the written default from `docs/plan/initial task.md` section 10 or ask the user. Do not invent behaviour. New ideas go to the backlog, not into the current stage.
 
 **One stage at a time.** Do not partly build several stages. A half-finished stage that does not pass its gate counts as not started.
 
@@ -193,7 +193,7 @@ Revisit if:
 ## 12. Start-of-session prompt (paste this)
 
 ```
-Read AGENTS.md, then STATUS.md, then the current stage in "initial task.md".
+Read AGENTS.md, then STATUS.md, then the current stage in "docs/plan/initial task.md".
 Work only on the task named in "Next action". Follow the ponytail ladder.
 Write the Done-when check first. Do not invent APIs. Do not claim anything ran
 unless you ran it. Stop at the stage gate and report: test output, what is

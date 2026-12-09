@@ -41,7 +41,7 @@ It walks, in order, with 4 seconds each and a question after every one:
 | card answered | orb returns at normal small size | a stretched card = the window was not resized back |
 | dismissal | after ~8 s idle, shrinks away by itself | staying on screen = the dismissal timer is not armed |
 
-**Known, not a bug:** the card's rounded corners show a thin **green fringe**. That is DEC-006's
+**Known, not a bug:** the card's rounded corners show a thin **green fringe**. That is DEC-010's
 measured cost — a colour key cannot antialias. Do not report it as new; it is already in
 `docs/DECISIONS.md` and has a corner pixel (1, 255, 0) recorded as evidence.
 
@@ -140,7 +140,7 @@ item 1 — the `listening` step prints "outer ring pulses with the level".
 
 ## What is **not** remaining, so nobody re-opens it
 
-- The transparency key. Measured, decided (DEC-006), and the cost is stated.
+- The transparency key. Measured, decided (DEC-010), and the cost is stated.
 - Start at login. Seven tests, pythonw.exe, --background, HKCU only, no HKLM.
 - The eight unreachable-face defects. Guarded by `test_orb_states_reachable.py`, which was itself
   verified by removing the fix and watching it fail.

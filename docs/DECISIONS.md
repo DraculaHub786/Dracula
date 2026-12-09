@@ -121,7 +121,55 @@ machine are unaffected by the swap.
 
 ---
 
-## DEC-006 2026-12-05 The orb window is made transparent by a colour key, not `transparent=True`
+## DEC-006 2026-12-09 Dependency stack recorded as built
+
+**Decision:** SPEC §30 lists the stack actually used (pywebview, Pillow, uiautomation, edge-tts).
+
+**Reason:** the spec named tools never adopted.
+
+**Replaces:** PySide6, pywinauto, Piper, Silero, rapidfuzz rows.
+
+**Revisit if:** T9.1 needs fuzzy matching.
+
+---
+
+## DEC-007 2026-12-09 Audit log is an HMAC chain with an anchored head
+
+**Decision:** HMAC with a keyring key, plus a head anchor in the credential store.
+
+**Reason:** a plain hash chain cannot detect truncation of the newest rows.
+
+**Replaces:** "SHA-256 hash chain" in SPEC §6.4.
+
+**Revisit if:** the credential store is unavailable.
+
+---
+
+## DEC-008 2026-12-09 Stage 2 gate split into text (2a) and spoken (2b)
+
+**Decision:** 2a is met in text mode; 2b waits for recorded speech (T7.2).
+
+**Reason:** the gate's wording is about text mode; Hindi speech is a separate, measured failure.
+
+**Replaces:** the single Stage 2 gate.
+
+**Revisit if:** real recordings change the picture.
+
+---
+
+## DEC-009 2026-12-09 macOS is inherited, non-gating code
+
+**Decision:** keep it unless T10.2 removes it; its CI job does not gate releases.
+
+**Reason:** macOS is a v1 non-goal (SPEC §1.4); the self-guard title rule broke its test.
+
+**Replaces:** nothing.
+
+**Revisit if:** a macOS port becomes a goal.
+
+---
+
+## DEC-010 2026-12-05 The orb window is made transparent by a colour key, not `transparent=True`
 
 **Decision:** `OrbWindow` adds `WS_EX_LAYERED` to the window's extended style and calls
 `SetLayeredWindowAttributes` with `LWA_COLORKEY` on `#00ff00`, and the page paints that same colour as

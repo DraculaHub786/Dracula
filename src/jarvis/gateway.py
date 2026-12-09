@@ -325,6 +325,13 @@ class Hub:
         # constructing a Hub in a test never binds a port. None until then, which every browser tool
         # reads as "no browser connected" rather than an error.
         self.browser_bridge: Any = None
+        # T5.4: the extension-to-profile pairing store. The Hub serves the nonce page and redeems
+        # what the extension sends back; `pairing_profile` is the profile this core opened the page
+        # in, and is the only thing a nonce can ever be redeemed against.
+        from .dracula.browser.pairing import Coordinator, PairingStore
+        self.pairing = Coordinator(
+            PairingStore(DATA_DIR / "pairings.json"), port=PORT)
+        self.pairing_profile: str | None = None
 
         self.mcp = McpManager()
         self.mcp.on_change = self.broadcast_integrations
@@ -413,6 +420,21 @@ class Hub:
         if str(message.get("type") or "") == "hello":
             log.info("browser extension connected, version %s", message.get("version"))
             await self.broadcast_integrations()
+            return
+        if str(message.get("type") or "") == "pair":
+            # The page never names a profile. It returns only the nonce, and the profile is the
+            # one this core recorded when it opened the page in a particular profile.
+            profile = self.pairing_profile
+            nonce = str(message.get("nonce") or "")
+            if not profile:
+                log.warning("a pairing nonce arrived with no pairing in progress")
+                return
+            outcome = self.pairing.redeem(nonce, profile=profile)
+            if outcome.get("ok"):
+                log.info("paired Chrome profile %s to the extension", profile)
+                self.pairing_profile = None
+            else:
+                log.warning("pairing nonce refused: %s", outcome.get("reason"))
             return
         if message.get("reason") == "core_not_running":
             return  # the host's own explanation; it has already logged this on its side
@@ -1161,6 +1183,25 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
         return Response(workbook, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Disposition": f'attachment; filename="reconciliation-{task_id}.xlsx"'})
+
+    @app.get("/pair/{nonce}")
+    async def pairing_page(nonce: str, request: Request) -> HTMLResponse:
+        """Serve the one-time pairing page to the Chrome profile the core opened it in.
+
+        The nonce is the capability: it is in the URL path only because the core put it there,
+        and it is good for one redemption. A page carrying a nonce the core did not mint gets a
+        404 rather than a page. The host check keeps a rebound hostname from reading anything.
+        """
+        if request.headers.get("host", "") not in allowed_hosts(port):
+            return HTMLResponse("Not allowed.", status_code=403)
+        page = hub.pairing.page(nonce)
+        if page is None:
+            return HTMLResponse("This pairing link is not active.", status_code=404)
+        return HTMLResponse(
+            page,
+            headers={"Cache-Control": "no-store",
+                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"},
+        )
 
     @app.get("/api/pair")
     async def pair(request: Request) -> JSONResponse:

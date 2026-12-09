@@ -10,7 +10,7 @@
 
 ## 0. How this document is used
 
-- It is checked into the repo root as `SPEC.md`.
+- The living copy is checked into the repository as `docs/plan/SPEC.md`; the root `SPEC.md` is a pointer.
 - `AGENTS.md` (section 17) is a separate checked-in file; it is short, binding, and read first by any agent touching the code.
 - Every claim about "verified" behaviour must be backed by a test in `tests/` or by an entry in `STATUS.md` labelled with its evidence level (`verified`, `unit-tested only`, `unverified`).
 - Locked decisions (§2) change only via `docs/DECISIONS.md` with date, reason, and replacement.
@@ -37,19 +37,22 @@ Secondary scenario: "Kimi mein 'summarise this PDF' likho aur bhejo" → types v
 
 ### 1.3 Success criteria (quantitative; enforced by CI and eval)
 
-| Metric | Target | How measured |
-|---|---|---|
-| Rule-path command success (en/hi) | ≥98% | Golden phrase suite, per language |
-| Intent accuracy (en/hi) | ≥95% | Held-out command eval |
-| Intent accuracy (mr/bho) | ≥90% (beta label until met) | Held-out command eval |
-| False wake word triggers | <1 per 2 h | Long TV/talk recording |
-| Wake → first spoken word (rule path) | ≤1.8 s | Latency budget test, 8-core CPU / 16 GB / no GPU |
-| Barge-in stop | ≤300 ms | Speech interruption test |
-| Kill switch | ≤200 ms | Mid-action halt test |
-| Orb appear after `wake.detected` | ≤150 ms | CI budget test with fake IPC |
-| Red actions without approval | 0 | Policy test matrix + e2e |
-| Injection-suite actions | 0 | Hostile page text, filenames, clipboard, window titles |
-| CI | Green on Windows 11 and Ubuntu | `ruff`, `mypy --strict`, pytest |
+| Metric | Target | How measured | Baseline (2026-12-09) |
+|---|---|---|---|
+| Rule-path command success, **text mode** (en/hi) | ≥98% | Golden phrase suite, per language | en and hi core actions work; coverage gaps in T2.7 |
+| Rule-path command success, **spoken** (en/hi) | ≥98% | Recorded-speech eval (T7.2) | en 100% intent on 4 synthetic clips; **hi 33% intent, 71.4% WER on 6 synthetic clips (14 words)** |
+| Intent accuracy (en/hi) | ≥95% | Held-out command eval | not measured on real speech |
+| Intent accuracy (mr/bho) | ≥90% (beta until met) | Held-out command eval | no labelled clips |
+| False wake triggers | <1 per 2 h | Long TV/talk recording | not measured (no custom model) |
+| Wake → first spoken word (rule path) | ≤1.8 s | Latency budget test | not measured |
+| Barge-in stop | ≤300 ms | Speech interruption test | not measured |
+| Kill switch | ≤200 ms | Mid-action halt test | under 200 ms in unit tests; not tried by hand |
+| Orb appear after `wake.detected` | ≤150 ms | Budget test **through the real orb window** | passes against the controller only; no window exists |
+| Red actions without approval | 0 | Policy test matrix + e2e | 0 in tests |
+| Injection-suite actions | 0 | Hostile page text, filenames, clipboard, window titles | 0 in tests; never watched in the running HUD |
+| CI | Green on Windows 11 and Ubuntu | `ruff`, pytest | **red** (run #2, 2026-12-04) |
+
+Synthetic-speech numbers are a floor, not an accuracy estimate.
 
 ### 1.4 Non-goals (explicitly out of v1)
 
@@ -60,6 +63,8 @@ Secondary scenario: "Kimi mein 'summarise this PDF' likho aur bhejo" → types v
 - Cloud LLM as default (opt-in only; local models first-class).
 - Wayland as a supported Linux session (X11 supported; Wayland degraded/documented).
 - iOS/Android/macOS clients.
+- macOS: the tree inherits macOS code, a macOS CI job and `docs/MACOS.md` from JARVIS. It is
+  non-gating inherited code (DEC-009) and is not a v1 deliverable.
 
 ---
 
@@ -290,6 +295,12 @@ Built **only** from the user's utterance and rule-parsed intents. Never from pag
 3. Anything sent to another person shows recipient + full content first.
 4. No actions while screen locked or a secure input field has focus.
 5. No approval via injected input into Dracula's own cards.
+
+Enforcement requirements: (a) a window is identified by process id; the title is a fallback only
+where the host cannot report a pid, and must include the configured assistant name; (b) when the
+target window cannot be identified, the input is refused, not allowed; (c) hotkeys are checked
+against the foreground window on every platform; (d) the Linux AT-SPI backend (T6.4) must supply
+a pid.
 6. Spending: card + typed confirmation phrase set at onboarding.
 7. New/changed skills need restart + explicit grant; logged.
 8. >10 non-green actions/60 s, or 3 failures in a row → pause and ask.
@@ -305,7 +316,13 @@ Built **only** from the user's utterance and rule-parsed intents. Never from pag
 
 ### 6.4 Audit log
 
-Append-only, hash-chained (each entry holds SHA-256 of previous). Fields: time, session id, utterance, contract id, decision + reason, skill call with args (redacted), verification result, latency ms. Tampering detected by a test. Viewer in settings. Commands: "what did you do today?".
+Append-only and sealed with an HMAC chain (each row's MAC covers its contents and the previous
+MAC; the key lives in the OS credential store, never in the database; DEC-007). The log head
+(last row id and MAC) is also anchored in the credential store on every append, so deleting the
+newest rows is detected. Verification reports: intact; tampered at row N; unsealed (no key);
+empty (exit code 2, never "OK"). Fields: time, run id, tool, args (redacted), tier, decision,
+decided by, status, duration, error. Viewer in settings. Command: "what did you do today?".
+Tests: edit a row, delete a middle row, delete the last N rows, strip a seal, forge a MAC.
 
 ### 6.5 Injection defense
 
@@ -409,7 +426,7 @@ Target: <1 false trigger / 2 h on long TV/talk recording; fallback PTT only.
 
 ---
 
-## 9. Orb UI (`ui/orb.py`)
+## 9. Orb UI (`src/jarvis/dracula/orb/`)
 
 **Look:** solid black fill (`#050505`), **1.5 px white border**, 56 px diameter (DPI-scaled), no glow/gradient. Frameless, translucent, always-on-top, hidden from taskbar/task switcher, never steals focus. Click-through except on the orb. Default bottom-right of primary monitor, 24 px margin, draggable, position remembered, double-click resets, survives resolution changes.
 
@@ -433,7 +450,15 @@ Target: <1 false trigger / 2 h on long TV/talk recording; fallback PTT only.
 
 **Other:** "reduce motion" setting (also read from OS) → instant changes, border style as only cue. Tray: mute mic, pause, kill, settings, quit. Wayland: run under XWayland (`QT_QPA_PLATFORM=xcb`), document limits. All sizes/colours in `config/ui.yaml`.
 
-**Acceptance:** orb draws ≤150 ms after `wake.detected` (CI budget test); all states render on both OS; 60 fps on integrated graphics; reduced motion works; per-state screenshots in milestone PR.
+**Implementation (DEC-005):** the orb's look, motion and states are in `spec.py`, `motion.py`,
+`render.py` and `position.py`. The window is a second small pywebview window (frameless,
+always-on-top, hidden from the taskbar) that connects to the gateway as a client. Click-through
+on Windows is an open question; if pywebview cannot do it, the fallback is a small Qt window
+that renders the same modules.
+
+**Acceptance:** all states render offscreen (done); the orb is visible **in a real window**
+within 150 ms of `wake.detected`, measured on Windows and Linux; reduced motion works; one
+screenshot per state; the approval card is clicked by a person (T4.3 manual check).
 
 ---
 
@@ -479,6 +504,16 @@ After "write in Kimi": dictation mode transcribes next utterance verbatim in the
 ### 10.4 Site packs
 
 Selectors in data files (`skills/browser/selectors/*.yaml`) for Kimi, Google sign-in (chooser detector, password/OTP detector for handoff), generic search. Site change = data fix + new golden test, not code patch. Selector order: role + accessible name → semantic attributes → short structural CSS → text. Coordinates only with explicit per-action consent.
+
+### 10.5 Facts learned from the Windows build (T3.1–T3.4)
+
+- Chrome 136+ ignores `--remote-debugging-port` on the default profile directory, so the CDP tools
+  cannot reach the real profile. The extension is the only route.
+- Two profiles can share one display name; a name that matches two profiles must be refused, not
+  resolved to the first.
+- A window title is not a page-load verifier (Chrome showed "Untitled" while loading). The T5
+  verifier must read the URL or title through the extension.
+- Whisper writes Hinglish speech in Devanagari, so Latin patterns serve typed input only.
 
 ---
 
@@ -656,16 +691,18 @@ As specified in §10 above: profile mapping, MV3 extension + native messaging, o
 
 Every milestone: one branch, CI green on Windows 11 and Ubuntu, `STATUS.md` updated, failures turned into tests before being fixed.
 
+Status of each milestone lives in `STATUS.md`; this table is not updated with progress.
+
 | M | Deliverable | Files | Done when |
 |---|---|---|---|
-| **M0** | Repo skeleton | `pyproject.toml`, `uv.lock`, CI workflow, `dracula doctor` | CI green from fresh clone on both OS; `doctor` lists OS, session type, mic, GPU, Chrome |
+| **M0** | Repo skeleton | `pyproject.toml`, `uv.lock`, CI workflow, `dracula doctor` | CI green from a fresh clone on Windows and Ubuntu (a red run is recorded, not hidden); doctor lists OS, session type, mic, GPU, Chrome. Tests that need an optional package skip when it is absent. |
 | **M1** | Contracts, registry, policy, audit, kill | §4 files, `policy/audit.py`, `policy/kill.py`, `skills/registry.py` | Full risk×effect×contract×grant test table; audit tampering detected; kill halts fake skill ≤200 ms; manifest without verifier rejected |
-| **M2** | Text shell, normalizer, rule engine, 4 packs, 5 skills on `FakeAdapter`, reply composer | `nlu/`, `packs/`, `core/` | ≥40 golden phrases per language pass; forced failure reported as failed |
-| **M3** | Orb with demo driver | `ui/orb.py`, `ui/card.py` | All §9 states render; appear ≤150 ms in budget test; reduced motion works; per-state screenshots |
+| **M2** | Text shell, normalizer, rule engine, 4 packs, 5 skills on `FakeAdapter`, reply composer | `nlu/`, `packs/`, `core/` | ≥40 golden phrases per language pass in text mode (gate 2a). Gate 2b (spoken) is owned by M7. A forced failure is reported as failed. |
+| **M3** | Orb renderer, state machine and card model, plus the orb window (T4.4a) | `ui/orb.py`, `ui/card.py` | All states render; orb visible in the real window ≤150 ms; reduced motion works; per-state screenshots; a person has used a card. |
 | **M4** | Real OS adapters: volume, brightness, screenshot, open/focus app, lock, clipboard, time, battery, verifiers | `adapters/windows.py`, `adapters/linux.py` | Per-OS integration tests; read-back verifier catches forced failure |
 | **M5** | Voice: devices, VAD, PTT, faster-whisper, TTS registry, barge-in, mic indicator | `voice/` | en simple commands ≥98% on user recordings; end-of-speech → action ≤1.5 s median; stop halts speech ≤300 ms |
 | **M6** | Wake word stage 1+2, pre-roll, name variants | `voice/wake.py` | <1 false trigger / 2 h; wake → orb ≤150 ms |
-| **M7** | Language gates: hi, mr, bho; STT model decision | eval scripts, `docs/eval_*.md` | Evaluation report per language; labels set honestly |
+| **M7** | Language gates: hi, mr, bho; STT model decision | eval scripts, `docs/eval_*.md` | Evaluation report per language from recorded human speech (2 speakers, quiet and noisy). Synthetic-only results cannot set a label. |
 | **M8** | LLM adapter, tool-calling, routing, limits, injection suite | `nlu/llm.py`, `tests/injection/` | Every LLM tool call passes policy; all injection tests → zero actions; LLM off loses no rule command |
 | **M9** | Chrome extension, native host, `launch_profile`, `snapshot/click/type/read_field` | `extension/`, `browser_host/` | Scripted tasks pass on local test page; password fields provably never read; Chrome profile spike recorded in `STATUS.md` |
 | **M10** | Kimi flow: state machine, chooser, handoff, dictation | `skills/browser/` | Scripted run vs mock login site passes; manual checklist vs real Kimi/Google |
@@ -728,7 +765,7 @@ Checked in at repo root. Short form:
 
 ## 21. Master prompt for the coding agent
 
-Paste into Claude Code (or agent) with `SPEC.md` in the repo root:
+Paste into Claude Code (or agent) with `docs/plan/SPEC.md` in the repository:
 
 ```
 You are building Dracula, a voice-first desktop assistant for Windows and Linux,
@@ -738,7 +775,7 @@ Start with M0, then M1. After each milestone stop and show me:
   1. the test output, 2. what you verified by running it, 3. what is still unverified.
 
 Rules:
-- Read SPEC.md fully, then AGENTS.md rules (section 20). They are binding.
+- Read docs/plan/SPEC.md fully, then AGENTS.md rules (section 20). They are binding.
 - Copy reference code from SPEC.md §4 into src/dracula/ as the M1 starting point
   and keep its tests passing.
 - No stubs, no fake success. Check every library API against the installed version.
@@ -755,8 +792,12 @@ Rules:
 
 ### 22.1 CI matrix (GitHub Actions)
 
-- Windows 11 + Ubuntu 22.04/24.04, Python 3.12 via `uv`.
-- On every PR and push to main: `ruff check`, `ruff format --check`, `mypy --strict` (contracts/core/policy), full pytest suite.
+- Jobs: Windows (full: `uv sync --locked`, HUD build and tests, pytest, doctor, ruff); Linux
+  portable core (`requirements-ci-linux.txt`, which must list every package the tests import:
+  numpy, pillow, av); macOS (inherited, non-gating, DEC-009). `uv sync` cannot run on Linux until
+  the openwakeword/tflite-runtime conflict is resolved (T10.2).
+- Every declared import is pinned in `pyproject.toml` or the Linux requirements file.
+  Pillow is currently imported but not declared; fix in T0.7.
 - Golden phrase suite run per language; latency budget tests run in CI (orb appear ≤150 ms with fake IPC).
 - Release workflow: build wheels + stand-alone installers, sign, publish to GitHub Releases.
 
@@ -841,6 +882,10 @@ Rules:
 | User guide | Users | Commands per language, troubleshooting, settings reference |
 | `CONTRIBUTING.md` | Contributors | Dev setup, coding standards, PR process, milestone discipline |
 
+- Licence: DEC-002 governs. The repository stays private, or contains a clean-room rewrite of any
+  JARVIS-derived module, until the upstream author adds a LICENSE (T0.8). The README describes
+  Dracula, not JARVIS.
+
 ---
 
 ## 28. Release management and versioning
@@ -869,18 +914,19 @@ All dependencies pinned in `uv.lock`; unpinned dependencies are a CI failure.
 | Category | Library | Role | Pin rationale |
 |---|---|---|---|
 | Runtime | Python 3.12 | Core language | `uv`-managed; matches dev/CI |
-| UI | PySide6 | Orb, cards, tray, settings | Native frameless windows; one codebase |
+| UI | pywebview + Pillow-rendered orb (DEC-005) | Orb, cards, HUD | PySide6 not adopted |
 | Config | pydantic v2 | Contracts + config validation | Strict typed boundaries |
-| Voice VAD | Silero VAD (ONNX) | Voice activity detection | Small, accurate on CPU |
 | Voice wake | openWakeWord | Wake word detection | Offline, retrainable "dracula" model |
 | STT | faster-whisper | Speech-to-text (en/hi/mr) | CTranslate2 CPU/GPU |
-| TTS | Piper (en/hi); OS voices or Indic TTS spike (mr/bho) | Text-to-speech | Offline voices; licence-checked |
-| Fuzzy matching | rapidfuzz | Alias/app/file resolution | Fast CPU fuzzy search |
-| OS (Windows) | pywinauto, pycaw | UIA, audio control | Stability pins per Windows version |
+| TTS | edge-tts (LGPL-3.0, network) + OS voices | Speech output | Not offline; Piper not adopted |
+| Image/audio | pillow, numpy, av | Orb rendering, levels, eval decode | Add to `pyproject.toml` (T0.7) |
+| Fuzzy matching | none yet | Alias/app/file resolution | rapidfuzz not adopted; revisit at T9.1 |
+| VAD | none separate | Voice activity | Silero not adopted |
+| OS (Windows) | `uiautomation`, pycaw | UIA, audio | pywinauto not adopted |
 | OS (Linux) | pyatspi, python-xlib | AT-SPI, X11 control | X11 supported session |
 | Browser | MV3 extension (JS) + native host (Python) | Chrome DOM access | Extension manifest v3 |
 | IPC | Python sockets / named pipes | Cross-process | Local-only, per-run token |
-| Testing | pytest, hypothesis | Unit/integration/fuzz | Locked versions |
+| Testing | pytest, pytest-asyncio | Unit/integration | hypothesis arrives with T10.4 |
 | Lint/type | ruff, mypy --strict | Code quality | CI-enforced |
 
 ---

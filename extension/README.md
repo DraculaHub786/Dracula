@@ -27,6 +27,7 @@ should match the one above; if it differs, the manifest's `key` was edited.
 | `actions.js` | The six operations | The only file that touches the DOM, and the only one the guard gates. |
 | `messages.js` | The content-side router | Second scope check, in the page's lifetime rather than the worker's. |
 | `background.js` | The service worker | Owns the native port and the browser's permission answer. |
+| `pairing.js` | The one-time nonce reader | Injected only into the exact loopback `/pair/<nonce>` page, after a click grants loopback access. |
 
 These are classic scripts, not modules: MV3 content scripts are not modules, so `import` would fail
 at injection time. Everything hangs off `globalThis.Dracula` and the files are injected in the order
@@ -51,8 +52,7 @@ command was refused and not merely that it was.
 
 ## What is deliberately not here yet
 
-- `T5.2`'s native host. The worker opens the port; the process on the other end is the next task.
-- `T5.4`'s pairing nonce, and `T5.5`'s onboarding UI. Both are Stage 5's later tasks.
+- `T5.5`'s onboarding UI. The nonce route and redemption are wired (`T5.4`), but no UI step walks the user through it yet.
 - Site packs (`T5.6`). `snapshot` returns refs and roles, and the pack decides what to do with them.
 
 ## Tests

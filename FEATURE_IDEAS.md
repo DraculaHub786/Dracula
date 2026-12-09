@@ -1,4 +1,20 @@
-# Jarvis — feature ideas and roadmap
+# Inherited JARVIS feature ideas (not Dracula's roadmap)
+
+> **Status as of 2026-12-09.** This backlog was researched for JARVIS on 2026-11-20. It is not
+> Dracula's scope. An idea is in scope only after it is promoted into `docs/plan/initial task.md`
+> (AGENTS.md section 7, drift guard). Judge each idea against SPEC §1.4 before promoting it.
+> The "Implementation status" section at the end describes the upstream checkout. Dracula offers
+> 30 of 231 registered tools to the model, so do not treat "Integrated" there as a Dracula
+> claim; check each item before relying on it.
+
+## Dracula backlog (added by the 2026-12-09 audit)
+
+| Idea | Why | Where |
+|---|---|---|
+| Try AI4Bharat Hindi/Marathi checkpoints | Hindi is 33% intent on a 6-clip synthetic sample | T7.4 follow-up |
+| Hotword biasing and ask-to-repeat below 0.7 confidence | Named in plan §16, not built | after T7.2 |
+| Qt orb window fallback | DEC-005 revisit trigger if click-through fails | T4.4a |
+| Drop `openwakeword` on Linux | Blocks `uv sync` on Linux | T10.2 |
 
 Researched 2026-11-20. 84 ideas that are **not built yet**, checked against `PRD.md` and `CONTEXT.md`.
 
@@ -8,7 +24,7 @@ Rewind/Limitless, Claude skills/computer use, ChatGPT memory/agent) come from ge
 feasibility are estimates; nothing here was measured. Sources actually read are listed at the end.
 
 **Legend.** Effort: S ≤ 1 day, M 2–5 days, L 1–3 weeks. Where: Local = runs on this laptop (i5-12500H, 16 GB,
-RTX 3050 4 GB); Cloud = needs a model key; HW/Acct = needs hardware or an account.
+RTX 2050 4 GB); Cloud = needs a model key; HW/Acct = needs hardware or an account.
 Status: NEW, PLANNED (in the PRD, not built), PARTIAL (some exists).
 
 ## The goal: one assistant that does what the others do

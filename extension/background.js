@@ -24,6 +24,7 @@
 
 const HOST_NAME = 'com.dracula.host';
 const CONTENT_SCRIPTS = ['field_guard.js', 'refs.js', 'scope.js', 'actions.js', 'messages.js'];
+const PAIRING_SCRIPT = 'pairing.js';
 const MAX_PAYLOAD_BYTES = 900_000; // under Chrome's 1 MB, with room for the envelope
 
 let port = null;
@@ -82,6 +83,33 @@ async function hasPermission(url) {
   const origin = originPatternOf(url);
   if (!origin) return false;
   return chrome.permissions.contains({ origins: [origin] });
+}
+
+/** Whether a tab is the core's loopback pairing page for exactly one nonce.
+ *
+ * The extension has no general host permission for loopback, and this exact check is what keeps a
+ * pairing reader from running on an arbitrary page. A `/pair/` path on any other host or port is
+ * just a page.
+ */
+function isPairingPage(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:'
+      && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+      && parsed.port === '47821'
+      && /^\/pair\/[A-Za-z0-9_-]{16,}$/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Inject the pairing reader after the user has granted loopback site access. */
+async function injectPairingReader(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: [PAIRING_SCRIPT] });
+  } catch (error) {
+    log('could not read the pairing page', error && error.message);
+  }
 }
 
 /** Inject the content scripts once per document, and remember which document that was. */
@@ -145,9 +173,28 @@ chrome.runtime.onInstalled.addListener(() => {
   log('installed', chrome.runtime.getManifest().version);
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+chrome.runtime.onMessage.addListener((message, sender) => {
+  // The pairing reader runs in the loopback tab and sends the nonce here. The profile is not
+  // here: the core pairs the nonce to the profile it opened this page in.
+  if (!message || message.type !== 'dracula-pair') return false;
+  if (!sender || !sender.tab || !isPairingPage(sender.tab.url)) {
+    log('ignored a pairing nonce from a page that is not the pairing page');
+    return false;
+  }
+  const nonce = String(message.nonce || '');
+  if (!/^[A-Za-z0-9_-]{16,}$/.test(nonce)) return false;
+  sendToHost({ type: 'pair', nonce });
+  return false;
+});
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   // A navigation invalidates every ref and every injection record for that tab.
   if (changeInfo.status === 'loading') injectedTabs.delete(tabId);
+  if (changeInfo.status === 'complete' && tab && isPairingPage(tab.url)) {
+    // Loopback is not a standing host permission: it is requested by clicking the action on the
+    // pairing page. Once granted, the reader can be injected on future visits too.
+    if (await hasPermission(tab.url)) await injectPairingReader(tabId);
+  }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => injectedTabs.delete(tabId));
@@ -156,8 +203,9 @@ chrome.tabs.onRemoved.addListener((tabId) => injectedTabs.delete(tabId));
 chrome.action.onClicked.addListener(async (tab) => {
   const origin = tab && originPatternOf(tab.url);
   if (!origin) return;
-  await chrome.permissions.request({ origins: [origin] });
+  const granted = await chrome.permissions.request({ origins: [origin] });
   connect();
+  if (granted && tab.id && isPairingPage(tab.url)) await injectPairingReader(tab.id);
 });
 
 connect();
