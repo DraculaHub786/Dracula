@@ -118,7 +118,7 @@ jobs:
 
       - name: Create an environment with the portable dependencies
         run: |
-          uv venv --python 3.12 .venv
+          uv venv --clear --python 3.12 .venv
           uv pip install --python .venv/bin/python -r requirements-ci-linux.txt
           uv pip install --python .venv/bin/python -e . --no-deps
 

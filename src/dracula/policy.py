@@ -114,10 +114,11 @@ def canonical(path: str) -> Path:
 
 
 def is_sensitive_path(path: Path) -> bool:
-    parts = [p.lower() for p in path.parts]
+    parts = [seg.lower() for part in path.parts for seg in part.replace("\\", "/").split("/") if seg]
     if any(p in _SENSITIVE_DIR_PARTS for p in parts[:-1]) or (parts and parts[-1] in {".ssh", ".gnupg", ".aws"}):
         return True
-    return bool(_SENSITIVE_NAME_RE.match(path.name))
+    leaf = parts[-1] if parts else path.name.lower()
+    return bool(_SENSITIVE_NAME_RE.match(leaf))
 
 
 def is_system_path(path: Path) -> bool:

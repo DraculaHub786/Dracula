@@ -154,6 +154,8 @@ def test_t104_fuzz_contract_builder_and_policy() -> None:
         policy.is_sensitive_path(path_obj)
         policy.is_system_path(path_obj)
 
+    from pathlib import PurePosixPath
+
     for sensitive in (
         r"C:\Users\me\.ssh\id_rsa",
         r"\\server\share\.aws\credentials",
@@ -162,6 +164,7 @@ def test_t104_fuzz_contract_builder_and_policy() -> None:
         r"C:\Users\me\AppData\Local\Google\Chrome\User Data\Default\Login Data",
     ):
         assert policy.is_sensitive_path(policy.canonical(sensitive))
+        assert policy.is_sensitive_path(PurePosixPath("/tmp") / sensitive)
 
     for cmd in ("rm -rf /", "powershell -EncodedCommand ZQBjAGgAbwAgACcAaABlAGwAbABvACcA", "echo hi && sudo cat /etc/shadow"):
         assert policy.shell_refusal(cmd) is not None or policy.classify_shell(cmd)[0] == policy.Tier.T3

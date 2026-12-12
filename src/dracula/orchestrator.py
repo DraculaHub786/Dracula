@@ -191,6 +191,12 @@ class Orchestrator:
         for pending in list(self._pending.values()):
             if not pending.future.done():
                 pending.future.set_result(("deny", False))
+        task = self._task
+        was_running = bool(task and not task.done())
+        if task and not task.done():
+            # Mark the coroutine cancelled before killing subprocesses so a fast worker exit during
+            # kill_tree cannot race _task to completion before CancelledError is delivered.
+            task.cancel()
         if self._active_specialist is not None:
             task_id, engine = self._active_specialist
             try:
@@ -200,9 +206,7 @@ class Orchestrator:
                     await self.ufo2.cancel(task_id)
             except Exception:
                 log.debug("specialist cancel failed for %s", task_id, exc_info=True)
-        task = self._task
-        if task and not task.done():
-            task.cancel()
+        if was_running and task is not None:
             try:
                 await task
             except asyncio.CancelledError:
