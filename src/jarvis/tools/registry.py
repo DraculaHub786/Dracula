@@ -241,7 +241,7 @@ _EFFECTS: dict[str, frozenset[str]] = {
     # Appendix A "Keep now": open, focus, close
     "apps_search": _R,         # searches the installed-app list; launches nothing
     "apps_open": _N,
-    "window_focus": _S,
+    "window_focus": _N,
     "window_set_state": _S,
     "window_close": _S,
     "web_open": _N,

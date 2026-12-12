@@ -100,6 +100,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Windows: closing the window keeps Jarvis running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": False},
     "max_steps": 25,
+    "max_tokens": 120_000,
+    "max_wall_s": 180.0,
     "autonomy": "guarded",  # guarded | trusted (see policy.decide)
     "email": {"address": "", "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465},
     "response_style": {"name": "default", "instruction": ""},

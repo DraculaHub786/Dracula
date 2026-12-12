@@ -43,11 +43,12 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | 6 | T6.1–T6.6 Linux adapter, AT-SPI & Wayland CLI | **Unit-tested** (Windows host) | `host/_linux.py` (X11/Wayland session detection, `.desktop` apps, `wpctl`/`playerctl`/`wmctrl`/`brightnessctl`/`grim`), AT-SPI `ui_*` backend (password skip), X11 hotkeys, Wayland CLI triggers (`jarvis push-to-talk start|stop`, `jarvis kill`); live Linux verification pending |
 | 7 | T7.1–T7.4 PTT, corpus, wake gate, STT sweep | **Tooling verified** | Hold-to-talk `ptt.py`, encrypted `eval/` corpus + consent gate, `wake_model.py` `<1/2h` false-trigger gate (`eval_wake_gate.py`), `en`/`hi` model sweep; real human/2h recordings open |
 | 8 | T8.1–T8.5 Learning, macros & accessibility | **Verified** | `learning.py` (approval states + `src/` hash guard), `macros.py` (max inherited risk), `overlay.py`, `dictation_read.py` (Devanagari clipboard restore + password-safe `read_aloud`), `draft_skills.py` |
+| 9 | T9.1–T9.4 LLM path hardening | **Verified** | Code-built `TaskContract` isolation, `caps.py` constitution & token/step/wall-time caps (`RunBudget`), extension DOM snapshot injection scanning (`scan_extension_snapshot`), LLM-off rule-command parity across English & Hindi golden packs |
 | Int-0 | Integration plan baseline & audit | **Verified** | `AGENT_INTEGRATION_PLAN.md` Stage 0 audit in `STATUS.md`: capability matrix for ULTRON, Browser Use `1.0.12`, UFO², and 01 `0.0.14` |
 | Int-1 | Deterministic tool routing & contracts | **Verified** | `dracula/integrations/{models,router}.py`, `contract_id` + `engine` on tool dispatch, ULTRON schema metadata stripping & URL cleanup |
 | Int-2–7 | Optional specialist adapters & 01 eval | **Unit-tested** | Isolated `.venv-browser-use` (`1.0.12`) & `.venv-ufo2` (Windows) subprocess adapters, `DEC-012`..`DEC-014` (`01` rejected as AGPL); core runs cleanly without specialists installed |
 
-**Latest verification:** full suite **1831 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `jarvis --doctor` **16 passed, 1 warning** (extension not yet loaded in local Chrome). T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, and optional specialist adapters are unit-tested on Windows 11.
+**Latest verification:** full suite **1836 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `jarvis --doctor` **16 passed, 1 warning** (extension not yet loaded in local Chrome). T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, and optional specialist adapters are unit-tested on Windows 11.
 
 ## Screenshots
 

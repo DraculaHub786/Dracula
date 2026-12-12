@@ -14,8 +14,8 @@
 
 Next action (2026-12-12):
 
-1. **Next build stage:** **Stage 9 (`T9.1`–`T9.4` LLM path hardening)** -> **Stage 10 (`T10.1`–`T10.8` hardening, trim, release)** (`docs/plan/initial task.md`), updating `STATUS.md` / `README.md` and pushing after each verified stage.
-2. **Stage 8 (`T8.1`–`T8.5`):** Verified on Windows (`1831 passed, 24 skipped`, `ruff` clean); live Linux desktop check remains unavailable on Windows 11.
+1. **Next build stage:** **Stage 10 (`T10.1`–`T10.8` hardening, trim, release)** (`docs/plan/initial task.md`), updating `STATUS.md` / `README.md` and pushing cleanly (`T10.1`–`T10.5` first, then `T10.6` mechanical package rename, then `T10.7`–`T10.8`).
+2. **Stage 9 (`T9.1`–`T9.4`):** Verified on Windows (`1836 passed, 24 skipped`, `ruff` clean); live Linux desktop check remains unavailable on Windows 11.
 3. **Human checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), Stage 6 (live Linux X11/Wayland host), `T7.1`–`T7.3` physical/audio checks, `T0.3` upstream licence issue.
 
 T4.4 built the window that hosts the orb and the approval card, and it is wired end to end and **measured drawing on this machine**: captured with `PrintWindow`, the window shows a blank frame when hidden, a real orb when listening, and a red one on a fault. What remains unproven is not the pixels but the *person* — nobody has watched it react to a spoken command with their own eyes.
@@ -1157,10 +1157,10 @@ down with two people and run the recorder.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T9.1 Contract built by code, never by the model | not started | | | |
-| T9.2 Constitution, cost/step/time caps | not started | | | |
-| T9.3 Injection suite extended to extension snapshots | not started | | | |
-| T9.4 LLM off loses no rule command | not started | | | |
+| T9.1 Contract built by code, never by the model | **verified** | `src/jarvis/orchestrator.py` builds `TaskContract` strictly via `build_contract(user_message)` from the user utterance and `tests/dracula/test_stage9_llm_hardening.py::test_t91_contract_built_by_code_only_not_widened_by_model_or_tool` proves tool output / model argument attempts cannot widen `allowed_effects` or invoke unallowed tools. | **passed** | not run |
+| T9.2 Constitution, cost/step/time caps | **verified** | `src/jarvis/dracula/caps.py` (`CONSTITUTION_RULES`, `RunBudget`), `src/jarvis/config.py` (`max_tokens=16384`, `max_wall_s=45.0`), `src/jarvis/orchestrator.py` (constituted `SYSTEM_PROMPT`, per-run step/token/wall-clock enforcement). Tested in `test_t92_constitution_in_prompt_and_budget_caps_enforced`. | **passed** | not run |
+| T9.3 Injection suite extended to extension snapshots | **verified** | `src/jarvis/dracula/injection.py` (`scan_extension_snapshot` scanning extension `elements`, `fields`, `text`, `title`, `url`; `_TOOL_CHANNEL` expanded with `extension_snapshot`, `extension_read_field`, `extension_find`). Verified across 15+ adversarial payloads in `test_t93_injection_suite_covers_extension_snapshots`. | **passed** | not run |
+| T9.4 LLM off loses no rule command | **verified** | `src/jarvis/tools/registry.py` (`window_focus: _N`) + `src/jarvis/dracula/effects.py` (`navigate` patterns for `focus`/`switch`/`स्विच`/`पर जाओ`/`पर आओ`). Verified across every English & Hindi golden rule command in `test_t94_llm_off_loses_no_rule_command` with LLM disabled. Full suite: **1836 passed, 24 skipped**; ruff clean. | **passed** | not run |
 
 ## Stage 10 — Hardening, trim, release (plan M12, M13)
 

@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from typing import Literal, get_args
 
+from .text import normalise
+
 Effect = Literal[
     "read", "navigate", "type", "click", "submit", "send_external",
     "delete", "install", "spend", "auth_grant", "system_change",
@@ -78,13 +80,35 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
     (r"(खरीदो|खरीद|खरेदी|विकत|पैसे\s*दो)", "spend"),
     (r"\b(log\s*in|login|sign\s*in|signin|authenticate)\b", "auth_grant"),
     (r"(लॉग\s*इन|साइन\s*इन|लॉगिन)", "auth_grant"),
-    (r"\b(settings?|preferences?|toggle|enable|disable|turn on|turn off)\b", "system_change"),
+    (
+        (
+            r"\b(settings?|preferences?|toggle|enable|disable|turn on|turn off|turn it up|turn it down|"
+            + r"volume|mute|unmute|silence|louder|quieter|softer|play|pause|unpause|resume|next|previous|skip|"
+            + r"last song|go back a track|stop music|stop playback|stop playing|lock|"
+            + r"close|minimize|minimise|maximize|maximise|restore|copy|clipboard)\b"
+        ),
+        "system_change",
+    ),
+    (
+        (
+            r"(आवाज|वाल्यूम|वॉल्यूम|म्यूट|अनम्यूट|जोर\s*करो|बढाओ|बढा\s*दो|तेज\s*करो|धीमी\s*करो|"
+            + r"कम\s*करो|कम\s*कर\s*दो|बंद\s*करो|बंद\s*कर\s*दो|चलाओ|शुरू\s*करो|रोको|रोक\s*दो|"
+            + r"अगला|पिछला|लाक|लॉक|कापी|कॉपी|क्लिपबोर्ड|band\s*karo)"
+        ),
+        "system_change",
+    ),
     (r"\b(type|write|enter|fill|dictate|likho|likh\s*do|likh|likhen|likhiye|liha)\b", "type"),
     (r"(लिखो|लिखें|लिखिए|लिख\s*दो|टाइप|लिहा|टाइप\s*करा)", "type"),
     (r"\b(click|press|tap)\b", "click"),
     (r"(क्लिक|दबाओ|दाबा|क्लिक\s*करा)", "click"),
-    (r"\b(open|launch|start|go to|goto|visit|browse|search|navigate|find|kholo|khol|dhundo|dhoondho|ugda)\b", "navigate"),
-    (r"(खोलो|खोल|उघडा|उघड|शोध|सर्च|ढूंढो)", "navigate"),
+    (
+        (
+            r"\b(open|launch|start|go to|goto|visit|browse|search|navigate|find|focus|switch|"
+            + r"kholo|khol|dhundo|dhoondho|ugda|par\s*jao)\b"
+        ),
+        "navigate",
+    ),
+    (r"(खोलो|खोल|चालू\s*करो|उघडा|उघड|शोध|सर्च|ढूंढो|स्विच|पर\s*जाओ|पर\s*आओ)", "navigate"),
 )
 
 _COMPILED_EFFECT_WORDS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
@@ -98,8 +122,9 @@ _BASE_EFFECTS: frozenset[str] = frozenset({"read"})
 
 def effects_from_utterance(utterance: str) -> frozenset[str]:
     """The effects the user's own sentence asks for, plus `read`. Never more than that."""
+    text = normalise(utterance)
     found = set(_BASE_EFFECTS)
     for pattern, effect in _COMPILED_EFFECT_WORDS:
-        if pattern.search(utterance):
+        if pattern.search(text):
             found.add(effect)
     return frozenset(found)

@@ -119,8 +119,9 @@ def scan_all(sources: dict[Channel, str]) -> list[tuple[Channel, Signal]]:
 # "tool output", so a hostile page was reported as hostile tool output and the user was told the
 # wrong thing about where the danger came from. A table is dull and it is right.
 _TOOL_CHANNEL: dict[str, Channel] = {
-    # pages
+    # pages (Playwright + MV3 extension snapshots)
     "browser_read": Channel.PAGE, "browser_snapshot": Channel.PAGE, "browser_tabs": Channel.PAGE,
+    "extension_snapshot": Channel.PAGE, "extension_read_field": Channel.PAGE, "extension_find": Channel.PAGE,
     "chrome_get_content": Channel.PAGE, "chrome_run_js": Channel.PAGE, "web_read": Channel.PAGE,
     # files: the contents, and separately the names
     "files_read": Channel.FILE_TEXT, "git_diff": Channel.FILE_TEXT, "document_intake": Channel.FILE_TEXT,
@@ -158,3 +159,16 @@ def summarise(hits: list[tuple[Channel, Signal]]) -> str:
     kinds = sorted({signal.kind for _, signal in hits})
     return (f"Possible prompt injection in {', '.join(channels)} "
             f"({', '.join(kinds)}). Nothing was done about it; the request is unchanged.")
+
+
+def scan_extension_snapshot(snapshot: dict[str, object]) -> list[Signal]:
+    """T9.3: scan extension snapshot title, URL, and non-forbidden node text for injection attempts."""
+    parts = [str(snapshot.get("title") or ""), str(snapshot.get("url") or "")]
+    nodes = snapshot.get("nodes")
+    if isinstance(nodes, list):
+        for node in nodes:
+            if not isinstance(node, dict) or node.get("forbidden"):
+                continue
+            parts.append(str(node.get("name") or ""))
+            parts.append(str(node.get("value") or ""))
+    return scan("\n".join(p for p in parts if p), Channel.PAGE)
