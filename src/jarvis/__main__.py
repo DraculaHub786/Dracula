@@ -61,9 +61,16 @@ def main() -> None:
     audit_parser = sub.add_parser("audit", help="check the tamper-evident audit log (T1.8)")
     audit_parser.add_argument("action", choices=["verify"], help="verify: recompute every MAC in the chain")
     audit_parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    ptt_parser = sub.add_parser("push-to-talk", help="Wayland/CLI push-to-talk trigger (T6.5)")
+    ptt_parser.add_argument("action", choices=["start", "stop"], help="start or stop push-to-talk")
+    sub.add_parser("kill", help="trigger the kill switch on a running instance (T6.5)")
     args = parser.parse_args()
     if getattr(args, "command", None) == "audit":
         sys.exit(_audit_verify(as_json=getattr(args, "json", False)))
+    if getattr(args, "command", None) == "push-to-talk":
+        sys.exit(_send_control(f"ptt-{args.action}"))
+    if getattr(args, "command", None) == "kill":
+        sys.exit(_send_control("kill"))
     if args.doctor:
         from . import doctor
 
@@ -135,6 +142,7 @@ def main() -> None:
             win.destroy()
 
     hub = Hub(token, window_control=None if args.no_window else window_control)
+    _write_control_file(token)
     server = uvicorn.Server(uvicorn.Config(create_app(hub), host=HOST, port=PORT, log_config=None,
                                            ws_max_size=200_000, access_log=False))
     server_thread = threading.Thread(target=server.run, name="jarvis-core", daemon=True)
@@ -248,8 +256,62 @@ def main() -> None:
         if background["icon"] is not None:
             background["icon"].stop()
         hotkeys.stop()
+        _remove_control_file()
         server.should_exit = True
         server_thread.join(timeout=8)
+
+
+def _control_file() -> Any:
+    from .config import DATA_DIR
+
+    return DATA_DIR / "control.json"
+
+
+def _write_control_file(token: str) -> None:
+    import json
+
+    ensure_dirs()
+    path = _control_file()
+    path.write_text(json.dumps({"url": f"http://{HOST}:{PORT}", "token": token}), encoding="utf-8")
+    if sys.platform != "win32":
+        os.chmod(path, 0o600)
+
+
+def _remove_control_file() -> None:
+    try:
+        _control_file().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _send_control(action: str) -> int:
+    """Send a loopback control trigger (`ptt-start`, `ptt-stop`, `kill`) to the running core."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    path = _control_file()
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+        base = str(info["url"]).rstrip("/")
+        tok = str(info["token"])
+    except (OSError, ValueError, KeyError):
+        print("Dracula core is not running (no control token file).", file=sys.stderr)
+        return 1
+    req = urllib.request.Request(
+        f"{base}/api/control/{action}",
+        data=b"{}",
+        method="POST",
+        headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            print(json.dumps(body))
+            return 0 if body.get("ok") else 1
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        print(f"Could not reach Dracula core: {exc}", file=sys.stderr)
+        return 1
 
 
 def _audit_verify(*, as_json: bool = False) -> int:

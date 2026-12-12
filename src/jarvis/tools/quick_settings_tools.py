@@ -35,6 +35,8 @@ class BrightnessGetArgs(Args):
 async def brightness_get(a: BrightnessGetArgs) -> dict:
     if host.IS_MAC:
         return {"brightness": await asyncio.to_thread(host.mac.get_brightness)}
+    if host.IS_LINUX:
+        return {"brightness": await asyncio.to_thread(host.linux.get_brightness)}
     out = await asyncio.to_thread(
         _ps, "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightness).CurrentBrightness"
     )
@@ -50,6 +52,9 @@ class BrightnessSetArgs(Args):
 async def brightness_set(a: BrightnessSetArgs) -> dict:
     if host.IS_MAC:
         await asyncio.to_thread(host.mac.set_brightness, a.level)
+        return {"brightness": a.level}
+    if host.IS_LINUX:
+        await asyncio.to_thread(host.linux.set_brightness, a.level)
         return {"brightness": a.level}
     await asyncio.to_thread(
         _ps,
@@ -67,6 +72,9 @@ class VolumeSetArgs(Args):
 async def volume_set(a: VolumeSetArgs) -> dict:
     if host.IS_MAC:
         state = await asyncio.to_thread(host.mac.volume, a.level, None, None)
+        return {"volume": state["volume_percent"]}
+    if host.IS_LINUX:
+        state = await asyncio.to_thread(host.linux.volume, a.level, None, None)
         return {"volume": state["volume_percent"]}
     nircmd = f'nircmd.exe setsysvolume {int(a.level * 655.35)}'
     try:

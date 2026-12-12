@@ -51,6 +51,10 @@ def _capture(region: str) -> Path:
     path = _CLIPS_DIR / f"clip_{ts}.png"
 
     try:
+        if host.IS_LINUX:
+            awaitable_path = path
+            host.linux.capture_screen_to(awaitable_path, region)
+            return awaitable_path
         if region == "active" and host.IS_WINDOWS:
             import win32gui
             hwnd = win32gui.GetForegroundWindow()

@@ -43,6 +43,8 @@ def _volume(a: VolumeArgs) -> dict:
         raise ToolError("Give percent, change or mute.")
     if host.IS_MAC:
         return host.mac.volume(a.percent, a.change, a.mute)
+    if host.IS_LINUX:
+        return host.linux.volume(a.percent, a.change, a.mute)
     if not host.IS_WINDOWS:
         raise host.unsupported("Volume control")
     vol = _endpoint()
@@ -79,6 +81,9 @@ class MediaArgs(Args):
 async def media_control(a: MediaArgs) -> dict:
     if host.IS_MAC:
         await asyncio.to_thread(host.mac.media_key, a.action)
+        return {"sent": a.action}
+    if host.IS_LINUX:
+        await asyncio.to_thread(host.linux.media_key, a.action)
         return {"sent": a.action}
     if not host.IS_WINDOWS:
         raise host.unsupported("Media keys")

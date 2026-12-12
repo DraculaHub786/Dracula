@@ -1309,6 +1309,32 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
     async def health() -> JSONResponse:
         return JSONResponse({"ok": True, "version": __version__})
 
+    @app.post("/api/control/{action}")
+    async def control_trigger(action: str, request: Request) -> JSONResponse:
+        """Loopback-only authenticated CLI trigger (used on Wayland where global hotkeys are absent)."""
+        host_hdr = request.headers.get("host", "")
+        auth = request.headers.get("authorization", "")
+        if host_hdr not in allowed_hosts(port) or not hmac.compare_digest(
+            auth.encode(), f"Bearer {hub.token}".encode(),
+        ):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        if action == "ptt-start":
+            started = hub.wake.begin_ptt()
+            if started and hub.summon:
+                hub.summon()
+            return JSONResponse({"ok": True, "action": action, "active": started})
+        if action == "ptt-stop":
+            hub.wake.end_ptt()
+            return JSONResponse({"ok": True, "action": action})
+        if action == "kill":
+            cancelled = await hub.orchestrator.cancel("Stopped by kill switch.")
+            return JSONResponse({"ok": True, "action": action, "cancelled": cancelled})
+        if action == "summon":
+            if hub.summon:
+                hub.summon()
+            return JSONResponse({"ok": True, "action": action})
+        return JSONResponse({"error": f"unknown control action {action!r}"}, status_code=404)
+
     @app.get("/api/runs/{task_id}/workbook")
     async def run_workbook(task_id: str, request: Request) -> Response:
         host = request.headers.get("host", "")

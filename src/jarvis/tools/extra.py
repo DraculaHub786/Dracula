@@ -142,6 +142,8 @@ _POWER_HELP = (
 async def power_action(a: PowerArgs) -> dict:
     if host.IS_MAC:
         return await asyncio.to_thread(host.mac.power, a.action)
+    if host.IS_LINUX:
+        return await asyncio.to_thread(host.linux.power, a.action)
     if not host.IS_WINDOWS:
         raise host.unsupported("Power control")
     commands = {

@@ -40,6 +40,10 @@ def _load_apps() -> list[dict[str, str]]:
         apps = host.mac.list_apps()
         _apps_cache = (time.monotonic(), apps)
         return apps
+    if host.IS_LINUX:
+        apps = host.linux.list_apps()
+        _apps_cache = (time.monotonic(), apps)
+        return apps
     if not host.IS_WINDOWS:
         raise host.unsupported("Listing installed apps")
     try:
@@ -98,6 +102,9 @@ def _open_app(a: AppQuery) -> dict:
     if host.IS_MAC:
         host.mac.launch_app(best["app_id"])
         return {"opened": best["name"], "other_matches": [m["name"] for m in matches[1:]]}
+    if host.IS_LINUX:
+        host.linux.launch_app(best["app_id"], best.get("exec", ""))
+        return {"opened": best["name"], "other_matches": [m["name"] for m in matches[1:]]}
     subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{best['app_id']}"], creationflags=_NO_WINDOW)
     return {"opened": best["name"], "other_matches": [m["name"] for m in matches[1:]]}
 
@@ -119,6 +126,9 @@ def _windows() -> list[dict]:
     global _window_note
     if host.IS_MAC:
         rows, _window_note = host.mac.list_windows()
+        return rows
+    if host.IS_LINUX:
+        rows, _window_note = host.linux.list_windows()
         return rows
     if not host.IS_WINDOWS:
         raise host.unsupported("Window control")
@@ -153,7 +163,7 @@ def _windows() -> list[dict]:
       taints=True, summary=lambda a: "List open windows")
 async def windows_list(_: NoArgs) -> list[dict] | dict:
     rows = await asyncio.to_thread(_windows)
-    if host.IS_MAC:
+    if host.IS_MAC or host.IS_LINUX:
         rows = [{k: w[k] for k in ("id", "title", "process", "minimized", "focused")} for w in rows]
         if _window_note:
             return {"windows": rows, "note": _window_note}
@@ -188,6 +198,9 @@ def _focus(a: WindowArgs) -> dict:
     if host.IS_MAC:
         host.mac.window_action(w, "focus")
         return {"focused": w["title"]}
+    if host.IS_LINUX:
+        host.linux.window_action(w, "focus")
+        return {"focused": w["title"]}
     hwnd = w["id"]
     if win32gui.IsIconic(hwnd):
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
@@ -216,6 +229,9 @@ def _set_state(a: WindowStateArgs) -> dict:
     if host.IS_MAC:
         host.mac.window_action(w, a.state)
         return {"window": w["title"], "state": a.state}
+    if host.IS_LINUX:
+        host.linux.window_action(w, a.state)
+        return {"window": w["title"], "state": a.state}
     cmd = {"minimize": win32con.SW_MINIMIZE, "maximize": win32con.SW_MAXIMIZE, "restore": win32con.SW_RESTORE}[a.state]
     win32gui.ShowWindow(w["id"], cmd)
     return {"window": w["title"], "state": a.state}
@@ -231,6 +247,9 @@ def _close(a: WindowArgs) -> dict:
     w = _resolve_window(a)
     if host.IS_MAC:
         host.mac.window_action(w, "close")
+        return {"close_requested": w["title"]}
+    if host.IS_LINUX:
+        host.linux.window_action(w, "close")
         return {"close_requested": w["title"]}
     win32gui.PostMessage(w["id"], win32con.WM_CLOSE, 0, 0)
     return {"close_requested": w["title"]}

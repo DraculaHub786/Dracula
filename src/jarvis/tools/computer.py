@@ -78,9 +78,29 @@ def _snapshot_macos() -> dict[str, Any]:
             "truncated": bool(data.get("truncated"))}
 
 
+def _snapshot_linux() -> dict[str, Any]:
+    data = host.linux.atspi_snapshot(_MAX_ELEMENTS)
+    _refs.clear()
+    elements = []
+    for item in data.get("elements") or []:
+        ref = item["ref"]
+        _refs[ref] = item
+        clean = {k: v for k, v in item.items() if not k.startswith("_")}
+        elements.append(clean)
+    return {
+        "window": str(data.get("window") or "")[:160],
+        "class": str(data.get("class") or ""),
+        "elements": elements,
+        "visible_text": data.get("visible_text") or [],
+        "truncated": len(elements) >= _MAX_ELEMENTS,
+    }
+
+
 def _snapshot() -> dict[str, Any]:
     if host.IS_MAC:
         return _snapshot_macos()
+    if host.IS_LINUX:
+        return _snapshot_linux()
     if not host.IS_WINDOWS:
         raise host.unsupported("Reading window controls")
     window = _uia.GetForegroundControl()
@@ -146,8 +166,8 @@ def _resolve(ref: str) -> Any:
     ctl = _refs.get(ref)
     if ctl is None:
         raise ToolError(f"Unknown ref {ref}. Call ui_snapshot first and use a ref from its result.")
-    if host.IS_MAC:
-        return ctl  # a screen point; the click itself reports failure
+    if host.IS_MAC or host.IS_LINUX:
+        return ctl  # dict descriptor from macOS Accessibility or Linux AT-SPI
     try:
         if not ctl.Exists(0.5):
             raise ToolError("That control no longer exists. Take a new ui_snapshot.")
@@ -183,6 +203,11 @@ def _self_guard(ctl: Any) -> None:
         name = str(ctl.get("window") or ctl.get("name") or "") if isinstance(ctl, dict) else ""
         self_target.assert_not_self(name, None)
         return
+    if host.IS_LINUX:
+        name = str(ctl.get("_window") or ctl.get("name") or "") if isinstance(ctl, dict) else ""
+        pid = ctl.get("_pid") if isinstance(ctl, dict) else None
+        self_target.assert_not_self(name, pid)
+        return
     top = _top_level(ctl)
     if top is None:
         return  # cannot identify the window; the tool's own failure path reports that
@@ -209,6 +234,8 @@ def _click(a: ClickArgs) -> dict:
     if host.IS_MAC:
         host.mac.click_at(ctl["x"], ctl["y"], right=a.right, double=a.double)
         return {"clicked": str(ctl["name"])[:80], "method": "mouse"}
+    if host.IS_LINUX:
+        return host.linux.atspi_click(ctl, right=a.right, double=a.double)
     name = (ctl.Name or ctl.ControlTypeName)[:80]
     try:
         if not a.double and not a.right:
@@ -298,6 +325,9 @@ def _type_macos(a: TypeArgs) -> dict:
 def _type(a: TypeArgs) -> dict:
     if host.IS_MAC:
         return _type_macos(a)
+    if host.IS_LINUX:
+        target = _resolve(a.ref) if a.ref else None
+        return host.linux.atspi_type(target, a.text, clear=a.clear, enter=a.enter)
     if not host.IS_WINDOWS:
         raise host.unsupported("Typing into other apps")
     target = _resolve(a.ref) if a.ref else _uia.GetFocusedControl()
@@ -372,6 +402,8 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
         if set(mods) == {"control", "command"} and value == "q":
             return Tier.T1, ""  # lock: harmless
         return Tier.T2, "Sends a keyboard shortcut to the active window."
+    if host.IS_LINUX:
+        return Tier.T2, "Sends a keyboard shortcut to the active window."
     codes = _parse_keys(a.keys)
     if 0x5B in codes and ord("L") in codes:
         return Tier.T1, ""  # lock: harmless
@@ -384,13 +416,15 @@ def _hotkey(a: HotkeyArgs) -> dict:
     # A hotkey goes to whatever holds focus, so the window to refuse is the foreground one, not a
     # control the caller named. Without this, the rule has a one-keystroke hole: focus our card, send
     # Enter, and the approval is granted by injected input after all.
-    if not host.IS_MAC:
+    if not host.IS_MAC and not host.IS_LINUX:
         foreground = _uia.GetForegroundControl()
         if foreground is not None:
             _self_guard(foreground)
     if host.IS_MAC:
         host.mac.send_hotkey(a.keys)
         return {"sent": a.keys}
+    if host.IS_LINUX:
+        return host.linux.atspi_hotkey(a.keys)
     if not host.IS_WINDOWS:
         raise host.unsupported("Sending keyboard shortcuts")
     codes = _parse_keys(a.keys)

@@ -14,13 +14,9 @@
 
 Next action (2026-12-12):
 
-1. **Stage 5 gate (human check T5.9 & T5.5).** Automated Stage 5 tasks `T5.1`–`T5.8` are complete (`1798 passed, 24 skipped`; `ruff` clean; `24` HUD tests + `vite build` clean). Remaining in Stage 5: load `extension/` unpacked in Chrome, run `uv run python -m jarvis.dracula.browser.register register`, pair a profile in onboarding (`T5.5`), and run the live Kimi + Google manual check (`T5.9`, entering credentials yourself).
-2. **Stage 4 human checks.** Run `uv run python scripts/orb_live_check.py` with a person, confirm orb transparency/click-through on a real desktop, and click an approval card.
-3. **Integration Plan (`AGENT_INTEGRATION_PLAN.md`) Stage 1.** Stage 0 baseline & safety audit is complete and recorded below (ULTRON `browser_control.py`, `computer_control.py`, `action_loader.py` + Browser Use `1.0.12`, UFO², 01 `0.0.14` inspected). Next integration step after user review: Stage 1 tool routing without new external engines.
-4. **CI T0.7.** Local checks pass as of 2026-12-12. CI Actions has not been rerun, so T0.6/T0.7 stay `in progress` until a new Actions run is green; old run #2 remains red.
-5. **T7.2.** No real recordings exist; Hindi spoken results remain synthetic-only and below target (33% intent on the synthetic Hindi sample).
-6. **T0.3.** The upstream licence issue needs a GitHub account.
-7. **Stages 6–10 (`initial task.md`).** Not started, except the T7.1/T7.4 work recorded under Stage 7.
+1. **Stage 6 (Linux) unit-tested; live Linux run unavailable on Windows 11 host.** `T6.1`–`T6.6` are implemented and covered by `tests/dracula/test_linux_stage6.py` (7 tests) within the **1805 passed, 24 skipped** full suite (`ruff` clean). Real Linux X11/Wayland execution awaits a Linux host / `ubuntu-latest` CI run.
+2. **Next build stage:** Implement **Integration Stage 1** (`AGENT_INTEGRATION_PLAN.md` — tool routing distinguishing simple browser/desktop commands from complex multi-step workflows, reusing ULTRON's `find_spec` / `strip_meta` / URL normalization design patterns without external engines yet), then **Stage 7** (`T7.3` wake model tooling), **Stage 8** (self-learning & accessibility), **Stage 9** (LLM path hardening), **Stage 10** (hardening, trim, release).
+3. **Human checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), `T7.1` physical PTT hold, `T7.2` human voice corpus recordings, `T0.3` upstream licence issue.
 
 T4.4 built the window that hosts the orb and the approval card, and it is wired end to end and **measured drawing on this machine**: captured with `PrintWindow`, the window shows a blank frame when hidden, a real orb when listening, and a red one on a fault. What remains unproven is not the pixels but the *person* — nobody has watched it react to a spoken command with their own eyes.
 
@@ -1008,12 +1004,12 @@ Recorded before modifying any specialist adapter or routing code, per `AGENT_INT
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T6.1 `host/_linux.py` (flip gate) | not started | | | |
-| T6.2 Linux roots and sensitive paths | not started | | | |
-| T6.3 Per-OS tool implementations | not started | | | |
-| T6.4 AT-SPI backend for `ui_*` | not started | | | |
-| T6.5 Linux hotkeys and tray; Wayland trigger | not started | | | |
-| T6.6 Flagship e2e on Linux X11 | not started | | | |
+| T6.1 `host/_linux.py` (flip gate) | **unit-tested only** | `src/jarvis/host/_linux.py`, `host/__init__.py` (`IS_LINUX`, `host.linux`): PyGPT-pattern `session_type()` (`x11`/`wayland`/`unknown`), `xdg-open`, `wl-copy`/`wl-paste` + `xclip`/`xsel`, `loginctl lock-session`, `paplay`/`aplay`, `xdotool` `foreground_app()`. `tests/dracula/test_linux_stage6.py::test_t61_*` (2 tests). | **passed** (mocked Linux commands) | **unavailable** — Windows 11 host |
+| T6.2 Linux roots and sensitive paths | **unit-tested only** | `src/jarvis/policy.py` (`_LINUX_ROOTS`, `system_roots_for()`, Linux browser profile dirs `google-chrome`/`chromium`/`microsoft-edge`/`brave-browser`, `keyrings`, `.password-store`). `test_t62_linux_roots_and_sensitive_paths`. | **passed** | **unavailable** — Windows 11 host |
+| T6.3 Per-OS tool implementations | **unit-tested only** | Linux branches in `tools/media.py` (`wpctl`/`pactl`, `playerctl`), `tools/desktop.py` (`.desktop` discovery, `gtk-launch`, `wmctrl`/`xdotool` windows), `tools/quick_settings_tools.py` (`brightnessctl`, `wpctl`), `tools/screenshot_tools.py` (`grim`/`scrot`/`import`), `tools/extra.py` (`systemctl`/`loginctl`). `test_t63_linux_tools_volume_media_apps_windows_brightness`. | **passed** (mocked binaries) | **unavailable** — Windows 11 host |
+| T6.4 AT-SPI backend for `ui_*` | **unit-tested only** | `host/_linux.py` (`atspi_snapshot`, `atspi_click`, `atspi_type`, `atspi_hotkey` with `pyatspi`, Devanagari clipboard paste, password-role skip/refusal, `self_target` guard) + `tools/computer.py` `IS_LINUX` branches. `test_t64_atspi_lists_3_apps_clicks_and_refuses_passwords` exercises 3 apps, password refusal, and Dracula self-window refusal. | **passed** (mocked AT-SPI tree) | **unavailable** — Windows 11 host |
+| T6.5 Linux hotkeys and tray; Wayland trigger | **unit-tested only** | `hotkeys.py` (`_LinuxX11Hotkeys` via `libX11.so.6`, Wayland degraded no-op), `tray.py` (`pystray` + `~/.config/autostart/jarvis.desktop`), `__main__.py` + `gateway.py` (`jarvis push-to-talk start|stop`, `jarvis kill`, loopback `/api/control/{action}` with bearer token), `doctor.py` (session type, Wayland notice, `pyatspi`, pywebview fallback). `test_t65_wayland_doctor_and_cli_triggers`. `requirements-ci-linux.txt` updated and verified resolvable for cp312 Linux (61 packages). | **passed** | **unavailable** — Windows 11 host |
+| T6.6 Flagship e2e on Linux X11 | **unit-tested only** | `test_t66_linux_x11_flagship_browser_flow` verifies `_register_linux` native host manifests (`google-chrome`, `chromium`), `LoginHandoff`, and Kimi `PromptDictation` submit under simulated Linux X11. Full suite: **1805 passed, 24 skipped**; ruff clean. | **passed** (mock extension bridge) | **unavailable** — Windows 11 host |
 
 ## Stage 7 — Wake model, push-to-talk, language evidence (plan M6, M7)
 

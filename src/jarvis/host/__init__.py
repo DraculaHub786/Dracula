@@ -27,6 +27,7 @@ from ..errors import ToolError
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
 NAME = "Windows" if IS_WINDOWS else "macOS" if IS_MAC else "Linux"
 SHELL_NAME = "PowerShell" if IS_WINDOWS else "zsh" if IS_MAC else "sh"
 KEYSTORE_NAME = ("Windows Credential Manager" if IS_WINDOWS else "the macOS Keychain" if IS_MAC
@@ -47,6 +48,9 @@ elif IS_MAC:
     # `mac` is the same module under the name the tool modules use behind
     # `if host.IS_MAC`; both names are needed, so the alias is deliberate.
     from . import _macos as mac  # noqa: F401
+elif IS_LINUX:
+    from . import _linux as _impl
+    from . import _linux as linux  # noqa: F401
 else:
     _impl = None  # type: ignore[assignment]
 

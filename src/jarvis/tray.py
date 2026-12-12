@@ -8,7 +8,9 @@ Built on pywin32 only. On other systems `AVAILABLE` is False and closing the win
 
 from __future__ import annotations
 
+import importlib.util
 import logging
+import os
 import sys
 import threading
 from collections.abc import Callable
@@ -18,7 +20,12 @@ from .config import PORT, ROOT
 
 log = logging.getLogger("jarvis.tray")
 
-AVAILABLE = sys.platform == "win32"
+_IS_LINUX = sys.platform.startswith("linux")
+AVAILABLE = sys.platform == "win32" or (
+    _IS_LINUX
+    and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    and importlib.util.find_spec("pystray") is not None
+)
 _CLASS = "JarvisBackground"
 _TITLE = f"JarvisBackground-{PORT}"  # per port, so a development copy does not answer for the installed one
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -57,8 +64,16 @@ def login_command() -> str:
     return f'"{windowless if windowless.exists() else exe}" -m jarvis --background'
 
 
+def _linux_autostart_path() -> Path:
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return config_home / "autostart" / "jarvis.desktop"
+
+
 def starts_at_login() -> bool:
-    if not AVAILABLE:
+    if _IS_LINUX:
+        entry = _linux_autostart_path()
+        return entry.is_file() and login_command() in entry.read_text(encoding="utf-8", errors="replace")
+    if not AVAILABLE or sys.platform != "win32":
         return False
     import winreg
 
@@ -72,7 +87,19 @@ def starts_at_login() -> bool:
 
 def set_start_at_login(enabled: bool) -> None:
     """Add or remove Jarvis's own entry in the current user's sign-in list. Nothing system-wide is touched."""
-    if not AVAILABLE:
+    if _IS_LINUX:
+        entry = _linux_autostart_path()
+        if enabled:
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.write_text(
+                "[Desktop Entry]\nType=Application\nName=Dracula\n"
+                f"Exec={login_command()}\nX-GNOME-Autostart-enabled=true\n",
+                encoding="utf-8",
+            )
+        elif entry.exists():
+            entry.unlink()
+        return
+    if not AVAILABLE or sys.platform != "win32":
         return
     import winreg
 
@@ -108,11 +135,46 @@ class Tray:
     def start(self) -> bool:
         if not AVAILABLE:
             return False
+        if _IS_LINUX:
+            return self._start_linux()
         self._thread.start()
         self._ready.wait(5)
         return self.active
 
+    def _start_linux(self) -> bool:
+        try:
+            import pystray  # type: ignore[import-not-found]
+            from PIL import Image, ImageDraw
+        except ImportError:
+            return False
+
+        image = Image.new("RGBA", (64, 64), (10, 14, 20, 255))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((6, 6, 57, 57), outline=(255, 255, 255, 255), width=4)
+
+        def _toggle_wake(_icon: object, _item: object) -> None:
+            _, wake_on = self._status()
+            self._call(lambda: self._on_toggle_wake(not wake_on))
+
+        menu = pystray.Menu(
+            pystray.MenuItem(f"Open {self.name}", lambda _i, _m: self._call(self._on_open), default=True),
+            pystray.MenuItem("Toggle wake word", _toggle_wake),
+            pystray.MenuItem(f"Quit {self.name}", lambda _i, _m: self._call(self._on_quit)),
+        )
+        self._icon = pystray.Icon("jarvis", image, self.name, menu)
+        self._thread = threading.Thread(target=self._icon.run, name="jarvis-linux-tray", daemon=True)
+        self._thread.start()
+        self.active = True
+        return True
+
     def stop(self) -> None:
+        if _IS_LINUX and self._icon:
+            try:
+                self._icon.stop()
+            except Exception:
+                pass
+            self.active = False
+            return
         if self._hwnd:
             import win32con
             import win32gui

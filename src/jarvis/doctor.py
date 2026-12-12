@@ -29,9 +29,23 @@ def _platform() -> Result:
     detail = f"{system}, {platform.machine()}, Python {platform.python_version()}"
     if host.IS_MAC and platform.machine() != "arm64":
         return WARN, detail + " - Intel Macs are not supported yet (no PyTorch wheels)"
+    if host.IS_LINUX:
+        sess = host.linux.session_type()
+        if sess == "wayland":
+            return WARN, f"{detail}, session=Wayland - {_wayland_summary()}"
+        if sess == "x11":
+            return OK, f"{detail}, session=X11"
+        return WARN, f"{detail}, session={sess} - no graphical display detected"
     if not (host.IS_WINDOWS or host.IS_MAC):
-        return WARN, detail + " - only Windows and macOS are supported"
+        return WARN, detail + " - unsupported platform"
     return OK, detail
+
+
+def _wayland_summary() -> str:
+    return (
+        "Wayland is degraded (no global hotkeys, no input injection, no always-on-top guarantee; "
+        "use `jarvis push-to-talk start|stop` and `jarvis kill`)"
+    )
 
 
 def _tools() -> Result:
@@ -58,7 +72,12 @@ def _hud() -> Result:
 def _webview() -> Result:
     from importlib.metadata import version
 
-    import webview  # noqa: F401 - importing it is the check: a broken install raises here
+    try:
+        import webview  # noqa: F401 - importing it is the check: a broken install raises here
+    except Exception as exc:
+        if host.IS_LINUX:
+            return WARN, f"pywebview unavailable on Linux ({type(exc).__name__}); use orb/tray/cards or --no-window"
+        raise
 
     detail = f"pywebview {version('pywebview')}"
     if host.IS_MAC:
@@ -125,6 +144,8 @@ def _windows() -> Result:
     rows = desktop._windows()
     if host.IS_MAC and desktop._window_note:
         return WARN, f"{len(rows)} windows (limited): Accessibility permission is off"
+    if host.IS_LINUX and desktop._window_note:
+        return WARN, desktop._window_note
     return OK, f"{len(rows)} windows listed"
 
 
@@ -133,6 +154,11 @@ def _volume() -> Result:
         level, muted = host.mac._volume_state()
         if level is None:
             return WARN, "the current output device has no volume control"
+        return OK, f"{level}%{' (muted)' if muted else ''}"
+    if host.IS_LINUX:
+        level, muted = host.linux.volume_state()
+        if level is None:
+            return WARN, "no Linux volume control detected (install wpctl or pactl)"
         return OK, f"{level}%{' (muted)' if muted else ''}"
     from .tools import media
 
@@ -169,6 +195,12 @@ def _microphone() -> Result:
 
 
 def _accessibility() -> Result:
+    if host.IS_LINUX:
+        import importlib.util
+
+        if importlib.util.find_spec("pyatspi") is not None:
+            return OK, "AT-SPI (pyatspi) available"
+        return WARN, "python3-pyatspi is not installed; ui_* tools will be unavailable"
     if not host.IS_MAC:
         return SKIP, "not needed on this OS"
     granted = host.mac.accessibility_granted()
@@ -181,6 +213,22 @@ def _accessibility() -> Result:
 
 
 def _hotkeys() -> Result:
+    if host.IS_LINUX:
+        sess = host.linux.session_type()
+        if sess == "wayland":
+            return WARN, "Wayland: global hotkeys disabled; configure compositor shortcuts for `jarvis push-to-talk start|stop` and `jarvis kill`"
+        if sess != "x11":
+            return WARN, "no X11 display detected for global hotkeys"
+        from .hotkeys import HotkeyThread
+
+        keys = HotkeyThread(lambda: None, lambda: None)
+        keys.start()
+        time.sleep(0.1)
+        registered = dict(keys.registered)
+        keys.stop()
+        if all(registered.values()):
+            return OK, f"X11: {host.HOTKEYS['summon']} and {host.HOTKEYS['kill']} registered"
+        return WARN, "X11 hotkeys could not be grabbed (libX11 missing or key taken)"
     if not host.IS_MAC:
         return SKIP, "registered when the app starts"
     from .hotkeys import HotkeyThread

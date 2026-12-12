@@ -164,6 +164,102 @@ class _MacHotkeys:
             self._handler_ref = ctypes.c_void_p()
 
 
+class _LinuxX11Hotkeys(threading.Thread):
+    """X11 global hotkeys (Ctrl+Alt+J summon, Ctrl+Alt+BackSpace kill) via libX11.
+
+    Under Wayland, global hotkey grabbing is blocked by the compositor; `start()` records that
+    explicitly and exits without registering so the user is directed to the CLI triggers.
+    """
+
+    def __init__(self, on_summon: Callable[[], None], on_kill: Callable[[], None]) -> None:
+        super().__init__(name="jarvis-x11-hotkeys", daemon=True)
+        self._handlers = {1: on_summon, 2: on_kill}
+        self.registered: dict[str, bool] = {"summon": False, "kill": False}
+        self._stop_event = threading.Event()
+
+    def run(self) -> None:
+        from .host import _linux
+
+        if _linux.is_wayland():
+            log.info("Wayland session: global hotkeys are unavailable; use `jarvis push-to-talk` / `jarvis kill`")
+            return
+        import os
+
+        if not os.environ.get("DISPLAY"):
+            log.info("No DISPLAY set: X11 global hotkeys are unavailable")
+            return
+        try:
+            x11 = ctypes.CDLL("libX11.so.6")
+        except OSError:
+            log.warning("libX11.so.6 not found: X11 global hotkeys unavailable")
+            return
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+        x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x11.XGrabKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ulong,
+                                 ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        x11.XUngrabKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ulong]
+        x11.XPending.restype = ctypes.c_int
+        x11.XPending.argtypes = [ctypes.c_void_p]
+        x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+
+        display = x11.XOpenDisplay(None)
+        if not display:
+            log.warning("XOpenDisplay returned NULL: X11 global hotkeys unavailable")
+            return
+        try:
+            root = x11.XDefaultRootWindow(display)
+            # KeySyms: 'j' = 0x006a, BackSpace = 0xff08; ControlMask = 4, Mod1Mask (Alt) = 8.
+            mods = 4 | 8
+            masks = (mods, mods | 2, mods | 16, mods | 2 | 16)
+            kc_summon = int(x11.XKeysymToKeycode(display, 0x006A))
+            kc_kill = int(x11.XKeysymToKeycode(display, 0xFF08))
+            binding_map: dict[int, int] = {}
+            for name, hid, kc in (("summon", 1, kc_summon), ("kill", 2, kc_kill)):
+                if kc:
+                    for m in masks:
+                        x11.XGrabKey(display, kc, m, root, 0, 1, 1)
+                    binding_map[kc] = hid
+                    self.registered[name] = True
+
+            class _XKeyEvent(ctypes.Structure):
+                _fields_ = [
+                    ("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int),
+                    ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("root", ctypes.c_ulong),
+                    ("subwindow", ctypes.c_ulong), ("time", ctypes.c_ulong),
+                    ("x", ctypes.c_int), ("y", ctypes.c_int), ("x_root", ctypes.c_int), ("y_root", ctypes.c_int),
+                    ("state", ctypes.c_uint), ("keycode", ctypes.c_uint), ("same_screen", ctypes.c_int),
+                    ("_pad", ctypes.c_byte * 96),
+                ]
+
+            x11.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(_XKeyEvent)]
+            ev = _XKeyEvent()
+            while not self._stop_event.is_set():
+                if x11.XPending(display) > 0:
+                    x11.XNextEvent(display, ctypes.byref(ev))
+                    if ev.type == 2:  # KeyPress
+                        hid = binding_map.get(int(ev.keycode))
+                        handler = self._handlers.get(hid) if hid else None
+                        if handler:
+                            try:
+                                handler()
+                            except Exception:
+                                log.exception("X11 hotkey handler failed")
+                else:
+                    self._stop_event.wait(0.05)
+            for kc in binding_map:
+                for m in masks:
+                    x11.XUngrabKey(display, kc, m, root)
+        finally:
+            x11.XCloseDisplay(display)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+
 class _NoHotkeys:
     def __init__(self, *_: Any) -> None:
         self.registered: dict[str, bool] = {"summon": False, "kill": False}
@@ -175,5 +271,9 @@ class _NoHotkeys:
         pass
 
 
-HotkeyThread: Any = (_WindowsHotkeys if sys.platform == "win32" else _MacHotkeys if sys.platform == "darwin"
-                     else _NoHotkeys)
+HotkeyThread: Any = (
+    _WindowsHotkeys if sys.platform == "win32"
+    else _MacHotkeys if sys.platform == "darwin"
+    else _LinuxX11Hotkeys if sys.platform.startswith("linux")
+    else _NoHotkeys
+)

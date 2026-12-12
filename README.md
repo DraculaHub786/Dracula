@@ -39,10 +39,11 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | 5 | T5.6 Site packs as YAML with fixtures | **Verified** | Kimi, Google account chooser, generic login and generic search packs; all selectors exercised in a real Chromium DOM against saved HTML |
 | 5 | T5.7 Login handoff state machine | **Verified** (mock site) | `LoginHandoff` state machine (`OPENED -> ASK_METHOD -> CLICK_METHOD -> ACCOUNT_CHOOSER -> CONSENT -> HANDOFF -> READY`), password/OTP/CAPTCHA/passkey handoffs, privacy email masking, mock-site Chromium E2E |
 | 5 | T5.8 Prompt dictation | **Verified** (mock site) | `PromptDictation` verbatim dictation in spoken language, edit commands (`change X to Y`, `again`, `cancel`), `read_field` verification, submit only with explicit send word |
-| 5 | T5.9 Live Kimi/Google verification | **Next (manual)** | Needs a real Chrome session and a person entering credentials |
+| 5 | T5.9 Live Kimi/Google verification | **Manual check open** | Needs a real Chrome session and a person entering credentials |
+| 6 | T6.1–T6.6 Linux adapter, AT-SPI & Wayland CLI | **Unit-tested** (Windows host) | `host/_linux.py` (X11/Wayland session detection, `.desktop` apps, `wpctl`/`playerctl`/`wmctrl`/`brightnessctl`/`grim`), AT-SPI `ui_*` backend (password skip), X11 hotkeys, Wayland CLI triggers (`jarvis push-to-talk start|stop`, `jarvis kill`); live Linux verification pending |
 | Int-0 | Integration plan baseline & audit | **Verified** | `AGENT_INTEGRATION_PLAN.md` Stage 0 audit in `STATUS.md`: capability matrix for ULTRON, Browser Use `1.0.12`, UFO², and 01 `0.0.14` |
 
-**Latest verification:** full suite **1798 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `jarvis --doctor` **16 passed, 1 warning** (extension not yet loaded in local Chrome). T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; live Kimi/Google verification remains T5.9.
+**Latest verification:** full suite **1805 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `jarvis --doctor` **16 passed, 1 warning** (extension not yet loaded in local Chrome). T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code is unit-tested with mocked Linux commands/AT-SPI on Windows 11 (live Linux host unavailable here).
 
 ## Screenshots
 

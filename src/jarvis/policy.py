@@ -66,7 +66,9 @@ def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_gr
 
 _SENSITIVE_DIR_PARTS = {
     ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", "credentials", "keychains",
+    "keyrings", "gnome-keyring", ".password-store",
     "user data",  # Chromium profiles (cookies, saved logins)
+    "google-chrome", "chromium", "microsoft-edge", "brave-browser",  # Linux browser profile roots
     "profiles",  # Firefox profiles
     "protect", "vault",  # DPAPI master keys / Windows Vault
     "com.apple.tcc", "cookies",  # macOS privacy database and ~/Library/Cookies
@@ -81,7 +83,21 @@ _WINDOWS_ROOTS = [r"c:\windows", r"c:\program files", r"c:\program files (x86)",
 _MACOS_ROOTS = ["/system", "/library", "/applications", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib",
                 "/usr/libexec", "/usr/share", "/etc", "/private/etc", "/private/var/db", "/private/var/root",
                 "/cores", "/opt/homebrew", "/usr/local/cellar"]
-_SYSTEM_ROOTS = _WINDOWS_ROOTS if sys.platform == "win32" else _MACOS_ROOTS
+# /tmp, /home, /media and /mnt stay writable on Linux; system binaries, config and /var stay protected.
+_LINUX_ROOTS = ["/bin", "/sbin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc", "/root",
+                "/run", "/sys", "/usr", "/var", "/snap"]
+
+
+def system_roots_for(platform: str | None = None) -> list[str]:
+    plat = platform or sys.platform
+    if plat == "win32":
+        return _WINDOWS_ROOTS
+    if plat == "darwin":
+        return _MACOS_ROOTS
+    return _LINUX_ROOTS
+
+
+_SYSTEM_ROOTS = system_roots_for()
 
 
 def canonical(path: str) -> Path:
