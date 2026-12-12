@@ -67,9 +67,18 @@ _REQUIRED = ("melspectrogram.onnx", "embedding_model.onnx")
 WakeHandler = Callable[[float, str, str], None]
 
 
-def _model_files() -> tuple[Path, Path, Path] | None:
+def _model_files(*, enable_dracula_model: bool = False, gate_report_path: Path | None = None) -> tuple[Path, Path, Path] | None:
+    if not all((MODELS_DIR / n).is_file() for n in _REQUIRED):
+        return None
+    if enable_dracula_model:
+        from .dracula.wake_model import load_gate_report, resolve_custom_wake_model
+
+        gate = load_gate_report(gate_report_path or (DATA_DIR / "wake_gate.yaml"))
+        custom = resolve_custom_wake_model(MODELS_DIR, enabled=True, gate_report=gate)
+        if custom is not None:
+            return custom, MODELS_DIR / _REQUIRED[0], MODELS_DIR / _REQUIRED[1]
     word = sorted(MODELS_DIR.glob("hey_jarvis*.onnx"))
-    if not word or not all((MODELS_DIR / n).is_file() for n in _REQUIRED):
+    if not word:
         return None
     return word[-1], MODELS_DIR / _REQUIRED[0], MODELS_DIR / _REQUIRED[1]
 
