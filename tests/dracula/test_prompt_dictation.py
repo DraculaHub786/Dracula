@@ -91,6 +91,7 @@ def test_parse_edit_and_extract_prompt() -> None:
 @pytest.mark.asyncio
 async def test_kimi_likho_types_verifies_and_asks_send_without_submitting() -> None:
     """Done-when part 1: 'Kimi mein \"summarise this PDF\" likho' types and asks 'Send?'."""
+    pytest.importorskip("playwright.async_api")
     from playwright.async_api import async_playwright
 
     server, base = serve_kimi()
@@ -152,6 +153,7 @@ async def test_kimi_likho_types_verifies_and_asks_send_without_submitting() -> N
 @pytest.mark.asyncio
 async def test_kimi_likho_aur_bhejo_verifies_and_submits() -> None:
     """Done-when part 2: with 'aur bhejo', it verifies with read_field and submits."""
+    pytest.importorskip("playwright.async_api")
     from playwright.async_api import async_playwright
 
     server, base = serve_kimi()
@@ -203,6 +205,7 @@ async def test_kimi_likho_aur_bhejo_verifies_and_submits() -> None:
 @pytest.mark.asyncio
 async def test_verbatim_hindi_edit_commands_and_follow_up_bhejo() -> None:
     """Verbatim Hindi dictation + 'again' + 'change X to Y' + follow-up 'aur bhejo'."""
+    pytest.importorskip("playwright.async_api")
     from playwright.async_api import async_playwright
 
     server, base = serve_kimi()

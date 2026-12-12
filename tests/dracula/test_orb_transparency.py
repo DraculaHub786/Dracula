@@ -104,7 +104,7 @@ class FakeUser32:
 def fake_user32(monkeypatch) -> FakeUser32:
     """Install one fake and hand back that same object - the call order is the assertion."""
     fake = FakeUser32()
-    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=fake))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=fake), raising=False)
     monkeypatch.setattr(orb_window.sys, "platform", "win32")
     return fake
 
@@ -127,7 +127,7 @@ def test_an_existing_style_is_preserved(monkeypatch):
     """The window is already topmost and non-activating; setting the style must not drop those."""
     existing = 0x08050008  # NOACTIVATE | APPWINDOW | CONTROLPARENT | TOPMOST
     fake = FakeUser32(style=existing)
-    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=fake))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=fake), raising=False)
     monkeypatch.setattr(orb_window.sys, "platform", "win32")
     orb_window.apply_transparency_key(1)
     assert fake.style & existing == existing
@@ -144,7 +144,7 @@ def test_a_failure_reports_false_rather_than_raising(monkeypatch):
     class Exploding:
         GetWindowLongPtrW = staticmethod(explode)
 
-    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=Exploding()))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=Exploding()), raising=False)
     assert orb_window.apply_transparency_key(1) is False
 
 

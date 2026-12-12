@@ -152,6 +152,7 @@ def contract(base: str) -> TaskContract:
 async def drive(base: str, *, method: str = "Google", account: str = "2",
                 resume: bool = True, privacy: bool = False) -> tuple[dict, list[str], list[dict]]:
     """Run the whole flow in Chromium and return (state, prompts, commands)."""
+    pytest.importorskip("playwright.async_api")
     from playwright.async_api import async_playwright
 
     prompts: list[str] = []
@@ -258,6 +259,7 @@ async def test_a_cancel_at_the_handoff_does_not_become_ready() -> None:
 
 @pytest.mark.asyncio
 async def test_a_page_without_a_login_wall_is_ready_without_prompts() -> None:
+    pytest.importorskip("playwright.async_api")
     server, base = serve()
     try:
         from playwright.async_api import async_playwright
@@ -321,6 +323,7 @@ async def test_privacy_mode_masks_account_emails_in_prompt() -> None:
 
 @pytest.mark.asyncio
 async def test_captcha_or_passkey_triggers_handoff_without_typing() -> None:
+    pytest.importorskip("playwright.async_api")
     from playwright.async_api import async_playwright
 
     server, base = serve()

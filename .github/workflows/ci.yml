@@ -114,15 +114,16 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+          cache-dependency-glob: "requirements-ci-linux.txt"
 
       - name: Create an environment with the portable dependencies
         run: |
-          uv venv
-          uv pip install -r requirements-ci-linux.txt
-          uv pip install -e . --no-deps
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -r requirements-ci-linux.txt
+          uv pip install --python .venv/bin/python -e . --no-deps
 
       - name: Lint on Linux as well
-        run: uv run --no-project ruff check src tests
+        run: .venv/bin/ruff check src tests
 
       - name: Run the tests that can run on Linux
-        run: uv run --no-project pytest -q -rs
+        run: .venv/bin/pytest -q -rs

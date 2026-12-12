@@ -87,6 +87,8 @@ def _fake_winreg(store: dict) -> types.ModuleType:
 def _with_fake_registry(store: dict, monkeypatch) -> None:
     monkeypatch.setitem(sys.modules, "winreg", _fake_winreg(store))
     monkeypatch.setattr(tray, "AVAILABLE", True)
+    monkeypatch.setattr(tray, "_IS_LINUX", False)
+    monkeypatch.setattr(tray.sys, "platform", "win32")
 
 
 def test_enabling_writes_the_background_command_under_a_named_value(monkeypatch):

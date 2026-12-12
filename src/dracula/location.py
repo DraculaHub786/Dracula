@@ -14,7 +14,7 @@ _CACHE_TTL = 3600
 
 
 def _fetch() -> dict[str, str]:
-    import httpx
+    import httpx2 as httpx
 
     for url in (
         "https://ipapi.co/json/",

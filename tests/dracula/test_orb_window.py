@@ -227,7 +227,8 @@ def test_click_through_is_inert_off_windows(monkeypatch):
 # -- the host loop ---------------------------------------------------------------------------------
 
 
-def test_a_hidden_start_draws_one_transparent_frame_and_moves_the_window():
+def test_a_hidden_start_draws_one_transparent_frame_and_moves_the_window(monkeypatch):
+    monkeypatch.setattr(window, "primary_screen", Screen)
     fake = FakeWindow()
     host = window.OrbHost(fake)
     host.run_forever(max_seconds=0.05)

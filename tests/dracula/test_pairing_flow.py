@@ -51,7 +51,7 @@ def test_the_extension_reads_the_page_marker_and_sends_it_to_the_core() -> None:
 
 async def test_the_core_serves_the_page_and_redeems_the_bridge_message(tmp_path: Path) -> None:
     """The real gateway route and the real bridge handler, with no browser and no port bound."""
-    import httpx
+    import httpx2 as httpx
 
     from dracula.config import PORT
     from dracula.gateway import Hub, create_app

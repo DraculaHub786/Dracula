@@ -31,7 +31,7 @@ def _describe_code(code: int | None) -> str:
 
 
 def _fetch_weather(location: str, units: str) -> dict:
-    import httpx
+    import httpx2 as httpx
 
     with httpx.Client(timeout=10) as client:
         geo = client.get("https://geocoding-api.open-meteo.com/v1/search",
