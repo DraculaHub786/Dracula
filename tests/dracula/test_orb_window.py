@@ -15,10 +15,10 @@ import asyncio
 
 import pytest
 
-from jarvis import __main__ as entry
-from jarvis.dracula.orb import window
-from jarvis.gateway import Hub
-from jarvis.store import Store
+from dracula import __main__ as entry
+from dracula.dracula.orb import window
+from dracula.gateway import Hub
+from dracula.store import Store
 
 
 class Screen:
@@ -330,7 +330,7 @@ def _approval(approval_id: str = "a1") -> dict:
 
 
 def _approval_card():
-    from jarvis.dracula.orb.card import from_request
+    from dracula.dracula.orb.card import from_request
 
     return from_request(_approval())
 

@@ -261,9 +261,9 @@ def _browser_extension() -> Result:
     status = register.status()
     if not (status["registered"] and status["present"]):
         if status["present"] and not status["registered"]:
-            return WARN, "the host manifest exists but Chrome is not pointed at it - run: python -m jarvis.dracula.browser.register register"
+            return WARN, "the host manifest exists but Chrome is not pointed at it - run: python -m dracula.dracula.browser.register register"
         return WARN, ("the browser extension is not set up. Load extension/ as an unpacked extension in "
-                      "Chrome, then run: python -m jarvis.dracula.browser.register register")
+                      "Chrome, then run: python -m dracula.dracula.browser.register register")
     from .config import DATA_DIR
     from .dracula.browser.pairing import PairingStore
 

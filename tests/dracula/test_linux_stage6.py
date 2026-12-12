@@ -17,20 +17,20 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from jarvis import __main__ as cli
-from jarvis import doctor, host, hotkeys, policy
-from jarvis.dracula.browser.aliases import Site
-from jarvis.dracula.browser.dictation import DictationState, PromptDictation
-from jarvis.dracula.browser.handoff import LoginHandoff, LoginPacks
-from jarvis.dracula.browser.packs import load_pack
-from jarvis.dracula.browser.scope import Extension
-from jarvis.dracula.contract import build_contract
-from jarvis.errors import ToolError
-from jarvis.gateway import Hub, create_app
-from jarvis.host import _linux as linux
-from jarvis.providers.router import Router
-from jarvis.store import Store
-from jarvis.tools import computer, desktop, media, quick_settings_tools
+from dracula import __main__ as cli
+from dracula import doctor, host, hotkeys, policy
+from dracula.dracula.browser.aliases import Site
+from dracula.dracula.browser.dictation import DictationState, PromptDictation
+from dracula.dracula.browser.handoff import LoginHandoff, LoginPacks
+from dracula.dracula.browser.packs import load_pack
+from dracula.dracula.browser.scope import Extension
+from dracula.dracula.contract import build_contract
+from dracula.errors import ToolError
+from dracula.gateway import Hub, create_app
+from dracula.host import _linux as linux
+from dracula.providers.router import Router
+from dracula.store import Store
+from dracula.tools import computer, desktop, media, quick_settings_tools
 
 
 def test_t61_session_type_detection() -> None:
@@ -336,7 +336,7 @@ def test_t65_wayland_doctor_and_cli_triggers(monkeypatch: pytest.MonkeyPatch, tm
 @pytest.mark.asyncio
 async def test_t66_linux_x11_flagship_browser_flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Simulated Linux X11 flagship e2e: registration path + login handoff + Kimi prompt dictation."""
-    from jarvis.dracula.browser import register as reg
+    from dracula.dracula.browser import register as reg
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     src_manifest = tmp_path / f"{reg.HOST_NAME}.json"

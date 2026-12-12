@@ -4,10 +4,10 @@ from io import BytesIO
 
 import pytest
 
-from jarvis.background_tasks import BackgroundTaskEngine
-from jarvis.reconciliation import _index, _report
-from jarvis.tools.regulatory_tools import compare_documents
-from jarvis.tools.uat_tools import trace_uat
+from dracula.background_tasks import BackgroundTaskEngine
+from dracula.reconciliation import _index, _report
+from dracula.tools.regulatory_tools import compare_documents
+from dracula.tools.uat_tools import trace_uat
 
 
 def test_workbook_preserves_all_breaks_and_signed_waterfall():
@@ -77,7 +77,7 @@ def test_regulatory_register_and_uat_trace(tmp_path):
 
 
 def test_case_files_keep_deadline_order_and_reject_stale_edits():
-    from jarvis.store import Store
+    from dracula.store import Store
 
     store = Store(":memory:")
     try:
@@ -95,7 +95,7 @@ def test_case_files_keep_deadline_order_and_reject_stale_edits():
 
 
 def test_intake_flags_ambiguous_missing_and_duplicate_fields(tmp_path):
-    from jarvis.tools.intake_tools import DocumentIntakeArgs, review_intake
+    from dracula.tools.intake_tools import DocumentIntakeArgs, review_intake
 
     first = tmp_path / "bill-one.txt"
     second = tmp_path / "bill-two.txt"

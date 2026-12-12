@@ -41,7 +41,7 @@ from ...policy import normalise_web_url
 
 log = logging.getLogger(__name__)
 
-# .../src/jarvis/dracula/browser/aliases.py -> parents[4] is the repository root.
+# .../src/dracula/dracula/browser/aliases.py -> parents[4] is the repository root.
 SITES_DIR = Path(__file__).resolve().parents[4] / "sites"
 ALIASES_FILE = "aliases.yaml"
 

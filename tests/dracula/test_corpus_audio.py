@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.dracula.eval import audio, corpus, prompts
+from dracula.dracula.eval import audio, corpus, prompts
 
 # A fixed key, so a test can prove that a *different* key fails rather than that a random one
 # happens to work.

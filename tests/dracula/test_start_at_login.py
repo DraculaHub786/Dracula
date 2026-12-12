@@ -14,13 +14,13 @@ import sys
 import types
 from pathlib import Path
 
-from jarvis import tray
+from dracula import tray
 
 # -- the command -----------------------------------------------------------------------------------
 
 
 def test_the_login_command_uses_pythonw_so_no_console_appears():
-    """`python.exe -m jarvis` at sign-in flashes a console on every boot.
+    """`python.exe -m dracula` at sign-in flashes a console on every boot.
 
     Windows ships `pythonw.exe` beside `python.exe` for exactly this. When it is missing the code
     falls back to the plain interpreter rather than refusing to start - a console window is ugly, a
@@ -37,7 +37,7 @@ def test_the_login_command_uses_pythonw_so_no_console_appears():
 
 def test_the_login_command_starts_in_background_mode():
     """Without `--background` the HUD appears on top of the desktop at every sign-in."""
-    assert tray.login_command().endswith("-m jarvis --background")
+    assert tray.login_command().endswith("-m dracula --background")
 
 
 def test_the_path_is_quoted_so_a_space_in_it_cannot_split_the_command():

@@ -23,8 +23,8 @@ import subprocess
 
 import pytest
 
-from jarvis.tools.browser import field_check_script
-from jarvis.tools.computer import _is_password
+from dracula.tools.browser import field_check_script
+from dracula.tools.computer import _is_password
 
 NODE = shutil.which("node")
 
@@ -130,7 +130,7 @@ def test_ui_snapshot_never_returns_a_value_for_a_password_field():
     """
     from pathlib import Path
 
-    source = Path("src/jarvis/tools/computer.py").read_text(encoding="utf-8")
+    source = Path("src/dracula/tools/computer.py").read_text(encoding="utf-8")
     assert 'item["password_field"] = True' in source
     # The value branch is the `else` of the password branch, so a password field has no value key.
     assert source.index('item["password_field"] = True') < source.index('item["value"] = value[:200]')

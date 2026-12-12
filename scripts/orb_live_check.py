@@ -34,8 +34,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from jarvis.dracula.orb import window as orb_module
-from jarvis.dracula.orb.window import FRAME_INTERVAL_S, OrbHost, OrbWindow
+from dracula.dracula.orb import window as orb_module
+from dracula.dracula.orb.window import FRAME_INTERVAL_S, OrbHost, OrbWindow
 
 # Each step: the state label, the messages that produce it, what the person should see, and how long
 # to hold it. The durations are generous on purpose - this is a check for a human eye, not a

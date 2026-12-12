@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from jarvis.dracula.browser import pairing
+from dracula.dracula.browser import pairing
 
 
 def test_a_pairing_page_is_served_for_a_minted_nonce(tmp_path: Path) -> None:
@@ -53,8 +53,8 @@ async def test_the_core_serves_the_page_and_redeems_the_bridge_message(tmp_path:
     """The real gateway route and the real bridge handler, with no browser and no port bound."""
     import httpx
 
-    from jarvis.config import PORT
-    from jarvis.gateway import Hub, create_app
+    from dracula.config import PORT
+    from dracula.gateway import Hub, create_app
 
     hub = Hub("t" * 32)
     hub.pairing = pairing.Coordinator(pairing.PairingStore(tmp_path / "pairings.json"), port=PORT)

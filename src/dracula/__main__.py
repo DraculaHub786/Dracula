@@ -48,7 +48,7 @@ def _setup_logging(verbose: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="jarvis", description="Jarvis desktop assistant")
+    parser = argparse.ArgumentParser(prog="dracula", description="Jarvis desktop assistant")
     parser.add_argument("--no-window", action="store_true", help="run the core only and print the HUD URL")
     parser.add_argument("--background", action="store_true",
                         help="start without showing the window (used when starting at sign-in)")

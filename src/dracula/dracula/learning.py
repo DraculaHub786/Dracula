@@ -25,11 +25,11 @@ ApprovalState = Literal["proposed", "approved", "rejected"]
 
 SRC_ROOT = (ROOT / "src").resolve()
 PROTECTED_FILES: tuple[Path, ...] = (
-    SRC_ROOT / "jarvis" / "policy.py",
-    SRC_ROOT / "jarvis" / "dracula" / "contract.py",
-    SRC_ROOT / "jarvis" / "dracula" / "effects.py",
-    SRC_ROOT / "jarvis" / "dracula" / "gate.py",
-    SRC_ROOT / "jarvis" / "dracula" / "execute.py",
+    SRC_ROOT / "dracula" / "policy.py",
+    SRC_ROOT / "dracula" / "dracula" / "contract.py",
+    SRC_ROOT / "dracula" / "dracula" / "effects.py",
+    SRC_ROOT / "dracula" / "dracula" / "gate.py",
+    SRC_ROOT / "dracula" / "dracula" / "execute.py",
 )
 
 _SCHEMA = """

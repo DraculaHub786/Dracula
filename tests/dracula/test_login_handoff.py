@@ -23,10 +23,10 @@ from threading import Thread
 
 import pytest
 
-from jarvis.dracula.browser.aliases import Site
-from jarvis.dracula.browser.handoff import LoginHandoff, LoginPacks
-from jarvis.dracula.browser.scope import Extension
-from jarvis.dracula.contract import TaskContract
+from dracula.dracula.browser.aliases import Site
+from dracula.dracula.browser.handoff import LoginHandoff, LoginPacks
+from dracula.dracula.browser.scope import Extension
+from dracula.dracula.contract import TaskContract
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTENSION = ROOT / "extension"

@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import pytest
 
-from jarvis import wake
-from jarvis.dracula import languages as lang
-from jarvis.dracula import text as textlib
-from jarvis.dracula.names import WakeNames
+from dracula import wake
+from dracula.dracula import languages as lang
+from dracula.dracula import text as textlib
+from dracula.dracula.names import WakeNames
 
 # -- the work order's acceptance cases --------------------------------------------------------------
 

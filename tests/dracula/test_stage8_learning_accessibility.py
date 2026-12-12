@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.dracula.accessibility.dictation_read import (
+from dracula.dracula.accessibility.dictation_read import (
     SystemDictation,
     extract_readable_text,
     read_aloud,
 )
-from jarvis.dracula.accessibility.overlay import NumberedOverlay, parse_overlay_command
-from jarvis.dracula.contract import build_contract
-from jarvis.dracula.draft_skills import approve_skill, draft_skill, load_approved_skills
-from jarvis.dracula.learning import SRC_ROOT, LearnedStore, protected_hashes
-from jarvis.dracula.macros import Macro, MacroStep, macro_risk, run_macro
-from jarvis.policy import Tier
+from dracula.dracula.accessibility.overlay import NumberedOverlay, parse_overlay_command
+from dracula.dracula.contract import build_contract
+from dracula.dracula.draft_skills import approve_skill, draft_skill, load_approved_skills
+from dracula.dracula.learning import SRC_ROOT, LearnedStore, protected_hashes
+from dracula.dracula.macros import Macro, MacroStep, macro_risk, run_macro
+from dracula.policy import Tier
 
 
 def test_t81_learned_items_approval_and_policy_hash_integrity(tmp_path: Path) -> None:
@@ -28,7 +28,7 @@ def test_t81_learned_items_approval_and_policy_hash_integrity(tmp_path: Path) ->
 
     key = Fernet.generate_key()
     with pytest.raises(PermissionError, match="src/"):
-        LearnedStore(SRC_ROOT / "jarvis" / "bad_learned.db", fernet_key=key)
+        LearnedStore(SRC_ROOT / "dracula" / "bad_learned.db", fernet_key=key)
 
     store = LearnedStore(tmp_path / "learned.db", fernet_key=key)
     try:

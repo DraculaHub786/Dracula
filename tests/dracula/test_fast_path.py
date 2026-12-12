@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from jarvis import fast_path, tools
+from dracula import fast_path, tools
 
 EMITTED = sorted({tool for _, tool, _, _ in fast_path._PATTERNS})
 

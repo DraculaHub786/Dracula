@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from jarvis import voice_training as vt
-from jarvis.voice_training import PASSAGE, Trainer, align, apply_corrections, learn
+from dracula import voice_training as vt
+from dracula.voice_training import PASSAGE, Trainer, align, apply_corrections, learn
 
 
 def test_passage_covers_the_name_and_command_words():
@@ -59,9 +59,9 @@ def test_scoring_a_real_reading_end_to_end(monkeypatch, tmp_path):
         pytest.skip("needs Windows speech synthesis")
     np = pytest.importorskip("numpy")
     pytest.importorskip("faster_whisper")
-    from jarvis import wake
-    from jarvis.gateway import Hub
-    from jarvis.store import Store
+    from dracula import wake
+    from dracula.gateway import Hub
+    from dracula.store import Store
 
     if not any(wake.STT_DIR.glob("**/model.bin")):
         pytest.skip("speech model not downloaded")

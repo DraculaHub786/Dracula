@@ -97,6 +97,6 @@ def assert_not_self(
     """The exception-raising form the tools call. Kept separate so the reason stays a value."""
     reason = refusal_reason(title, process_id, our_pid=our_pid, names=names)
     if reason is not None:
-        from jarvis.tools.registry import ToolError
+        from dracula.tools.registry import ToolError
 
         raise ToolError(reason)

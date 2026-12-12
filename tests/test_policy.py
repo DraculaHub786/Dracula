@@ -2,7 +2,7 @@ from pathlib import Path, PureWindowsPath
 
 import pytest
 
-from jarvis.policy import (
+from dracula.policy import (
     Tier,
     canonical,
     classify_shell,
@@ -11,7 +11,7 @@ from jarvis.policy import (
     is_sensitive_path,
     shell_refusal,
 )
-from jarvis.secrets import redact
+from dracula.secrets import redact
 
 
 def test_t0_always_allowed_even_when_tainted():

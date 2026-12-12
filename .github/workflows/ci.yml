@@ -68,7 +68,7 @@ jobs:
 
       - name: Doctor (what works on this runner)
         if: ${{ !cancelled() }}
-        run: uv run jarvis --doctor
+        run: uv run dracula --doctor
 
       - name: Lint
         # Clean as of T0.6: 125 findings were worked down to zero, with three
@@ -83,7 +83,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          uv run jarvis --no-window > core.log 2>&1 &
+          uv run dracula --no-window > core.log 2>&1 &
           pid=$!
           ok=""
           for i in $(seq 1 60); do

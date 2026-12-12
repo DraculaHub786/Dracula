@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import pytest
 
-from jarvis import tools
-from jarvis.dracula.effects import ALWAYS_CONFIRM, EFFECTS
-from jarvis.tools.registry import audited_tools
+from dracula import tools
+from dracula.dracula.effects import ALWAYS_CONFIRM, EFFECTS
+from dracula.tools.registry import audited_tools
 
 
 def test_no_allowlisted_tool_is_missing_effects():
@@ -71,7 +71,7 @@ def test_every_tool_declares_at_least_read(name):
 
 def test_a_tool_registered_without_effects_fails_the_check(monkeypatch):
     """The invariant has teeth: breaking the table makes the check fail."""
-    from jarvis.tools import registry
+    from dracula.tools import registry
 
     monkeypatch.setattr(registry, "OFFERED", registry.OFFERED | {"__probe_offered__"})
     assert "__probe_offered__" in registry.tools_missing_effects()

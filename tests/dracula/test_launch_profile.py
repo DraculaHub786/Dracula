@@ -25,9 +25,9 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.dracula.browser import launch, profiles
-from jarvis.tools import profile_tools
-from jarvis.tools.registry import ToolError
+from dracula.dracula.browser import launch, profiles
+from dracula.tools import profile_tools
+from dracula.tools.registry import ToolError
 
 
 def _root(tmp_path: Path, cache: dict, folders: tuple[str, ...] = ()) -> profiles.ChromeRoot:
@@ -215,6 +215,6 @@ def test_the_tool_rejects_a_bad_url_before_starting_anything(tmp_path, monkeypat
 
 
 def test_the_tool_is_offered_and_declares_only_navigate():
-    from jarvis import tools
+    from dracula import tools
     assert tools.resolve("browser_launch_profile") is not None
     assert tools.effects_for("browser_launch_profile") == frozenset({"read", "navigate"})

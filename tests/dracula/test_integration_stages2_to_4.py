@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from jarvis import host, secrets
-from jarvis.dracula.contract import build_contract
-from jarvis.dracula.integrations import (
+from dracula import host, secrets
+from dracula.dracula.contract import build_contract
+from dracula.dracula.integrations import (
     BrowserUseAdapter,
     SpecialistRequest,
     UFO2Adapter,

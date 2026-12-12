@@ -25,15 +25,15 @@ import asyncio
 
 import pytest
 
-from jarvis import tools
-from jarvis.dracula.browser import aliases, launch, profiles
-from jarvis.dracula.contract import build_contract
-from jarvis.dracula.gate import check
-from jarvis.dracula.nlu.engine import Engine
-from jarvis.dracula.nlu.pack import load_all
-from jarvis.tools import profile_tools
-from jarvis.tools.registry import OFFERED
-from jarvis.wake import find_wake
+from dracula import tools
+from dracula.dracula.browser import aliases, launch, profiles
+from dracula.dracula.contract import build_contract
+from dracula.dracula.gate import check
+from dracula.dracula.nlu.engine import Engine
+from dracula.dracula.nlu.pack import load_all
+from dracula.tools import profile_tools
+from dracula.tools.registry import OFFERED
+from dracula.wake import find_wake
 
 SENTENCE = "Dracula, open Chrome with default account and search kimi"
 
@@ -175,7 +175,7 @@ def test_an_unknown_site_is_refused_rather_than_guessed(tmp_path, monkeypatch, f
 
 def test_a_remembered_alias_wins_end_to_end(tmp_path, monkeypatch, fake_chrome):
     """Confirmed once, remembered, and then used - the T3.3 promise reaching the launch."""
-    from jarvis.memory import MemoryStore
+    from dracula.memory import MemoryStore
 
     _chrome_tree(tmp_path, monkeypatch)
     memory = MemoryStore(tmp_path / "memory.db")

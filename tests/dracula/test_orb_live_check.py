@@ -34,8 +34,8 @@ SCRIPT = REPO_ROOT / "scripts" / "orb_live_check.py"
 
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from jarvis.dracula.orb.controller import OrbController
-from jarvis.dracula.orb.window import DISMISSABLE
+from dracula.dracula.orb.controller import OrbController
+from dracula.dracula.orb.window import DISMISSABLE
 
 
 @pytest.fixture(scope="module")

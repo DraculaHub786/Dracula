@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from jarvis.dracula import keystate, ptt
+from dracula.dracula import keystate, ptt
 
 # -- the state machine ----------------------------------------------------------------------------
 

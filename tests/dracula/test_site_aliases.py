@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.dracula.browser import aliases
-from jarvis.memory import MemoryStore
+from dracula.dracula.browser import aliases
+from dracula.memory import MemoryStore
 
 
 @pytest.fixture()
@@ -219,7 +219,7 @@ def test_no_export_shadows_a_submodule():
     """
     import types
 
-    from jarvis.dracula import browser
+    from dracula.dracula import browser
 
     for name in ("aliases", "launch", "profiles"):
         attribute = getattr(browser, name)

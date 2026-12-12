@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .config import PORT, ROOT
 
-log = logging.getLogger("jarvis.tray")
+log = logging.getLogger("dracula.tray")
 
 _IS_LINUX = sys.platform.startswith("linux")
 AVAILABLE = sys.platform == "win32" or (
@@ -61,7 +61,7 @@ def login_command() -> str:
     """The command Windows runs at sign-in: no console window, and the HUD stays hidden until summoned."""
     exe = Path(sys.executable)
     windowless = exe.with_name("pythonw.exe")
-    return f'"{windowless if windowless.exists() else exe}" -m jarvis --background'
+    return f'"{windowless if windowless.exists() else exe}" -m dracula --background'
 
 
 def _linux_autostart_path() -> Path:

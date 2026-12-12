@@ -9,16 +9,16 @@ from pathlib import Path
 
 import pytest
 
-from jarvis import tools
-from jarvis.dracula import nlu
-from jarvis.dracula.caps import CONSTITUTION_RULES, RunBudget
-from jarvis.dracula.contract import build_contract
-from jarvis.dracula.gate import check
-from jarvis.dracula.injection import Channel, channel_for, scan_extension_snapshot
-from jarvis.orchestrator import Orchestrator, Run
-from jarvis.providers.base import Completion, ProviderError, ToolCall
-from jarvis.providers.router import Route, Router
-from jarvis.store import Store
+from dracula import tools
+from dracula.dracula import nlu
+from dracula.dracula.caps import CONSTITUTION_RULES, RunBudget
+from dracula.dracula.contract import build_contract
+from dracula.dracula.gate import check
+from dracula.dracula.injection import Channel, channel_for, scan_extension_snapshot
+from dracula.orchestrator import Orchestrator, Run
+from dracula.providers.base import Completion, ProviderError, ToolCall
+from dracula.providers.router import Route, Router
+from dracula.store import Store
 
 
 @pytest.mark.asyncio

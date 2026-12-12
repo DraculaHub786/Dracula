@@ -16,10 +16,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from jarvis import tools
-from jarvis.dracula import ParsedIntent, build_contract
-from jarvis.dracula.contract import RESTRICTED_TOOLS
-from jarvis.dracula.gate import ContractGate, Verdict, check
+from dracula import tools
+from dracula.dracula import ParsedIntent, build_contract
+from dracula.dracula.contract import RESTRICTED_TOOLS
+from dracula.dracula.gate import ContractGate, Verdict, check
 
 
 def effects(name: str) -> frozenset[str]:

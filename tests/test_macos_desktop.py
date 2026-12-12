@@ -22,9 +22,9 @@ pytestmark = pytest.mark.skipif(
     reason="needs a macOS desktop session and JARVIS_DESKTOP_TESTS=1",
 )
 
-from jarvis import host
-from jarvis.host import _macos as mac
-from jarvis.tools.registry import REGISTRY
+from dracula import host
+from dracula.host import _macos as mac
+from dracula.tools.registry import REGISTRY
 
 
 def _wait(predicate, timeout: float = 30.0, every: float = 0.5):
@@ -180,7 +180,7 @@ def test_startup_audit_and_spotlight_and_services_answer():
 
 def test_the_hud_window_opens(tmp_path):
     """Start the whole app and wait for its window; proves WKWebView, the frameless window and hotkeys boot."""
-    from jarvis.config import UI_DIST
+    from dracula.config import UI_DIST
 
     if not (UI_DIST / "index.html").exists():
         pytest.skip("the HUD is not built")

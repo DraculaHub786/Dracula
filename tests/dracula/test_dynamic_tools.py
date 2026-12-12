@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import pytest
 
-from jarvis.dracula import build_contract
-from jarvis.dracula.gate import Verdict, check
-from jarvis.policy import Tier
-from jarvis.tools.registry import REGISTRY, Args, Tool, register_dynamic, unregister_dynamic
+from dracula.dracula import build_contract
+from dracula.dracula.gate import Verdict, check
+from dracula.policy import Tier
+from dracula.tools.registry import REGISTRY, Args, Tool, register_dynamic, unregister_dynamic
 
 
 class NoArgs(Args):
@@ -55,7 +55,7 @@ def test_a_dynamic_tool_stays_refused_even_when_the_request_is_broad(dynamic_too
 
 def test_declaring_effects_makes_a_dynamic_tool_usable():
     """The escape hatch is explicit: the owner must say what the tool does."""
-    from jarvis.tools.registry import register_effects
+    from dracula.tools.registry import register_effects
 
     name = "mcp__demo__read"
     REGISTRY[name] = Tool(name, "reads", NoArgs, Tier.T0, _noop, lambda a: "read")

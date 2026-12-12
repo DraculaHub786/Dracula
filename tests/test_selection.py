@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from jarvis.config import PROVIDER_BY_ID
-from jarvis.orchestrator import is_simple_request
-from jarvis.providers import Completion, ProviderError, Router, TextDelta, ToolCall, selector
-from jarvis.store import Store
+from dracula.config import PROVIDER_BY_ID
+from dracula.orchestrator import is_simple_request
+from dracula.providers import Completion, ProviderError, Router, TextDelta, ToolCall, selector
+from dracula.store import Store
 
 
 @pytest.fixture
@@ -139,7 +139,7 @@ async def test_stalled_model_falls_back_to_next_tested_model(store, monkeypatch)
     """A hosted model that sends nothing must not hang the run: the next-best tested model takes over."""
     import asyncio
 
-    from jarvis.providers import router as router_mod
+    from dracula.providers import router as router_mod
 
     monkeypatch.setattr(router_mod, "FIRST_EVENT_TIMEOUT_S", 0.2)
 

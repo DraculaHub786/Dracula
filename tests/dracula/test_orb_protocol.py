@@ -24,8 +24,8 @@ from array import array
 
 import pytest
 
-from jarvis import protocol
-from jarvis.dracula import levels
+from dracula import protocol
+from dracula.dracula import levels
 
 
 def wav_of(samples: list[float], rate: int = 16000, channels: int = 1) -> bytes:
@@ -170,7 +170,7 @@ def test_the_typescript_state_list_matches_python():
     """The parity test covers message types; this covers the state union, which it cannot see."""
     import re
 
-    from jarvis.config import ROOT
+    from dracula.config import ROOT
     ts = (ROOT / "ui" / "src" / "protocol.ts").read_text(encoding="utf-8")
     block = re.search(r"export type AgentState = (.+?);", ts, re.DOTALL)
     assert block, "AgentState not found in protocol.ts"
@@ -181,7 +181,7 @@ def test_the_typescript_state_list_matches_python():
 def test_the_typescript_run_states_match_python():
     import re
 
-    from jarvis.config import ROOT
+    from dracula.config import ROOT
     ts = (ROOT / "ui" / "src" / "protocol.ts").read_text(encoding="utf-8")
     block = re.search(r"export const RUN_STATES[^=]*= new Set<AgentState>\(\[(.+?)\]\)", ts, re.DOTALL)
     assert block, "RUN_STATES not found in protocol.ts"

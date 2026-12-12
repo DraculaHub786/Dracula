@@ -1,4 +1,4 @@
-# path: src/jarvis/dracula/browser/native_host.py
+# path: src/dracula/dracula/browser/native_host.py
 """The process Chrome launches for native messaging (T5.2).
 
 **What this process is, and what it is not.** Chrome starts it, talks to it over stdin/stdout with
@@ -26,7 +26,7 @@ unsolicited frame as an answer to whatever it asked last, so the only frames wri
 ones the core produced.
 
 **Launching.** The registration entry names an executable and arguments; the entry point is
-`python -m jarvis.dracula.browser.native_host`. On Windows the registered command is the *console*
+`python -m dracula.dracula.browser.native_host`. On Windows the registered command is the *console*
 interpreter, because `pythonw.exe` has no stdout and Chrome needs the pipe. That inversion - a GUI app
 that must use the console binary - is the opposite of T4.4's start-at-login, which must *not* flash a
 console; both are recorded here because the next person will meet the same trap.

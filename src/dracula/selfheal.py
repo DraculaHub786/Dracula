@@ -203,7 +203,7 @@ def check_edits(edits: Any, root: Path | None = None) -> list[dict[str, str]]:
     for edit in edits:
         if not (isinstance(edit, dict) and all(isinstance(edit.get(k), str) for k in ("file", "search", "replace"))):
             raise ValueError("an edit is malformed")
-        rel = edit["file"].replace("\\", "/").removeprefix("src/jarvis/").removeprefix("jarvis/")
+        rel = edit["file"].replace("\\", "/").removeprefix("src/dracula/").removeprefix("dracula/").removeprefix("src/jarvis/").removeprefix("jarvis/")
         target = (root / rel).resolve()
         if not rel.endswith(".py") or root.resolve() not in target.parents:
             raise ValueError(f"{rel}: only Python files inside Jarvis can be repaired")
@@ -238,7 +238,7 @@ def apply_edits(edits: list[dict[str, str]], root: Path) -> str:
 def verify(edits: list[dict[str, str]], work: Path, run_tests: bool = True) -> tuple[bool, str, str]:
     """Try the patch on a copy of the code. Returns (passed, what was checked, the diff)."""
     shutil.rmtree(work, ignore_errors=True)
-    copy = work / "jarvis"
+    copy = work / PACKAGE_DIR.name
     shutil.copytree(PACKAGE_DIR, copy, ignore=shutil.ignore_patterns("__pycache__"))
     diff = apply_edits(edits, copy)
     env = {**os.environ, "PYTHONPATH": str(work), "PYTHONDONTWRITEBYTECODE": "1", "JARVIS_SELFHEAL_CHECK": "1",
@@ -256,8 +256,8 @@ def verify(edits: list[dict[str, str]], work: Path, run_tests: bool = True) -> t
     ok, out = run(["-m", "compileall", "-q", str(copy)], work, 120)
     if not ok:
         return False, "It does not compile:\n" + out, diff
-    ok, out = run(["-c", "import jarvis.gateway, jarvis.orchestrator, jarvis.wake; "
-                         "import jarvis, pathlib; assert pathlib.Path(jarvis.__file__).parent == pathlib.Path(r'"
+    ok, out = run(["-c", "import dracula.gateway, jarvis.orchestrator, jarvis.wake; "
+                         "import dracula, pathlib; assert pathlib.Path(dracula.__file__).parent == pathlib.Path(r'"
                          + str(copy) + "')"], work, 120)
     if not ok:
         return False, "It does not import:\n" + out, diff

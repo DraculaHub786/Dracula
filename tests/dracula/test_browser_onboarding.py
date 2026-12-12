@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from jarvis.dracula.browser import launch, pairing, profiles
-from jarvis.gateway import Hub
+from dracula.dracula.browser import launch, pairing, profiles
+from dracula.gateway import Hub
 
 
 def _hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Hub:
@@ -39,14 +39,14 @@ def _root(*entries: profiles.Profile) -> profiles.ChromeRoot:
 
 
 def _patch_profiles(monkeypatch: pytest.MonkeyPatch, roots: list[profiles.ChromeRoot]) -> None:
-    monkeypatch.setattr("jarvis.gateway.chrome_profiles.find_roots", lambda: roots)
+    monkeypatch.setattr("dracula.gateway.chrome_profiles.find_roots", lambda: roots)
 
 
 def _patch_register(monkeypatch: pytest.MonkeyPatch, **status: Any) -> None:
     payload = {"host": "com.dracula.host", "registered": True, "present": True,
                "extension_id": "eofgcfgmejamhjocbnmcohokngkdmkol", "detail": ""}
     payload.update(status)
-    monkeypatch.setattr("jarvis.gateway.chrome_register.status", lambda: payload)
+    monkeypatch.setattr("dracula.gateway.chrome_register.status", lambda: payload)
 
 
 def _fake_launch(monkeypatch: pytest.MonkeyPatch, seen: list[launch.LaunchPlan],
@@ -207,24 +207,24 @@ async def test_site_permission_is_opened_not_granted(
 
 async def test_doctor_reports_registration_and_pairing(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from jarvis.doctor import OK, WARN, _browser_extension
+    from dracula.doctor import OK, WARN, _browser_extension
 
-    monkeypatch.setattr("jarvis.dracula.browser.register.status", lambda: {
+    monkeypatch.setattr("dracula.dracula.browser.register.status", lambda: {
         "host": "com.dracula.host", "registered": False, "present": False,
         "extension_id": "eofgcfgmejamhjocbnmcohokngkdmkol", "detail": "no registry entry"})
-    monkeypatch.setattr("jarvis.config.DATA_DIR", tmp_path)
+    monkeypatch.setattr("dracula.config.DATA_DIR", tmp_path)
     state, detail = _browser_extension()
     assert state == WARN
     assert "not set up" in detail
 
-    monkeypatch.setattr("jarvis.dracula.browser.register.status", lambda: {
+    monkeypatch.setattr("dracula.dracula.browser.register.status", lambda: {
         "host": "com.dracula.host", "registered": True, "present": True,
         "extension_id": "eofgcfgmejamhjocbnmcohokngkdmkol", "detail": ""})
     state, detail = _browser_extension()
     assert state == WARN
     assert "no Chrome profile paired" in detail
 
-    from jarvis.dracula.browser import pairing
+    from dracula.dracula.browser import pairing
     store = pairing.PairingStore(tmp_path / "pairings.json")
     pending = store.mint(profile="Profile 3")
     store.redeem(pending.nonce, profile="Profile 3")

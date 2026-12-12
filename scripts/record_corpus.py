@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import yaml
 
-from jarvis.dracula.eval import audio, corpus, prompts
+from dracula.dracula.eval import audio, corpus, prompts
 
 SAMPLE_RATE = 16000  # what `wake.py` opens the microphone at, so eval and training agree
 CHANNELS = 1

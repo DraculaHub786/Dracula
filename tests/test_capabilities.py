@@ -7,11 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis import tools
-from jarvis.gateway import validate_settings_patch
-from jarvis.mcp_client import McpManager, _Server
-from jarvis.policy import Tier, decide
-from jarvis.tools.registry import REGISTRY, ToolError
+from dracula import tools
+from dracula.gateway import validate_settings_patch
+from dracula.mcp_client import McpManager, _Server
+from dracula.policy import Tier, decide
+from dracula.tools.registry import REGISTRY, ToolError
 
 
 def ask(tier, **kw):
@@ -180,7 +180,7 @@ async def test_mcp_tools_register_with_safe_defaults_and_unregister():
 # -- keys, custom providers, wake word ----------------------------------------------------------------
 
 def test_custom_providers_join_the_provider_list():
-    from jarvis.config import all_specs, custom_specs
+    from dracula.config import all_specs, custom_specs
 
     settings = {"custom_providers": {
         "together": {"label": "Together", "base_url": "https://api.together.xyz/v1"},
@@ -209,7 +209,7 @@ def test_custom_provider_and_voice_settings_validation():
 
 
 def test_secret_names_and_exact_value_redaction(monkeypatch):
-    from jarvis import secrets
+    from dracula import secrets
 
     stored: dict[str, str] = {}
     monkeypatch.setattr(secrets.keyring, "set_password", lambda svc, name, value: stored.__setitem__(name, value))
@@ -224,7 +224,7 @@ def test_secret_names_and_exact_value_redaction(monkeypatch):
 
 
 def test_mcp_secret_references_are_expanded_and_missing_ones_fail(monkeypatch):
-    from jarvis import mcp_client, secrets
+    from dracula import mcp_client, secrets
 
     monkeypatch.setattr(secrets, "get_key", lambda name: {"notion_token": "abc123456"}.get(name))
     assert mcp_client._resolve({"Authorization": "Bearer ${secret:notion_token}", "X": "plain"}) == {
@@ -234,7 +234,7 @@ def test_mcp_secret_references_are_expanded_and_missing_ones_fail(monkeypatch):
 
 
 def test_wake_listener_threshold_mapping_and_idle_state():
-    from jarvis.wake import WakeListener
+    from dracula.wake import WakeListener
 
     w = WakeListener(lambda score, command, stage: None)
     w.apply(False, 0.5)
@@ -251,7 +251,7 @@ def test_wake_model_scores_the_word_and_not_near_misses():
     import wave
 
     np = pytest.importorskip("numpy")
-    from jarvis import wake
+    from dracula import wake
 
     if wake._model_files() is None:
         pytest.skip("wake-word model not downloaded")
@@ -280,7 +280,7 @@ def test_wake_model_scores_the_word_and_not_near_misses():
 
 
 def test_find_wake_matches_the_name_and_extracts_the_command():
-    from jarvis.wake import find_wake
+    from dracula.wake import find_wake
 
     assert find_wake("Jarvis") == (True, "")
     assert find_wake("Jarvis.") == (True, "")
@@ -302,7 +302,7 @@ def test_find_wake_matches_the_name_and_extracts_the_command():
 
 def test_speech_segmenter_cuts_one_utterance_and_ignores_room_noise():
     np = pytest.importorskip("numpy")
-    from jarvis.wake import FRAME, SpeechSegmenter
+    from dracula.wake import FRAME, SpeechSegmenter
 
     rng = np.random.default_rng(0)
     seg = SpeechSegmenter()
@@ -356,7 +356,7 @@ def test_wake_listener_end_to_end_on_quiet_noisy_audio(monkeypatch, tmp_path, sp
     np = pytest.importorskip("numpy")
     sd = pytest.importorskip("sounddevice")
     pytest.importorskip("faster_whisper")
-    from jarvis import wake
+    from dracula import wake
 
     if wake._model_files() is None or not any(wake.STT_DIR.glob("**/model.bin")):
         pytest.skip("wake or speech model not downloaded")
@@ -412,7 +412,7 @@ def test_wake_listener_end_to_end_on_quiet_noisy_audio(monkeypatch, tmp_path, sp
 
 
 def test_wake_matching_tolerates_accents_but_not_other_words():
-    from jarvis.wake import find_wake
+    from dracula.wake import find_wake
 
     for heard in ("Javis", "Jarvish", "Jarwis", "Jarviz", "Jarves", "Charvis", "Jarvi's", "jarvis's", "Garvis"):
         assert find_wake(heard)[0], heard
@@ -423,7 +423,7 @@ def test_wake_matching_tolerates_accents_but_not_other_words():
 
 
 def test_learned_aliases_wake_and_carry_the_command():
-    from jarvis.wake import find_wake, normalise_phrase
+    from dracula.wake import find_wake, normalise_phrase
 
     assert normalise_phrase("  Jar,  Vis! ") == "jar vis"
     assert find_wake("Germans, open notepad") == (False, "")
@@ -433,7 +433,7 @@ def test_learned_aliases_wake_and_carry_the_command():
 
 
 def test_calibration_collects_transcripts_instead_of_waking():
-    from jarvis.wake import WakeListener
+    from dracula.wake import WakeListener
 
     woke: list = []
     results: list[list[str]] = []
@@ -454,7 +454,7 @@ def test_acknowledgement_chime_is_a_valid_short_wav():
     import io
     import wave
 
-    from jarvis import ack
+    from dracula import ack
 
     with wave.open(io.BytesIO(ack._build_chime())) as wav:
         assert wav.getnchannels() == 1 and wav.getsampwidth() == 2
@@ -470,7 +470,7 @@ def test_voice_settings_accept_aliases_and_reject_junk():
 
 
 def _listener(seen, listen=False):
-    from jarvis.wake import WakeListener
+    from dracula.wake import WakeListener
 
     w = WakeListener(lambda score, text, stage: seen.append((stage, text)))
     w.capture_enabled = listen
@@ -572,7 +572,7 @@ def test_the_name_inside_or_after_a_request_carries_the_whole_request():
 
 
 def test_a_half_heard_hey_jarvis_needs_only_roughly_matching_words():
-    from jarvis.wake import BACKED_SCORE, match_wake
+    from dracula.wake import BACKED_SCORE, match_wake
 
     for heard in ("Hey Charles", "A Germans.", "Hey, job is", "Hey Travis"):
         assert match_wake(heard, (), 0.0) == (False, ""), heard          # words alone: not the name
@@ -586,7 +586,7 @@ def test_the_owners_name_is_matched_by_sound_even_when_the_words_come_out_wrong(
     """Enrol on recordings of the name; a quiet repeat matches, other speech does not, nothing but vectors is saved."""
     np = pytest.importorskip("numpy")
     pytest.importorskip("openwakeword")
-    from jarvis import voiceprint, wake
+    from dracula import voiceprint, wake
 
     if wake._model_files() is None:
         pytest.skip("wake model not downloaded")
@@ -626,7 +626,7 @@ def test_the_owners_name_is_matched_by_sound_even_when_the_words_come_out_wrong(
 
 
 def test_a_sentence_followed_by_the_name_after_a_pause_is_the_request():
-    from jarvis import wake
+    from dracula import wake
 
     seen: list[tuple[str, str]] = []
     w = _listener(seen, listen=True)
@@ -662,7 +662,7 @@ def test_listening_settings_validation():
 
 
 def test_a_male_voice_is_the_default_when_one_is_installed(monkeypatch):
-    from jarvis import ack
+    from dracula import ack
 
     monkeypatch.setattr(ack, "_voices_cache", [
         {"name": "Microsoft Zira Desktop - English (United States)", "gender": "female", "language": "409"},
@@ -684,7 +684,7 @@ def test_listening_mode_end_to_end_name_pause_two_sentences(monkeypatch, tmp_pat
     np = pytest.importorskip("numpy")
     sd = pytest.importorskip("sounddevice")
     pytest.importorskip("faster_whisper")
-    from jarvis import wake
+    from dracula import wake
 
     if wake._model_files() is None or not any(wake.STT_DIR.glob("**/model.bin")):
         pytest.skip("wake or speech model not downloaded")
@@ -755,7 +755,7 @@ def test_connector_sign_in_tokens_are_encrypted_at_rest(tmp_path):
     pytest.importorskip("win32crypt")
     from mcp.shared.auth import OAuthToken
 
-    from jarvis.mcp_oauth import TokenStore
+    from dracula.mcp_oauth import TokenStore
 
     store = TokenStore("wispr notes/../x", tmp_path)
     assert store.path.parent == tmp_path and "/" not in store.path.name and ".." not in store.path.stem   # no path escape
@@ -787,7 +787,7 @@ def test_connector_sign_in_end_to_end_against_a_stand_in_server(tmp_path):
     globals()["Req"] = Req  # annotations are strings in this file; FastAPI resolves them from module globals
 
     pytest.importorskip("win32crypt")
-    from jarvis.mcp_oauth import SignIns, TokenStore, redirect_uri
+    from dracula.mcp_oauth import SignIns, TokenStore, redirect_uri
 
     base = "https://notes.example"
     server = FastAPI()
@@ -882,9 +882,9 @@ def test_sign_in_refuses_an_insecure_page_and_the_callback_route_needs_a_waiting
 
     from fastapi.testclient import TestClient
 
-    from jarvis.gateway import Hub, create_app
-    from jarvis.mcp_oauth import CALLBACK_PATH, SignIns, TokenStore
-    from jarvis.store import Store
+    from dracula.gateway import Hub, create_app
+    from dracula.mcp_oauth import CALLBACK_PATH, SignIns, TokenStore
+    from dracula.store import Store
 
     opened: list[str] = []
     sign_ins = SignIns(open_browser=opened.append)

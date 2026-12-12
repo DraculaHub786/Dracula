@@ -21,7 +21,7 @@ import logging
 import threading
 
 # `detect` deliberately stays a *module* name. Re-exporting the function under the same name
-# shadowed the module, so `from jarvis.dracula.nlu import detect` returned a function and every
+# shadowed the module, so `from dracula.dracula.nlu import detect` returned a function and every
 # `detect.marker_scores(...)` call failed with AttributeError. `identify` is the public entry point.
 from . import detect
 from .detect import Detection, marker_scores

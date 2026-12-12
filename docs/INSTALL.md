@@ -19,10 +19,10 @@ npm --prefix ui install
 npm --prefix ui run build
 
 # 3. Verify environment health
-uv run jarvis --doctor
+uv run dracula --doctor
 
 # 4. Launch Dracula
-uv run jarvis
+uv run dracula
 ```
 
 ## Ubuntu Linux (X11 recommended)
@@ -38,10 +38,10 @@ sudo apt update && sudo apt install -y wmctrl xdotool playerctl grim wl-clipboar
 
 # 3. Build HUD and check health
 npm --prefix ui install && npm --prefix ui run build
-uv run jarvis --doctor
+uv run dracula --doctor
 
 # 4. Launch Dracula
-uv run jarvis
+uv run dracula
 ```
 
 ## Packaging & Signing (Maintainers)

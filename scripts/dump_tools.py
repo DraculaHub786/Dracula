@@ -1,5 +1,5 @@
 """T0.5 helper: dump every registered tool so the allowlist uses real names."""
-from jarvis import tools
+from dracula import tools
 
 print(f"total registered: {len(tools.REGISTRY)}")
 for name, item in sorted(tools.REGISTRY.items()):

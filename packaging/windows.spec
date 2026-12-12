@@ -32,11 +32,11 @@ datas = (
 )
 
 a = Analysis(  # type: ignore[name-defined]
-    [str(ROOT / "src" / "jarvis" / "__main__.py")],
+    [str(ROOT / "src" / "dracula" / "__main__.py")],
     pathex=[str(ROOT / "src")],
     binaries=[],
     datas=datas,
-    hiddenimports=["jarvis.dracula.browser.native_host"],
+    hiddenimports=["dracula.dracula.browser.native_host"],
     hookspath=[],
     runtime_hooks=[],
     excludes=["torch", "cv2", "scipy", "easyocr", "tkinter"],

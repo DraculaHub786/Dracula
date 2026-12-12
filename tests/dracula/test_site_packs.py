@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.dracula.browser.packs import PACKS_DIR, PackError, load_pack, load_packs
-from jarvis.dracula.browser.scope import Extension, ScopeError
-from jarvis.dracula.contract import TaskContract
+from dracula.dracula.browser.packs import PACKS_DIR, PackError, load_pack, load_packs
+from dracula.dracula.browser.scope import Extension, ScopeError
+from dracula.dracula.contract import TaskContract
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "dracula" / "fixtures" / "site_packs"
@@ -94,9 +94,9 @@ def test_every_strategy_resolves_through_the_real_extension(name: str) -> None:
 @pytest.mark.parametrize("name", PACK_NAMES)
 async def test_a_pack_strategy_reaches_the_wire_through_the_scoped_client(name: str) -> None:
     """The core's Extension sends the exact strategy the pack loaded, under a read scope."""
-    from jarvis.dracula.browser.aliases import Site
-    from jarvis.dracula.browser.scope import Extension
-    from jarvis.dracula.contract import TaskContract
+    from dracula.dracula.browser.aliases import Site
+    from dracula.dracula.browser.scope import Extension
+    from dracula.dracula.contract import TaskContract
 
     pack = load_pack(name)
     element = min(pack.elements)
@@ -195,7 +195,7 @@ class _Bridge:
 
 @pytest.mark.asyncio
 async def test_find_is_refused_before_the_bridge_without_read() -> None:
-    from jarvis.dracula.browser.aliases import Site
+    from dracula.dracula.browser.aliases import Site
 
     site = Site(name="generic_search", url="https://example.com/search")
     contract = TaskContract(

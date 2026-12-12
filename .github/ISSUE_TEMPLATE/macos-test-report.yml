@@ -18,7 +18,7 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `uv run jarvis --doctor`
+      label: Output of `uv run dracula --doctor`
       description: Paste the whole report. It contains no keys or personal files; check the window titles before posting.
       render: text
     validations:

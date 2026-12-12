@@ -18,7 +18,7 @@ import yaml
 
 from .. import text as textlib
 
-# .../src/jarvis/dracula/nlu/numbers.py -> parents[4] is the repository root.
+# .../src/dracula/dracula/nlu/numbers.py -> parents[4] is the repository root.
 PACKS_DIR = Path(__file__).resolve().parents[4] / "packs"
 
 # English cardinals, 0-100. Written out rather than derived: English compounding ("fifty-three")

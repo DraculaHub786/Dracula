@@ -7,9 +7,9 @@ import asyncio
 
 import pytest
 
-from jarvis.dracula.contract import build_contract
-from jarvis.dracula.execute import ToolTimeout
-from jarvis.dracula.integrations import (
+from dracula.dracula.contract import build_contract
+from dracula.dracula.execute import ToolTimeout
+from dracula.dracula.integrations import (
     SpecialistEvidence,
     SpecialistRequest,
     SpecialistResult,
@@ -17,12 +17,12 @@ from jarvis.dracula.integrations import (
     classify_route,
     dispatch_specialist,
 )
-from jarvis.orchestrator import Orchestrator, Run
-from jarvis.policy import normalise_web_url
-from jarvis.providers.base import ToolCall
-from jarvis.providers.router import Router
-from jarvis.store import Store
-from jarvis.tools.registry import schemas, strip_declaration_meta
+from dracula.orchestrator import Orchestrator, Run
+from dracula.policy import normalise_web_url
+from dracula.providers.base import ToolCall
+from dracula.providers.router import Router
+from dracula.store import Store
+from dracula.tools.registry import schemas, strip_declaration_meta
 
 
 @pytest.mark.parametrize("utterance", [

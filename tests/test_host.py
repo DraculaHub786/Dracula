@@ -10,12 +10,12 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from jarvis import host, policy
-from jarvis.errors import ToolError
-from jarvis.host import _macos as mac
-from jarvis.policy import Tier, classify_shell, shell_refusal
-from jarvis.tools.registry import REGISTRY
-from jarvis.tools.registry import ToolError as RegistryToolError
+from dracula import host, policy
+from dracula.errors import ToolError
+from dracula.host import _macos as mac
+from dracula.policy import Tier, classify_shell, shell_refusal
+from dracula.tools.registry import REGISTRY
+from dracula.tools.registry import ToolError as RegistryToolError
 
 darwin_only = pytest.mark.skipif(sys.platform != "darwin", reason="exercises the real macOS desktop")
 
@@ -223,7 +223,7 @@ def test_window_list_falls_back_without_accessibility(monkeypatch):
 
 
 def test_doctor_reports_every_check_without_raising():
-    from jarvis import doctor
+    from dracula import doctor
 
     results = doctor.run()
     assert len(results) == len(doctor.CHECKS)

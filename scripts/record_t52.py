@@ -82,7 +82,7 @@ a *Browser extension* check that reads the same places Chrome does, and it was v
 reported "not set up" with the exact command to fix it, rather than a green tick over an absent host.
 
 **Measurements.** 3 new modules, 1 test file, 24 tests in it. **1726 passed, 24 skipped** in 67 s.
-`ruff check src tests` clean. `python -m jarvis --doctor` on this machine: **16 passed, 0 failed, 1
+`ruff check src tests` clean. `python -m dracula --doctor` on this machine: **16 passed, 0 failed, 1
 warning** - the warning being, correctly, that the extension is not installed yet. Code committed as
 `0c554d1`.
 

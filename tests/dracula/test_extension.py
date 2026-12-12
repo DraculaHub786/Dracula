@@ -7,7 +7,7 @@ page, runs the extension's own `snapshot` and `read_field` against it inside a r
 asserts that the password's value appears nowhere in anything that could be sent to the core.
 
 **Why the classifier is shared rather than re-implemented here.** `extension/field_guard.js` is
-canonical and `src/jarvis/tools/browser.py` injects it. If this file tested a third copy, the test
+canonical and `src/dracula/tools/browser.py` injects it. If this file tested a third copy, the test
 could pass while either real one was broken. So the tests load the actual file and call it.
 
 **Why a real browser and not jsdom.** The behaviour under test is partly *the DOM's*: `element.type`
@@ -87,7 +87,7 @@ def test_there_is_exactly_one_classifier() -> None:
     test asserts that no second table of the same patterns has crept back in - it looks for the
     distinguishing phrase, not for the word "password", which legitimately appears in prose.
     """
-    browser_py = (ROOT / "src" / "jarvis" / "tools" / "browser.py").read_text(encoding="utf-8")
+    browser_py = (ROOT / "src" / "dracula" / "tools" / "browser.py").read_text(encoding="utf-8")
     assert "GUARD_SOURCE" in browser_py, "browser.py must load the shared guard"
     assert "_FIELD_CHECK_JS" not in browser_py, "browser.py must not keep a second classifier"
     assert "one.?time|otp" not in browser_py, "browser.py contains a second copy of the rules"

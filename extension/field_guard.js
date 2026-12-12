@@ -1,7 +1,7 @@
 // path: extension/field_guard.js
 // The one place that decides what a field *is* (T5.1).
 //
-// **Why one file and not two.** `src/jarvis/tools/browser.py` needs the same judgement before it
+// **Why one file and not two.** `src/dracula/tools/browser.py` needs the same judgement before it
 // types into a field, and the extension needs it before it types or reads. Two copies of a security
 // regex cannot be kept in step: the day one is tightened the other stays loose, and a field Python
 // refuses becomes typeable through the extension. So this file is canonical, and the Python side

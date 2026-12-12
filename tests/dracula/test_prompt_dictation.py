@@ -9,17 +9,17 @@ from threading import Thread
 
 import pytest
 
-from jarvis.dracula.browser.aliases import Site
-from jarvis.dracula.browser.dictation import (
+from dracula.dracula.browser.aliases import Site
+from dracula.dracula.browser.dictation import (
     DictationState,
     PromptDictation,
     apply_change,
     extract_prompt,
     parse_edit,
 )
-from jarvis.dracula.browser.packs import load_pack
-from jarvis.dracula.browser.scope import Extension
-from jarvis.dracula.contract import build_contract
+from dracula.dracula.browser.packs import load_pack
+from dracula.dracula.browser.scope import Extension
+from dracula.dracula.contract import build_contract
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTENSION = ROOT / "extension"

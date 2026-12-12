@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from jarvis.dracula import (
+from dracula.dracula import (
     ALWAYS_ALLOWED,
     ParsedIntent,
     TaskContract,

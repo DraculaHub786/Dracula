@@ -1,4 +1,4 @@
-# path: src/jarvis/dracula/browser/dictation.py
+# path: src/dracula/dracula/browser/dictation.py
 """T5.8: prompt dictation - verbatim in the spoken language, edit commands, verify, send only if asked.
 
 The plan's §10.3 flow:

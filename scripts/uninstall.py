@@ -7,7 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from jarvis.config import KEYRING_SERVICE
+from dracula.config import KEYRING_SERVICE
 
 
 def default_data_dir() -> Path:

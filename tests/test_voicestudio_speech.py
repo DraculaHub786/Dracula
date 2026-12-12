@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from jarvis import speech
+from dracula import speech
 
 PCM = (np.sin(np.arange(16000) / 20) * 8000).astype(np.int16)
 SETTINGS: dict[str, Any] = {"privacy_mode": "hybrid", "voice": {}}

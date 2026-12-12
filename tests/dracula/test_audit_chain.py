@@ -15,8 +15,8 @@ import sqlite3
 
 import pytest
 
-from jarvis import audit_chain
-from jarvis.store import Store
+from dracula import audit_chain
+from dracula.store import Store
 
 KEY = bytes.fromhex("ab" * 32)
 
@@ -227,7 +227,7 @@ def test_an_old_database_gains_the_column_and_its_rows_stay_unsealed(tmp_path, m
 
 def test_cli_reports_tampering_with_a_nonzero_exit(tmp_path, monkeypatch):
     """`jarvis audit verify` is the operator's tool; its exit code is what a script trusts."""
-    import jarvis.__main__ as cli
+    import dracula.__main__ as cli
 
     db = tmp_path / "cli.db"
     monkeypatch.setattr(audit_chain, "load_or_create_key", lambda get, set_: KEY)
@@ -249,7 +249,7 @@ def test_cli_reports_tampering_with_a_nonzero_exit(tmp_path, monkeypatch):
 
 
 def test_cli_exit_code_distinguishes_unsealed_from_tampered(tmp_path, monkeypatch):
-    import jarvis.__main__ as cli
+    import dracula.__main__ as cli
 
     db = tmp_path / "unsealed.db"
     monkeypatch.setattr(audit_chain, "load_or_create_key", lambda get, set_: None)

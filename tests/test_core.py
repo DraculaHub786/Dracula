@@ -11,14 +11,14 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from jarvis import protocol, tools
-from jarvis.config import PORT, PROVIDER_BY_ID, ProviderSpec
-from jarvis.gateway import Hub, create_app, validate_settings_patch
-from jarvis.orchestrator import Orchestrator, _trim_to_valid
-from jarvis.policy import Tier
-from jarvis.providers import Completion, ProviderError, Router, TextDelta, ToolCall
-from jarvis.store import Store
-from jarvis.tools.registry import (
+from dracula import protocol, tools
+from dracula.config import PORT, PROVIDER_BY_ID, ProviderSpec
+from dracula.gateway import Hub, create_app, validate_settings_patch
+from dracula.orchestrator import Orchestrator, _trim_to_valid
+from dracula.policy import Tier
+from dracula.providers import Completion, ProviderError, Router, TextDelta, ToolCall
+from dracula.store import Store
+from dracula.tools.registry import (
     REGISTRY,
     Args,
     Tool,
@@ -407,7 +407,7 @@ def test_protocol_parity_with_typescript():
     """protocol.py and ui/src/protocol.ts must declare the same message types."""
     import re
 
-    from jarvis.config import ROOT
+    from dracula.config import ROOT
     ts = (ROOT / "ui" / "src" / "protocol.ts").read_text(encoding="utf-8")
     declared = set(re.findall(r"type: '([a-z_.]+)'", ts))
     assert protocol.CLIENT_TYPES | protocol.SERVER_TYPES == declared
@@ -429,7 +429,7 @@ async def test_denial_stops_further_tool_attempts(store, test_tools):
 def test_fault_log_groups_redacts_and_reopens(tmp_path):
     import logging
 
-    from jarvis import selfheal
+    from dracula import selfheal
 
     faults = selfheal.FaultLog(tmp_path / "faults.json")
     handler = selfheal.FaultHandler(faults)
@@ -457,7 +457,7 @@ def test_fault_log_groups_redacts_and_reopens(tmp_path):
 
 
 def test_repair_rules_are_enforced_outside_the_model(tmp_path):
-    from jarvis import selfheal
+    from dracula import selfheal
 
     pkg = tmp_path / "jarvis"
     (pkg / "tools").mkdir(parents=True)
@@ -466,7 +466,7 @@ def test_repair_rules_are_enforced_outside_the_model(tmp_path):
         (pkg / protected).write_text("ALLOW = False\n", encoding="utf-8")
     good = [{"file": "wake.py", "search": "return 1 / 0", "replace": "return 0"}]
     assert selfheal.check_edits(good, pkg) == good
-    assert selfheal.check_edits([{**good[0], "file": "src/jarvis/wake.py"}], pkg)[0]["file"] == "wake.py"
+    assert selfheal.check_edits([{**good[0], "file": "src/dracula/wake.py"}], pkg)[0]["file"] == "wake.py"
     bad = [
         [{"file": "policy.py", "search": "ALLOW = False", "replace": "ALLOW = True"}],      # safety code
         [{"file": "selfheal.py", "search": "ALLOW = False", "replace": "ALLOW = True"}],    # itself
@@ -489,7 +489,7 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
     """The whole loop on a throw-away copy of a package: fault → model patch → checked on a copy → apply → roll back."""
     import asyncio
 
-    from jarvis import selfheal
+    from dracula import selfheal
 
     pkg = tmp_path / "pkg" / "jarvis"
     pkg.mkdir(parents=True)
@@ -552,7 +552,7 @@ def test_repair_is_proposed_checked_applied_only_on_request_and_rolled_back(tmp_
 
 
 def test_failed_services_are_restarted_with_backoff(tmp_path, monkeypatch):
-    from jarvis import selfheal
+    from dracula import selfheal
 
     faults = selfheal.FaultLog(tmp_path / "faults.json")
     healer = selfheal.Healer(faults)
@@ -599,8 +599,8 @@ def test_cloud_speech_engines_build_the_right_requests_and_respect_privacy(monke
     import wave as wave_mod
 
     np = pytest.importorskip("numpy")
-    from jarvis import secrets as jsecrets
-    from jarvis import speech
+    from dracula import secrets as jsecrets
+    from dracula import speech
 
     keys = {"groq": "gsk_" + "k" * 30, "deepgram": "dg_" + "k" * 30, "elevenlabs": "el_" + "k" * 30}
     monkeypatch.setattr(jsecrets, "get_key", lambda name: keys.get(name))

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from jarvis.dracula.orb.card import ApprovalCard
-from jarvis.dracula.orb.card_render import render_card
+from dracula.dracula.orb.card import ApprovalCard
+from dracula.dracula.orb.card_render import render_card
 
 OUT = Path(__file__).resolve().parent.parent / "screenshots"
 

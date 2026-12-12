@@ -18,7 +18,7 @@ reach the user's real Chrome profile.
 
 from __future__ import annotations
 
-from jarvis import tools
+from dracula import tools
 
 # Appendix A "Keep now" - 21 tools.
 KEEP = frozenset({

@@ -18,10 +18,10 @@ import inspect
 
 import pytest
 
-from jarvis import __main__ as entry
-from jarvis.dracula.orb import position, window
-from jarvis.gateway import Hub
-from jarvis.store import Store
+from dracula import __main__ as entry
+from dracula.dracula.orb import position, window
+from dracula.gateway import Hub
+from dracula.store import Store
 
 
 class FakePywebviewWindow:

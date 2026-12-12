@@ -28,8 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from jarvis.dracula import eval as evals
-from jarvis.dracula import languages
+from dracula.dracula import eval as evals
+from dracula.dracula import languages
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 

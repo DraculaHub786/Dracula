@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from jarvis import secrets, speech
+from dracula import secrets, speech
 
 PCM = (np.sin(np.arange(16000) / 20) * 8000).astype(np.int16)
 SETTINGS = {"privacy_mode": "hybrid", "voice": {}}

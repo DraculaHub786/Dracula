@@ -14,9 +14,9 @@ import re
 
 import pytest
 
-from jarvis.dracula import self_target
-from jarvis.tools import computer
-from jarvis.tools.registry import ToolError
+from dracula.dracula import self_target
+from dracula.tools import computer
+from dracula.tools.registry import ToolError
 
 
 class TestTitleMatch:

@@ -18,7 +18,7 @@ from array import array
 
 import pytest
 
-from jarvis import host, speech
+from dracula import host, speech
 
 
 def wav_of(samples: list[float], rate: int = 16000) -> bytes:

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import yaml
 
-from jarvis import wake
-from jarvis.dracula.wake_model import (
+from dracula import wake
+from dracula.dracula.wake_model import (
     evaluate_false_triggers,
     load_gate_report,
     resolve_custom_wake_model,

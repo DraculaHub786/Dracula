@@ -264,6 +264,110 @@ wheels = [
 ]
 
 [[package]]
+name = "dracula"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "anthropic" },
+    { name = "av" },
+    { name = "cryptography" },
+    { name = "edge-tts" },
+    { name = "fastapi" },
+    { name = "faster-whisper" },
+    { name = "httpx2" },
+    { name = "keyring" },
+    { name = "mcp" },
+    { name = "mss" },
+    { name = "numpy" },
+    { name = "nvidia-ml-py" },
+    { name = "onnxruntime" },
+    { name = "openai" },
+    { name = "pillow" },
+    { name = "playwright" },
+    { name = "psutil" },
+    { name = "pycaw", marker = "sys_platform == 'win32'" },
+    { name = "pydantic" },
+    { name = "pywebview" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+    { name = "send2trash" },
+    { name = "sounddevice" },
+    { name = "uiautomation", marker = "sys_platform == 'win32'" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+all = [
+    { name = "easyocr" },
+    { name = "nvidia-riva-client" },
+    { name = "openwakeword" },
+    { name = "python-telegram-bot" },
+]
+cloud-speech = [
+    { name = "nvidia-riva-client" },
+]
+ocr = [
+    { name = "easyocr" },
+]
+telegram = [
+    { name = "python-telegram-bot" },
+]
+wake = [
+    { name = "openwakeword" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anthropic", specifier = ">=2.0" },
+    { name = "av", specifier = ">=14.0" },
+    { name = "cryptography", specifier = ">=43.0" },
+    { name = "easyocr", marker = "extra == 'all'", specifier = ">=1.7" },
+    { name = "easyocr", marker = "extra == 'ocr'", specifier = ">=1.7" },
+    { name = "edge-tts", specifier = ">=6.1" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "faster-whisper", specifier = ">=1.1" },
+    { name = "httpx2", specifier = ">=2.0" },
+    { name = "keyring", specifier = ">=25.5" },
+    { name = "mcp", specifier = ">=1.2" },
+    { name = "mss", specifier = ">=9.0" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "nvidia-ml-py", specifier = ">=12.560" },
+    { name = "nvidia-riva-client", marker = "extra == 'all'", specifier = ">=2.19" },
+    { name = "nvidia-riva-client", marker = "extra == 'cloud-speech'", specifier = ">=2.19" },
+    { name = "onnxruntime", specifier = ">=1.20" },
+    { name = "openai", specifier = ">=3.0" },
+    { name = "openwakeword", marker = "extra == 'all'", specifier = ">=0.6" },
+    { name = "openwakeword", marker = "extra == 'wake'", specifier = ">=0.6" },
+    { name = "pillow", specifier = ">=10.0" },
+    { name = "playwright", specifier = ">=1.49" },
+    { name = "psutil", specifier = ">=6.1" },
+    { name = "pycaw", marker = "sys_platform == 'win32'", specifier = ">=20240210" },
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "python-telegram-bot", marker = "extra == 'all'", specifier = ">=22.0" },
+    { name = "python-telegram-bot", marker = "extra == 'telegram'", specifier = ">=22.0" },
+    { name = "pywebview", specifier = ">=5.3" },
+    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=308" },
+    { name = "send2trash", specifier = ">=1.8" },
+    { name = "sounddevice", specifier = ">=0.5" },
+    { name = "uiautomation", marker = "sys_platform == 'win32'", specifier = ">=2.0.20" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+provides-extras = ["wake", "ocr", "cloud-speech", "telegram", "all"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.3" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+    { name = "ruff", specifier = ">=0.8" },
+]
+
+[[package]]
 name = "easyocr"
 version = "1.7.2"
 source = { registry = "https://pypi.org/simple" }
@@ -586,87 +690,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/6c/1f/c23395957d41ccf27c4e535c3d334c4051e5395b3752057ba4cbaec35c56/jaraco_functools-4.6.0.tar.gz", hash = "sha256:880c577ec9720b3a052d5bc611fb9f2269b3d87902ef42440df443b88e443280", size = 20837, upload-time = "2026-07-14T01:28:02.544Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/02/36/ecc85bc96c273dc8a11273ed4782272975e6338d4a3e9228621175edf0e3/jaraco_functools-4.6.0-py3-none-any.whl", hash = "sha256:99e3dc0060c5cbe8fcd1cdb36258e2a65ca40f1566b2033b12abb1bb44dd3c30", size = 11677, upload-time = "2026-07-14T01:28:01.59Z" },
-]
-
-[[package]]
-name = "jarvis"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "anthropic" },
-    { name = "av" },
-    { name = "easyocr" },
-    { name = "edge-tts" },
-    { name = "fastapi" },
-    { name = "faster-whisper" },
-    { name = "httpx2" },
-    { name = "keyring" },
-    { name = "mcp" },
-    { name = "mss" },
-    { name = "numpy" },
-    { name = "nvidia-ml-py" },
-    { name = "nvidia-riva-client" },
-    { name = "onnxruntime" },
-    { name = "openai" },
-    { name = "openwakeword" },
-    { name = "pillow" },
-    { name = "playwright" },
-    { name = "psutil" },
-    { name = "pycaw", marker = "sys_platform == 'win32'" },
-    { name = "pydantic" },
-    { name = "python-telegram-bot" },
-    { name = "pywebview" },
-    { name = "pywin32", marker = "sys_platform == 'win32'" },
-    { name = "send2trash" },
-    { name = "sounddevice" },
-    { name = "uiautomation", marker = "sys_platform == 'win32'" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "anthropic", specifier = ">=2.0" },
-    { name = "av", specifier = ">=14.0" },
-    { name = "easyocr", specifier = ">=1.7" },
-    { name = "edge-tts", specifier = ">=6.1" },
-    { name = "fastapi", specifier = ">=0.115" },
-    { name = "faster-whisper", specifier = ">=1.1" },
-    { name = "httpx2", specifier = ">=2.0" },
-    { name = "keyring", specifier = ">=25.5" },
-    { name = "mcp", specifier = ">=1.2" },
-    { name = "mss", specifier = ">=9.0" },
-    { name = "numpy", specifier = ">=1.26" },
-    { name = "nvidia-ml-py", specifier = ">=12.560" },
-    { name = "nvidia-riva-client", specifier = ">=2.19" },
-    { name = "onnxruntime", specifier = ">=1.20" },
-    { name = "openai", specifier = ">=3.0" },
-    { name = "openwakeword", specifier = ">=0.6" },
-    { name = "pillow", specifier = ">=10.0" },
-    { name = "playwright", specifier = ">=1.49" },
-    { name = "psutil", specifier = ">=6.1" },
-    { name = "pycaw", marker = "sys_platform == 'win32'", specifier = ">=20240210" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "python-telegram-bot", specifier = ">=22.0" },
-    { name = "pywebview", specifier = ">=5.3" },
-    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=308" },
-    { name = "send2trash", specifier = ">=1.8" },
-    { name = "sounddevice", specifier = ">=0.5" },
-    { name = "uiautomation", marker = "sys_platform == 'win32'", specifier = ">=2.0.20" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8.3" },
-    { name = "pytest-asyncio", specifier = ">=0.24" },
-    { name = "ruff", specifier = ">=0.8" },
 ]
 
 [[package]]

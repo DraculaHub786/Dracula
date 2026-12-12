@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import pytest
 
-from jarvis import tools
-from jarvis.dracula import nlu
-from jarvis.dracula.nlu import numbers
-from jarvis.dracula.nlu.pack import PackError, load_pack
+from dracula import tools
+from dracula.dracula import nlu
+from dracula.dracula.nlu import numbers
+from dracula.dracula.nlu.pack import PackError, load_pack
 
 # -- the golden phrases ---------------------------------------------------------------------------
 # (utterance, expected tool). One entry per accepted way of saying something.

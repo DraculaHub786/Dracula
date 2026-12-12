@@ -7,9 +7,9 @@ import time
 
 import pytest
 
-from jarvis import tray
-from jarvis.gateway import Hub, validate_settings_patch
-from jarvis.store import Store
+from dracula import tray
+from dracula.gateway import Hub, validate_settings_patch
+from dracula.store import Store
 
 
 def test_background_settings_are_booleans_only():
@@ -43,7 +43,7 @@ async def test_status_line_says_what_the_microphone_is_doing():
 
 def test_sign_in_command_starts_hidden_and_without_a_console():
     command = tray.login_command()
-    assert command.endswith("-m jarvis --background") and command.startswith('"')
+    assert command.endswith("-m dracula --background") and command.startswith('"')
     if sys.platform == "win32":
         assert "pythonw.exe" in command.lower()
 

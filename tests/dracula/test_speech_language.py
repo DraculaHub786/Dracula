@@ -16,8 +16,8 @@ from typing import Any
 
 import pytest
 
-from jarvis import speech
-from jarvis.dracula import languages as lang
+from dracula import speech
+from dracula.dracula import languages as lang
 
 
 class RecordingResponse:

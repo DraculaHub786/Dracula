@@ -30,7 +30,7 @@ from pathlib import Path
 # `scripts/` is not a package; make `src/` importable the way the console script does.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from jarvis.dracula import eval as evals
+from dracula.dracula import eval as evals
 
 
 def _utf8_console() -> None:

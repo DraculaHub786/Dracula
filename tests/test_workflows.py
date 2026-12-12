@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 
-from jarvis.background_tasks import BackgroundTaskEngine, TaskRunner
-from jarvis.protocol import RunCenter
-from jarvis.scheduler import Scheduler
-from jarvis.store import Store
-from jarvis.workflows import WORKFLOW_GOAL, enqueue_scheduled, handle_request, run_task
+from dracula.background_tasks import BackgroundTaskEngine, TaskRunner
+from dracula.protocol import RunCenter
+from dracula.scheduler import Scheduler
+from dracula.store import Store
+from dracula.workflows import WORKFLOW_GOAL, enqueue_scheduled, handle_request, run_task
 
 
 async def test_workflow_persists_inputs_and_runs_after_restart(tmp_path):
