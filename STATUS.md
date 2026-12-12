@@ -14,8 +14,8 @@
 
 Next action (2026-12-12):
 
-1. **Next build stage:** **Stage 8 (`T8.1`–`T8.5` self-learning and accessibility)** -> **Stage 9 (LLM path hardening)** -> **Stage 10 (hardening, trim, release)** (`docs/plan/initial task.md`), updating `STATUS.md` / `README.md` and pushing after each verified stage.
-2. **Stage 7 (`T7.1`–`T7.4`):** Tooling complete (`1826 passed, 24 skipped`, `ruff` clean). `T7.1` physical key hold, `T7.2` human corpus recordings, and `T7.3` real 2h background recording + ONNX training remain open as human/audio-data items.
+1. **Next build stage:** **Stage 9 (`T9.1`–`T9.4` LLM path hardening)** -> **Stage 10 (`T10.1`–`T10.8` hardening, trim, release)** (`docs/plan/initial task.md`), updating `STATUS.md` / `README.md` and pushing after each verified stage.
+2. **Stage 8 (`T8.1`–`T8.5`):** Verified on Windows (`1831 passed, 24 skipped`, `ruff` clean); live Linux desktop check remains unavailable on Windows 11.
 3. **Human checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), Stage 6 (live Linux X11/Wayland host), `T7.1`–`T7.3` physical/audio checks, `T0.3` upstream licence issue.
 
 T4.4 built the window that hosts the orb and the approval card, and it is wired end to end and **measured drawing on this machine**: captured with `PrintWindow`, the window shows a blank frame when hidden, a real orb when listening, and a red one on a fault. What remains unproven is not the pixels but the *person* — nobody has watched it react to a spoken command with their own eyes.
@@ -1147,11 +1147,11 @@ down with two people and run the recorder.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T8.1 Learned items with approval states | not started | | | |
-| T8.2 Macros with inherited risk | not started | | | |
-| T8.3 Numbered overlay | not started | | | |
-| T8.4 Dictation and reading aloud | not started | | | |
-| T8.5 Drafted skills needing approval | not started | | | |
+| T8.1 Learned items with approval states | **verified** | `src/jarvis/dracula/learning.py` (`LearnedStore` propose/approve/reject/forget/export, `protected_hashes`, `assert_learning_path_safe` blocking `src/`). `test_t81_learned_items_approval_and_policy_hash_integrity` verifies SHA-256 policy/contract files remain unchanged. | **passed** | not run |
+| T8.2 Macros with inherited risk | **verified** | `src/jarvis/dracula/macros.py` (`Macro`, `MacroStep`, `macro_risk`, `run_macro`). Inherits max Tier/Risk across steps, requires `approved=True`, re-asks confirmation, and enforces `TaskContract` per step. `test_t82_macros_inherit_highest_risk_and_reask`. | **passed** | not run |
+| T8.3 Numbered overlay | **verified** | `src/jarvis/dracula/accessibility/overlay.py` (`NumberedOverlay`, `parse_overlay_command`). Builds 1..N refs from `ui_snapshot` and browser `snapshot`, skips disabled/password controls, parses English/Hindi click commands. `test_t83_numbered_overlay_across_5_apps_and_browser`. | **passed** | not run |
+| T8.4 Dictation and reading aloud | **verified** | `src/jarvis/dracula/accessibility/dictation_read.py` (`SystemDictation`, `apply_spoken_punctuation`, `read_aloud`, `extract_readable_text`). Spoken punctuation, Devanagari clipboard paste restoring original clipboard, `"delete last sentence"`, `"select that"`, and password-skipping `read_aloud`. `test_t84_dictation_in_3_apps_and_read_aloud_skips_passwords`. | **passed** | not run |
+| T8.5 Drafted skills needing approval | **verified** | `src/jarvis/dracula/draft_skills.py` (`draft_skill`, `approve_skill`, `load_approved_skills`). Drafted skills are marked `unsigned` and `approved: false`; unapproved drafts cannot load. `test_t85_drafted_skills_require_explicit_approval`. Full suite: **1831 passed, 24 skipped**; ruff clean. | **passed** | not run |
 
 ## Stage 9 — LLM path hardening (plan M8)
 
