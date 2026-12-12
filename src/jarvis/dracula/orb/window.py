@@ -101,6 +101,13 @@ MIN_WIDTH_PX = 118
 TRANSPARENCY_KEY_RGB = "#00ff00"
 TRANSPARENCY_KEY_COLORREF = 0x0000FF00  # 0x00BBGGRR, so B=0x00, G=0xFF, R=0x00
 WS_EX_LAYERED = 0x00080000
+# DEC-011: the orb is click-through while it is showing the orb, and not while it is showing the
+# approval card. Without this the invisible 118x68 rectangle around the circle is a dead zone over
+# whatever is beneath it; with it set unconditionally the card's Approve button would never see a
+# mouse click. Toggled by `OrbWindow.set_click_through`, which is what the host calls on each surface
+# change. The orb itself becomes unclickable while it is set - which also means dragging only works
+# while the card is up; see DEC-011 for the trade and its escape hatch.
+WS_EX_TRANSPARENT = 0x00000020
 GWL_EXSTYLE = -20
 LWA_COLORKEY = 0x00000001
 
@@ -118,10 +125,11 @@ def page() -> str:
     caller can wait for the page rather than racing it and losing the first frame - which matters
     because the first frame is the one T4.2's 150 ms budget measures.
 
-    There is no drag handler here. `easy_drag` is disabled because it moves a transparent frameless
-    window in visible jumps on Windows, so dragging is not implemented in this window at all rather
-    than implemented badly; the remembered-position half of `position.py` is wired up, the drag half
-    is not, and `STATUS.md` records that.
+    Dragging is a pointer handler here, not pywebview's `easy_drag`: that helper moves a transparent
+    frameless window in visible jumps on Windows. The page reports screen coordinates to
+    `OrbDragApi`, and the window moves by the delta from where the drag started - never from its own
+    moving client origin, which would feed the window's motion back into the next delta and make the
+    drag accelerate.
     """
     return (
         "<!doctype html><meta charset=utf-8><title>Dracula</title>"
@@ -146,6 +154,26 @@ def page() -> str:
         "window.ready = function () { return document.readyState; };"
         "window.setFrame = function (url) { document.getElementById('orb').src = url; return true; };"
         "window.clearFrame = function () { document.getElementById('orb').removeAttribute('src'); };"
+        # Dragging. `screenX/screenY` are the pointer's screen coordinates, not coordinates in this
+        # page: the window moves under the pointer, so a client-relative delta would include the
+        # window's own movement and accelerate. The bridge is `window.pywebview.api`, injected by
+        # pywebview when the page is given a `js_api` object; the guard makes the page harmless if
+        # it is ever opened without one.
+        "(function(){"
+        "var orb=document.getElementById('orb'),dragging=false;"
+        "function bridge(){return window.pywebview&&window.pywebview.api;}"
+        "orb.addEventListener('mousedown',function(e){"
+        "if(e.button!==0)return;var api=bridge();if(!api)return;"
+        "dragging=true;api.begin_drag(e.screenX,e.screenY);e.preventDefault();});"
+        "window.addEventListener('mousemove',function(e){"
+        "if(!dragging)return;var api=bridge();if(!api)return;"
+        "api.drag_to(e.screenX,e.screenY);});"
+        "window.addEventListener('mouseup',function(e){"
+        "if(!dragging)return;dragging=false;var api=bridge();if(!api)return;"
+        "api.end_drag();});"
+        "orb.addEventListener('dblclick',function(e){"
+        "var api=bridge();if(!api)return;api.reset_position();e.preventDefault();});"
+        "})();"
         "</script>"
     )
 
@@ -185,6 +213,41 @@ def apply_transparency_key(hwnd: int) -> bool:
         log.debug("the transparency key could not be applied", exc_info=True)
         return False
     return bool(ok)
+
+
+def set_click_through(hwnd: int, enabled: bool) -> bool:
+    """Set or clear `WS_EX_TRANSPARENT` on the window. DEC-011.
+
+    Returns whether Windows accepted it; False on non-Windows, a zero handle, or a failed call.
+    Idempotent, and separate from `apply_transparency_key` because the two style changes answer
+    different questions: one makes pixels disappear, the other makes clicks pass through.
+
+    `WS_EX_TRANSPARENT` makes the *whole* window transparent to the mouse, which is why it cannot
+    be left on while a card is shown. Per-pixel hit testing would need a `WM_NCHITTEST` handler
+    that owns the window's message loop; the card shares this window, so turning the style off for
+    the card is the smaller, safer answer.
+    """
+    if sys.platform != "win32" or not hwnd:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        get_long = getattr(user32, "GetWindowLongPtrW", None) or user32.GetWindowLongW
+        set_long = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+        # Real ctypes functions take `restype`; a fake bound method does not, and the helper must
+        # stay testable with one.
+        if hasattr(get_long, "restype"):
+            get_long.restype = ctypes.c_ssize_t
+        if hasattr(set_long, "restype"):
+            set_long.restype = ctypes.c_ssize_t
+        style = get_long(hwnd, GWL_EXSTYLE)
+        updated = (style | WS_EX_TRANSPARENT) if enabled else (style & ~WS_EX_TRANSPARENT)
+        set_long(hwnd, GWL_EXSTYLE, updated)
+    except Exception:
+        log.debug("the window's click-through style could not be changed", exc_info=True)
+        return False
+    return True
 
 
 def visible_for(state: OrbState) -> bool:
@@ -248,6 +311,31 @@ def primary_screen() -> Any | None:
     return screens[0] if screens else None
 
 
+class OrbDragApi:
+    """The small surface the page's drag handler can call, and nothing else.
+
+    `js_api` exposes every public method of the object it is given, so passing `OrbWindow` itself
+    would let the page call `destroy`, `hide` or `create`. This adapter is deliberately four methods:
+    start a drag, move it, end it, and put the orb back. The orb's own page is local HTML and the
+    bridge is not a security boundary, but a narrow surface is easier to reason about and test.
+    """
+
+    def __init__(self, orb: OrbWindow) -> None:
+        self._orb = orb
+
+    def begin_drag(self, x: float, y: float) -> bool:
+        return self._orb.begin_drag(x, y)
+
+    def drag_to(self, x: float, y: float) -> bool:
+        return self._orb.drag_to(x, y)
+
+    def end_drag(self) -> bool:
+        return self._orb.end_drag()
+
+    def reset_position(self) -> bool:
+        return self._orb.reset_position(primary_screen()) is not None
+
+
 class OrbWindow:
     """The orb's window. Owns one pywebview window and nothing else.
 
@@ -272,6 +360,12 @@ class OrbWindow:
         # the orb at the default corner as if it had never been moved. `position.moved` had three
         # tests and no callers, which was the tell.
         self.on_move: Any = None
+        # Drag state. `_drag_origin` is the pointer's screen position when the button went down;
+        # `_drag_window` is where the window was then. Both are needed: a drag delta is a change in
+        # the pointer, and a window moving under the pointer must not alter the next delta.
+        self._drag_origin: tuple[int, int] | None = None
+        self._drag_window: tuple[int, int] | None = None
+        self._dragging = False
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -313,6 +407,9 @@ class OrbWindow:
                 self.name, html=page(), width=side, height=side, x=x, y=y, min_size=(side, side),
                 frameless=True, transparent=True, on_top=True, focus=False, hidden=False,
                 resizable=False, easy_drag=False, shadow=False, text_select=False,
+                # The drag handler in `page()` reports to this object. Without it the page's
+                # `window.pywebview.api` is undefined and the orb cannot be moved at all.
+                js_api=OrbDragApi(self),
             )
         except Exception:
             log.exception("the orb window could not be created")
@@ -321,6 +418,60 @@ class OrbWindow:
             return False
         self.available = self.window is not None
         return self.available
+
+    # -- dragging -------------------------------------------------------------------------------
+
+    def begin_drag(self, x: float, y: float) -> bool:
+        """Start a drag from the pointer's screen position. False if there is no window to move.
+
+        The window's own position is captured now, not read during the drag: a move can fail or be
+        clamped by the window manager, and reading it back mid-drag would accumulate that error
+        into every later delta.
+        """
+        if not self.available:
+            return False
+        try:
+            self._drag_origin = (int(x), int(y))
+            self._drag_window = (int(self.window.x), int(self.window.y))
+        except Exception:
+            log.debug("the orb drag could not start", exc_info=True)
+            self._drag_origin = self._drag_window = None
+            self._dragging = False
+            return False
+        self._dragging = True
+        return True
+
+    def drag_to(self, x: float, y: float) -> bool:
+        """Move the window by the pointer's change since `begin_drag`. False if not dragging.
+
+        `x`/`y` are screen coordinates for exactly that reason: the window moves beneath the
+        pointer, so a page-relative position would contain the window's own movement and the orb
+        would run away from the cursor.
+        """
+        if not self._dragging or self._drag_origin is None or self._drag_window is None:
+            return False
+        dx = int(x) - self._drag_origin[0]
+        dy = int(y) - self._drag_origin[1]
+        try:
+            self.window.move(self._drag_window[0] + dx, self._drag_window[1] + dy)
+        except Exception:
+            log.debug("the orb window could not be dragged", exc_info=True)
+            return False
+        return True
+
+    def end_drag(self) -> bool:
+        """Finish the drag and remember the position. False if no drag was in progress.
+
+        `remember()` is the only caller that writes, and it is called once here rather than from
+        `drag_to`: a move emits dozens of events and the store should see the result, not the path.
+        """
+        if not self._dragging:
+            return False
+        self._dragging = False
+        self._drag_origin = None
+        self._drag_window = None
+        self.remember()
+        return True
 
     def remember(self) -> tuple[int, int] | None:
         """Report the window's current position for keeping, if it is worth keeping.
@@ -397,6 +548,26 @@ class OrbWindow:
             self.window.move(x, y)
         except Exception:
             log.debug("the orb window could not be moved", exc_info=True)
+
+    def set_click_through(self, enabled: bool) -> bool:
+        """Make the window transparent to the mouse, or not. DEC-011.
+
+        True for the orb, whose rectangle is mostly empty and must not swallow clicks on whatever
+        is beneath it. False before a card is drawn, because the card is a real decision surface
+        and its buttons are meant to be clicked.
+
+        Returns whether the platform call was attempted successfully; False on non-Windows or
+        without a handle. A failure leaves the window clickable, which is the safe direction: the
+        worst case is the dead zone DEC-011 removes, not a card that cannot be answered.
+        """
+        if not self.available:
+            return False
+        try:
+            hwnd = int(self.window.native.Handle.ToInt32())
+        except Exception:
+            log.debug("the orb window has no handle for click-through", exc_info=True)
+            return False
+        return set_click_through(hwnd, enabled)
 
     def apply_key(self) -> bool:
         """Punch the page's background out of this window. True if Windows accepted it.
@@ -483,6 +654,9 @@ class OrbWindow:
         if not self.available:
             return
         self.state = state
+        # DEC-011: an orb is a garnish and must not block the desktop beneath it. The state is set
+        # here, not only in the host, so a direct render of any orb state is click-through too.
+        self.set_click_through(True)
         try:
             self.window.evaluate_js(f"window.setFrame({data_url(self._frame(state, level, step, reduced_motion, t))!r})")
         except Exception:
@@ -502,6 +676,9 @@ class OrbWindow:
         """
         if not self.available:
             return
+        # The card's buttons must receive the mouse. DEC-011 keeps the orb click-through; the one
+        # moment that must not be is when this window is asking a question.
+        self.set_click_through(False)
         from . import compose_card
         from .card import CARD_WIDTH_PX
         from .card_render import height_for

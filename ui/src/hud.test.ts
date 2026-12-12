@@ -174,6 +174,14 @@ describe('store reducer', () => {
     expect(s).toMatchObject({ agent: 'handoff', busy: true, agentDetail: 'That is a password field.' });
   });
 
+  it('stores browser onboarding results for the wizard', () => {
+    const s = run([{ type: 'browser.onboarding', action: 'pair', ok: true,
+      profile: 'Profile 5', label: 'Work (Profile 5)' }]);
+    expect(s.browserResult).toMatchObject({
+      type: 'browser.onboarding', action: 'pair', ok: true, profile: 'Profile 5',
+    });
+  });
+
   it('keeps 60 telemetry samples', () => {
     const t = { type: 'telemetry' as const, cpu_percent: 5, ram_percent: 6, ram_used_gb: 1, ram_total_gb: 16, gpu: null, disks: [], net_down_kbps: 0, net_up_kbps: 0, battery: null, top: [] };
     const s = run(Array.from({ length: 70 }, () => t));

@@ -29,6 +29,11 @@ dependencies = [
     "mss>=9.0",
     "easyocr>=1.7",
     "nvidia-riva-client>=2.19",
+    # T0.7: the Linux portable test environment installs these explicitly. Pillow and
+    # numpy are already transitive (easyocr); av decodes the speech corpus.
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "av>=14.0",
 ]
 
 [project.scripts]

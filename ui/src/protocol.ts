@@ -52,6 +52,14 @@ export interface CalibrationItem { text: string; recognised: boolean; alias: str
 
 export interface ToolInfo { name: string; description: string; tier: Tier; module: string }
 
+export interface BrowserOnboarding {
+  extension: { state: 'connected' | 'disconnected'; version: string };
+  host: { registered: boolean; present: boolean; detail: string; extension_id: string };
+  profiles: { directory: string; name: string; label: string }[];
+  paired: { state: 'paired' | 'unpaired'; profiles: { directory: string; paired_at: string }[] };
+  pairing_in_progress: boolean;
+}
+
 export interface Integrations {
   email: { configured: boolean; has_password: boolean };
   mcp: { name: string; state: 'connecting' | 'signin' | 'ready' | 'error'; error: string; tools: number; target: string }[];
@@ -63,6 +71,7 @@ export interface Integrations {
   default_voice: string;
   vault: string[];
   speech?: { stt: SpeechEngine[]; tts: SpeechEngine[] };
+  browser?: BrowserOnboarding;
 }
 
 export interface ProviderStatus {
@@ -202,6 +211,8 @@ export type ServerMessage =
   | { type: 'voice.session'; state: 'listening' | 'final' | 'ended'; text: string; window_s?: number }
   | { type: 'voice.level'; level: number }
   | { type: 'speech.level'; level: number } // output level while the assistant is speaking, 0..1
+  | { type: 'browser.onboarding'; action: 'pair' | 'verify' | 'site_permission'; ok: boolean;
+      reason?: string; detail?: string; profile?: string; label?: string; url?: string }
   | { type: 'notice'; level: 'info' | 'warn'; message: string }
   | { type: 'error'; message: string; code: string; run_id?: string }
   | { type: 'memory.update'; id: string; op: string; [k: string]: unknown }
@@ -236,6 +247,7 @@ export type ClientMessage =
   | { type: 'providers.refresh'; retest?: boolean }
   | { type: 'audit.query'; before_id?: number | null; tool?: string | null; min_tier?: number | null; limit?: number }
   | { type: 'window.control'; action: 'minimize' | 'toggle_maximize' | 'close' }
+  | { type: 'browser.onboarding'; action: 'pair' | 'verify' | 'site_permission'; profile?: string; url?: string }
   | { type: 'wake.calibrate' }
   | { type: 'voice.train'; action: 'start' | 'skip' | 'cancel' }
   | { type: 'voice.preview'; voice: string }

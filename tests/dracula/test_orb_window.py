@@ -130,6 +130,100 @@ def test_the_page_exposes_the_entry_points_the_host_calls():
     assert window.TRANSPARENCY_KEY_RGB in html
 
 
+# -- click-through (DEC-011) -----------------------------------------------------------------------
+
+
+class FakeNative:
+    def __init__(self, hwnd: int = 4242) -> None:
+        self.handle = hwnd
+
+    @property
+    def Handle(self):
+        handle = self.handle
+        return type("H", (), {"ToInt32": lambda _self: handle})()
+
+
+class FakeUser32:
+    """A window style register the click-through calls can set and clear."""
+
+    def __init__(self, style: int = 0) -> None:
+        self.style = style
+
+    def GetWindowLongPtrW(self, _hwnd, _index):
+        return self.style
+
+    def SetWindowLongPtrW(self, _hwnd, _index, value):
+        self.style = value
+
+
+def test_click_through_sets_the_transparent_style_bit(monkeypatch):
+    import ctypes
+
+    fake = FakeUser32(window.WS_EX_LAYERED)
+    monkeypatch.setattr(window.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"user32": fake}), raising=False)
+
+    assert window.set_click_through(4242, True)
+    assert fake.style & window.WS_EX_TRANSPARENT
+    assert fake.style & window.WS_EX_LAYERED, "must preserve the bits it did not mean to change"
+
+
+def test_click_through_can_be_cleared_again(monkeypatch):
+    import ctypes
+
+    fake = FakeUser32(window.WS_EX_LAYERED | window.WS_EX_TRANSPARENT)
+    monkeypatch.setattr(window.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"user32": fake}), raising=False)
+
+    assert window.set_click_through(4242, False)
+    assert not fake.style & window.WS_EX_TRANSPARENT
+
+
+def test_the_orb_is_click_through_and_the_card_is_not(monkeypatch):
+    """The whole point: the orb must not block the desktop, the card must receive the click.
+
+    Asserting only the style helper would let the decision be made in the wrong place and never
+    reach the window. This drives the real `render` and `render_card` on a fake window.
+    """
+    calls: list[bool] = []
+
+    class NativeWindow(FakeWindow):
+        native = FakeNative()
+
+        def set_click_through(self, enabled: bool) -> bool:
+            calls.append(enabled)
+            return True
+
+        def resize(self, _width, _height) -> None:
+            pass
+
+        def evaluate_js(self, _script) -> None:
+            pass
+
+        def show(self) -> None:
+            pass
+
+    fake = NativeWindow()
+    orb = window.OrbWindow("Dracula")
+    orb.window = fake
+    orb.available = True
+    monkeypatch.setattr(window, "data_url", lambda png: "data:,")
+    monkeypatch.setattr(orb, "_frame", lambda *a, **k: b"")
+    # Both render paths ask *the orb* to set the style; the orb delegates to the native window.
+    # Recording the orb's own method is the contract being tested - replacing `render_card` would
+    # have tested nothing.
+    monkeypatch.setattr(orb, "set_click_through", lambda enabled: calls.append(enabled) or True)
+    orb.render("idle")
+    orb.render_card(_approval_card())
+
+    assert calls == [True, False], "the orb must be click-through and the card must not be"
+
+
+def test_click_through_is_inert_off_windows(monkeypatch):
+    monkeypatch.setattr(window.sys, "platform", "linux")
+    assert not window.set_click_through(4242, True)
+
+
 # -- the host loop ---------------------------------------------------------------------------------
 
 
@@ -233,6 +327,12 @@ def _approval(approval_id: str = "a1") -> dict:
         "tier": 2,
         "reason": "needs approval",
     }
+
+
+def _approval_card():
+    from jarvis.dracula.orb.card import from_request
+
+    return from_request(_approval())
 
 
 def test_a_pending_approval_is_drawn_as_a_card_not_as_an_orb():

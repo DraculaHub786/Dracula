@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { Check, ChevronRight, KeyRound } from 'lucide-react';
 import type { PrivacyMode, ThemeId } from './protocol';
+import { BrowserStep } from './BrowserStep';
 import { send } from './socket';
 import { useHud } from './store';
 import { Scramble } from './Hud';
 
 const patch = (p: Record<string, unknown>) => send({ type: 'settings.set', patch: p });
 
-const STEPS = ['welcome', 'name', 'privacy', 'provider', 'theme', 'ready'] as const;
+const STEPS = ['welcome', 'name', 'privacy', 'provider', 'browser', 'theme', 'ready'] as const;
 type Step = typeof STEPS[number];
 
 const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
@@ -44,8 +45,8 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
       <h1 className="ob-title"><Scramble text={name} /></h1>
       <p className="ob-subtitle">Desktop Intelligence</p>
       <p className="ob-desc">
-        Your personal AI assistant with 164 tools, 8 LLM providers,
-        voice control, and a cinematic heads-up display.
+        Your personal AI assistant with 8 LLM providers, voice control,
+        a cinematic heads-up display, and browser control on your terms.
       </p>
       <button className="ob-cta" onClick={onNext}>
         Get started <ChevronRight size={18} />
@@ -265,6 +266,7 @@ export function Onboarding() {
         {step === 'name' && <NameStep onNext={next} />}
         {step === 'privacy' && <PrivacyStep onNext={next} />}
         {step === 'provider' && <ProviderStep onNext={next} />}
+        {step === 'browser' && <BrowserStep onNext={next} />}
         {step === 'theme' && <ThemeStep onNext={next} />}
         {step === 'ready' && <ReadyStep onFinish={finish} />}
       </div>

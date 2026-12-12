@@ -28,6 +28,11 @@ keyring>=25.5
 send2trash>=1.8
 mss>=9.0
 
+# audio/vision paths the suite exercises (T0.7)
+numpy>=1.26
+pillow>=10.0
+av>=14.0
+
 # provider SDKs, imported by src/jarvis/providers/
 openai>=3.0
 anthropic>=2.0

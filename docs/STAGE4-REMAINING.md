@@ -80,6 +80,11 @@ item 3 (a click-through orb cannot be dragged anyway, so nothing is lost by maki
 until dragging exists). Record the choice in `DECISIONS.md` as DEC-007 either way, so the next person
 knows it was decided and not overlooked.
 
+**Done 2026-12-09 as DEC-011.** Option B was implemented, with the trade-off that now matters
+recorded: dragging was built at the same time, so a click-through orb cannot be dragged while the
+style is active. If that is a problem in use, the next step is a small interactive drag handle, not
+a window-procedure subclass.
+
 ---
 
 ## 3. Build dragging — the half of "position remembered" that is missing

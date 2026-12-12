@@ -58,8 +58,12 @@ jobs:
       - name: Python tests
         run: uv run pytest -q -rs --deselect tests/test_macos_desktop.py
 
-      - name: macOS desktop tests (real windows, typing, HUD launch)
+      # DEC-009: macOS is inherited, non-gating code. This step needs Accessibility
+      # permission and a live window server; its failure must not mask Windows or block
+      # a release. The outcome remains visible in the run.
+      - name: macOS desktop tests (real windows, typing, HUD launch; non-gating, DEC-009)
         if: ${{ runner.os == 'macOS' && !cancelled() }}
+        continue-on-error: true
         run: uv run pytest tests/test_macos_desktop.py -v
 
       - name: Doctor (what works on this runner)

@@ -99,6 +99,18 @@ class WindowControl(_Client):
     action: Literal["minimize", "toggle_maximize", "close"]
 
 
+class BrowserOnboarding(_Client):
+    """T5.5 onboarding actions against the user's real Chrome.
+
+    `pair` opens the loopback nonce page in a profile; `verify` asks the extension for a pong;
+    `site_permission` opens the page and tells the user which toolbar click grants it.
+    """
+    type: Literal["browser.onboarding"]
+    action: Literal["pair", "verify", "site_permission"]
+    profile: str = Field("", max_length=80)
+    url: str = Field("", max_length=2000)
+
+
 class RunCenter(_Client):
     type: Literal["runs.action"]
     action: Literal["list", "detail", "cancel", "reconcile", "save", "run", "schedule", "test",
@@ -112,14 +124,15 @@ class RunCenter(_Client):
 
 ClientMessage = Annotated[
     Hello | UserMessage | RunCancel | ApprovalRespond | ConversationNew | SettingsSet | SecretSet
-    | ProvidersRefresh | AuditQuery | WindowControl | WakeCalibrate | VoiceTrain | VoicePreview | SelfHeal | ClientError | RunCenter,
+    | ProvidersRefresh | AuditQuery | WindowControl | BrowserOnboarding | WakeCalibrate | VoiceTrain
+    | VoicePreview | SelfHeal | ClientError | RunCenter,
     Field(discriminator="type"),
 ]
 client_adapter: TypeAdapter[ClientMessage] = TypeAdapter(ClientMessage)
 
 CLIENT_TYPES = frozenset({
     "hello", "user.message", "run.cancel", "approval.respond", "conversation.new", "settings.set", "secret.set",
-    "providers.refresh", "audit.query", "window.control", "wake.calibrate", "voice.train", "voice.preview",
+    "providers.refresh", "audit.query", "window.control", "browser.onboarding", "wake.calibrate", "voice.train", "voice.preview",
     "selfheal.action", "client.error", "runs.action",
 })
 
@@ -127,7 +140,7 @@ SERVER_TYPES = frozenset({
     "ready", "state", "telemetry", "providers", "history", "user.echo", "assistant.start", "assistant.delta",
     "assistant.done", "tool.start", "tool.end", "approval.request", "approval.resolved", "settings",
     "audit.page", "ui.focus", "notice", "error", "integrations", "wake.calibration", "voice.training", "voice.session", "voice.level",
-    "speech.level",
+    "speech.level", "browser.onboarding",
     "selfheal",
     "memory.update", "schedule.fire", "agent.update", "clipboard.new", "screen.capture",
     "telegram.message", "ha.state",

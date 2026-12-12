@@ -54,6 +54,10 @@ from .config import (
 )
 from .confirmation import ConfirmationGate, UndoStack
 from .dracula import keystate, ptt
+from .dracula.browser import launch as chrome_launch
+from .dracula.browser import profiles as chrome_profiles
+from .dracula.browser import register as chrome_register
+from .errors import ToolError
 from .file_index import FileIndex
 from .mcp_client import McpManager
 from .memory import MemoryStore
@@ -90,6 +94,37 @@ def allowed_origins(port: int = PORT) -> set[str]:
 
 def allowed_hosts(port: int = PORT) -> set[str]:
     return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+
+def _launchable_profiles(roots: list[chrome_profiles.ChromeRoot]) -> list[chrome_profiles.Profile]:
+    """Every profile with a folder that exists, from every Chrome installation found."""
+    return [p for root in roots for p in chrome_profiles.launchable(root)]
+
+
+def _choose_profile(root: chrome_profiles.ChromeRoot, wanted: str) -> tuple[chrome_profiles.Profile, bool]:
+    """Resolve a profile name/folder for onboarding, using the same rules as the tool.
+
+    A duplicate display name resolves to neither: opening the wrong browser is worse than asking.
+    """
+    name = (wanted or "").strip()
+    if not name:
+        chosen, ambiguous = chrome_profiles.resolve_default(root)
+        if chosen is None:
+            raise ToolError("Chrome has no usable profiles on this machine.")
+        return chosen, ambiguous
+    by_dir = root.by_directory(name)
+    if by_dir is not None:
+        if not by_dir.available:
+            raise ToolError(f"The Chrome profile “{name}” no longer exists on disk.")
+        return by_dir, False
+    matches = root.all_named(name)
+    if len(matches) == 1:
+        return matches[0], False
+    if len(matches) > 1:
+        folders = ", ".join(p.directory for p in matches)
+        raise ToolError(f"There is more than one Chrome profile called “{name}” ({folders}). "
+                        "Ask which folder to open.")
+    raise ToolError(f"No Chrome profile matches “{name}”.")
 
 
 def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
@@ -332,6 +367,10 @@ class Hub:
         self.pairing = Coordinator(
             PairingStore(DATA_DIR / "pairings.json"), port=PORT)
         self.pairing_profile: str | None = None
+        # T5.5: what onboarding can honestly show. `extension_connected` mirrors the bridge's
+        # live port and `extension_version` is whatever the extension last said in `hello`.
+        self.extension_connected = False
+        self.extension_version = ""
 
         self.mcp = McpManager()
         self.mcp.on_change = self.broadcast_integrations
@@ -419,6 +458,8 @@ class Hub:
         """
         if str(message.get("type") or "") == "hello":
             log.info("browser extension connected, version %s", message.get("version"))
+            self.extension_connected = True
+            self.extension_version = str(message.get("version") or "")
             await self.broadcast_integrations()
             return
         if str(message.get("type") or "") == "pair":
@@ -995,7 +1036,99 @@ class Hub:
             "default_voice": await asyncio.to_thread(ack.default_voice),
             "vault": sorted((await asyncio.to_thread(self.store.kv, "vault")).keys()),
             "speech": await asyncio.to_thread(speech.catalogue, settings),
+            "browser": await self.browser_status(),
         }
+
+    async def browser_status(self) -> dict[str, Any]:
+        """The live browser-extension state onboarding and `doctor` both read.
+
+        One source of truth, so the HUD's "connected" and doctor's "not set up" can never
+        disagree about the same machine.
+        """
+        host = await asyncio.to_thread(chrome_register.status)
+        roots = await asyncio.to_thread(chrome_profiles.find_roots)
+        profiles = [
+            {"directory": p.directory, "name": p.name, "label": p.label}
+            for p in _launchable_profiles(roots)
+        ]
+        paired = self.pairing._store.mapping()
+        paired_profiles = [
+            {"directory": directory, "paired_at": row.get("paired_at", "")}
+            for directory, row in sorted(paired.items())
+        ]
+        return {
+            "extension": {
+                "state": "connected" if self.extension_connected else "disconnected",
+                "version": self.extension_version,
+            },
+            "host": host,
+            "profiles": profiles,
+            "paired": {
+                "state": "paired" if paired_profiles else "unpaired",
+                "profiles": paired_profiles,
+            },
+            "pairing_in_progress": self.pairing_profile is not None,
+        }
+
+    async def start_pairing(self, wanted: str = "") -> dict[str, Any]:
+        """Mint a nonce and open its page in the profile the user chose.
+
+        The profile the page is opened in is the core's own record; the nonce proves the extension
+        that reads it is the one in that profile.
+        """
+        roots = await asyncio.to_thread(chrome_profiles.find_roots)
+        if not roots:
+            return {"ok": False, "reason": "no_chrome", "detail": "Chrome profiles could not be found."}
+        try:
+            chosen, _ambiguous = _choose_profile(roots[0], wanted)
+        except ToolError as exc:
+            return {"ok": False, "reason": "profile", "detail": str(exc)}
+        pending = await asyncio.to_thread(self.pairing._store.mint, profile=chosen.directory)
+        self.pairing_profile = chosen.directory
+        url = self.pairing.url_for(pending)
+        try:
+            await asyncio.to_thread(
+                lambda: chrome_launch.launch(chrome_launch.build_plan(chosen.directory, url)))
+        except (FileNotFoundError, ValueError) as exc:
+            self.pairing_profile = None
+            return {"ok": False, "reason": "launch", "detail": str(exc)}
+        return {"ok": True, "profile": chosen.directory, "label": chosen.label, "url": url}
+
+    async def verify_extension(self) -> dict[str, Any]:
+        """Ask the extension to prove the whole path works, rather than reading a flag."""
+        if self.browser_bridge is None or not self.browser_bridge.connected:
+            return {"ok": False, "reason": "not_connected",
+                    "detail": "The extension is not connected. Load it in Chrome, then try again."}
+        result = await self.browser_bridge.request(
+            {"command": "ping", "scope": {"domains": ["*"], "effects": ["read"]}})
+        if result.get("ok"):
+            self.extension_connected = True
+            await self.broadcast_integrations()
+        return result
+
+    async def open_site_permission(self, url: str, wanted: str = "") -> dict[str, Any]:
+        """Open a site in the chosen profile so the user can click the toolbar icon to grant it.
+
+        `chrome.permissions.request` only works from a user gesture in the extension itself, so the
+        core cannot grant a site silently - it can only put the user on the page with the right
+        instruction.
+        """
+        target = normalise_web_url(url)
+        if target is None:
+            return {"ok": False, "reason": "url", "detail": "Only http(s) URLs can be opened."}
+        roots = await asyncio.to_thread(chrome_profiles.find_roots)
+        if not roots:
+            return {"ok": False, "reason": "no_chrome", "detail": "Chrome profiles could not be found."}
+        try:
+            chosen, _ambiguous = _choose_profile(roots[0], wanted)
+        except ToolError as exc:
+            return {"ok": False, "reason": "profile", "detail": str(exc)}
+        try:
+            await asyncio.to_thread(
+                lambda: chrome_launch.launch(chrome_launch.build_plan(chosen.directory, target)))
+        except (FileNotFoundError, ValueError) as exc:
+            return {"ok": False, "reason": "launch", "detail": str(exc)}
+        return {"ok": True, "profile": chosen.directory, "url": target}
 
     async def broadcast_integrations(self) -> None:
         await self.broadcast(msg("integrations", **await self.integrations()))
@@ -1145,6 +1278,15 @@ class Hub:
                 elif m.action == "dismiss":
                     self.healer.dismiss(m.fault_id)
                 await ws.send_text(json.dumps(msg("selfheal", **self.faults.snapshot())))
+            case protocol.BrowserOnboarding():
+                if m.action == "pair":
+                    result = await self.start_pairing(m.profile)
+                elif m.action == "verify":
+                    result = await self.verify_extension()
+                else:
+                    result = await self.open_site_permission(m.url, m.profile)
+                await ws.send_text(json.dumps(msg(
+                    "browser.onboarding", action=m.action, **result)))
             case protocol.WindowControl():
                 if self.window_control:
                     await asyncio.to_thread(self.window_control, m.action)

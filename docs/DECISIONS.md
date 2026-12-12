@@ -213,3 +213,38 @@ cannot quietly reintroduce the problem.
 layered on top — the card fringe goes away with it. Also revisit if the card fringe is judged
 unacceptable in use, in which case the card needs its own opaque-background window rather than sharing
 the orb's.
+
+---
+
+## DEC-011 2026-12-09 The orb is click-through; the approval card is not
+
+**Decision:** The orb window sets `WS_EX_TRANSPARENT` while it is drawing the orb and clears it
+before the approval card is drawn. `OrbWindow.render` and `OrbWindow.render_card` are the two calls
+that make the switch, because they are the two places that know which surface is about to be on
+screen; there is no separate mode flag for a caller to forget to update.
+
+**Reason:** The window is a 118x68 rectangle even though the orb is a circle, and the region around
+the circle is transparent but still a window: Windows sends mouse clicks to it. `WS_EX_TRANSPARENT`
+makes the whole rectangle transparent to the mouse, which removes that dead zone. It cannot be left
+on unconditionally, because the approval card's Approve/Edit/Cancel buttons are in that same window
+and would stop receiving clicks. The alternative was a per-pixel `WM_NCHITTEST` handler, which means
+owning the window's message loop instead of borrowing pywebview's; that is the riskiest piece of
+Win32 in the project for the least valuable result.
+
+**The cost, stated plainly.** A click-through orb cannot be dragged, because the drag gesture starts
+with a mouse-down on the orb. Dragging was built at the same time (DEC-011 records it in
+`test_orb_position_roundtrip.py`) and works only while the window is not click-through - in practice,
+while a card is shown. If that is a real problem in use, the next step is a small interactive drag
+handle (a visible grip that is not click-through), not a window-procedure subclass.
+
+**Also decided:** the drag gesture is hand-built rather than `easy_drag=True`. pywebview's easy-drag
+moves a transparent frameless window in visible jumps on Windows; the page reports
+`screenX/screenY` through a narrow `js_api` adapter and the window moves by the pointer's
+screen-space delta from the drag origin, so its own motion is not fed back into the next delta.
+`remember()` is called once on release, not on every move.
+
+**Replaces:** the open DEC-005 / `STAGE4-REMAINING.md` item "decide click-through", and the
+"dragging is not implemented" note in `orb/window.py`.
+
+**Revisit if:** a user reports that click-through blocks a gesture they need, or if pywebview gains a
+supported per-pixel hit-testing hook that does not require owning the message loop.

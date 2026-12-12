@@ -68,6 +68,9 @@ eval/clips/
 # Donor and planning folders that are not part of the Dracula repository
 JARVIS-master/
 py-gpt-master/
+external/
+*.zip
+.venv-*/
 project_info__1.md
 project_info__2.md
 

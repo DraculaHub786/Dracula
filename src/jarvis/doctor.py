@@ -211,12 +211,20 @@ def _browser_extension() -> Result:
     from .dracula.browser import register
 
     status = register.status()
-    if status["registered"] and status["present"]:
-        return OK, f"{status['host']} registered, extension {status['extension_id']}"
-    if status["present"] and not status["registered"]:
-        return WARN, "the host manifest exists but Chrome is not pointed at it - run: python -m jarvis.dracula.browser.register register"
-    return WARN, ("the browser extension is not set up. Load extension/ as an unpacked extension in "
-                  "Chrome, then run: python -m jarvis.dracula.browser.register register")
+    if not (status["registered"] and status["present"]):
+        if status["present"] and not status["registered"]:
+            return WARN, "the host manifest exists but Chrome is not pointed at it - run: python -m jarvis.dracula.browser.register register"
+        return WARN, ("the browser extension is not set up. Load extension/ as an unpacked extension in "
+                      "Chrome, then run: python -m jarvis.dracula.browser.register register")
+    from .config import DATA_DIR
+    from .dracula.browser.pairing import PairingStore
+
+    paired = PairingStore(DATA_DIR / "pairings.json").mapping()
+    if not paired:
+        return WARN, (f"{status['host']} registered, extension {status['extension_id']}; "
+                      "no Chrome profile paired yet - run onboarding")
+    profiles = ", ".join(sorted(paired))
+    return OK, f"{status['host']} registered, extension {status['extension_id']}, paired: {profiles}"
 
 
 CHECKS: list[tuple[str, Callable[[], Result]]] = [

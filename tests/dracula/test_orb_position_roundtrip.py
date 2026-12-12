@@ -226,3 +226,131 @@ def test_reset_is_inert_without_a_screen():
     orb, written = _orb(pw)
     assert orb.reset_position(None) is None
     assert written == []
+
+
+# -- dragging -------------------------------------------------------------------------------------
+
+
+def test_a_drag_moves_the_window_by_the_pointers_screen_delta():
+    """The delta is from the pointer's screen position, not the moving window.
+
+    A page-relative delta would include the window's own movement, so the orb would accelerate away
+    from the cursor. The fake window moves itself on `move`, which is exactly the feedback that
+    makes a client-coordinate implementation run away.
+    """
+    pw = FakePywebviewWindow(x=500, y=400)
+    orb, _written = _orb(pw, saved=(500, 400))
+
+    assert orb.begin_drag(900, 700)
+    assert orb.drag_to(950, 730)
+    assert orb.drag_to(1000, 800)
+
+    assert pw.moves == [(550, 430), (600, 500)]
+
+
+def test_a_drag_saves_once_on_release_and_not_during_the_drag():
+    pw = FakePywebviewWindow(x=500, y=400)
+    orb, written = _orb(pw, saved=(500, 400))
+
+    orb.begin_drag(900, 700)
+    orb.drag_to(950, 730)
+    orb.drag_to(1000, 800)
+    assert written == [], "the store must see the result of the drag, not its path"
+
+    assert orb.end_drag()
+    assert written == [(600, 500)]
+
+
+def test_ending_a_drag_that_never_started_does_nothing():
+    pw = FakePywebviewWindow()
+    orb, written = _orb(pw, saved=(500, 400))
+
+    assert not orb.end_drag()
+    assert written == []
+
+
+def test_a_click_that_moved_nothing_is_not_remembered():
+    """mousedown then mouseup without a move is a click, not a drag."""
+    pw = FakePywebviewWindow(x=500, y=400)
+    orb, written = _orb(pw, saved=(500, 400))
+
+    orb.begin_drag(900, 700)
+    orb.end_drag()
+
+    assert written == []
+
+
+def test_a_one_pixel_wobble_is_not_remembered():
+    pw = FakePywebviewWindow(x=500, y=400)
+    orb, written = _orb(pw, saved=(500, 400))
+
+    orb.begin_drag(900, 700)
+    orb.drag_to(901, 701)
+    orb.end_drag()
+
+    assert written == []
+
+
+def test_a_drag_cannot_start_without_a_window():
+    orb = window.OrbWindow("Dracula")
+    orb.on_move = lambda x, y: pytest.fail("must not be called")
+
+    assert not orb.begin_drag(1, 2)
+    assert not orb.drag_to(3, 4)
+    assert not orb.end_drag()
+
+
+# -- the js_api surface ---------------------------------------------------------------------------
+
+
+def test_the_page_drives_the_bridge_in_screen_coordinates():
+    html = window.page()
+
+    for call in ("api.begin_drag(e.screenX,e.screenY)", "api.drag_to(e.screenX,e.screenY)",
+                 "api.end_drag()", "api.reset_position()"):
+        assert call in html, f"the page must call {call}"
+    assert "e.clientX" not in html, "page-relative coordinates would feed the window's motion back"
+
+
+def test_the_js_bridge_exposes_only_the_drag_surface():
+    """Passing the whole window to `js_api` would let the page call `destroy` or `create`."""
+    pw = FakePywebviewWindow(x=500, y=400)
+    orb, _written = _orb(pw, saved=(500, 400))
+    api = window.OrbDragApi(orb)
+
+    assert api.begin_drag(900, 700)
+    assert api.drag_to(950, 730)
+    assert api.end_drag()
+    assert not hasattr(api, "destroy")
+    assert not hasattr(api, "hide")
+
+
+def test_the_bridge_double_click_resets_to_the_default_corner(monkeypatch):
+    pw = FakePywebviewWindow(x=500, y=400)
+    orb, written = _orb(pw, saved=(500, 400))
+    api = window.OrbDragApi(orb)
+    monkeypatch.setattr(window, "primary_screen", lambda: Screen())
+
+    assert api.reset_position()
+    assert written == [position.default_box(window.screen_rect(Screen()), 118, 68)]
+
+
+def test_creating_the_window_passes_the_drag_bridge(monkeypatch):
+    """A `js_api` omitted at creation leaves `window.pywebview.api` undefined - no drag at all.
+
+    The page's handler is only as connected as this argument. Asserting the page has the calls is
+    not enough: with no bridge every call is a silent no-op behind the `if(!api)return` guard.
+    """
+    captured: dict = {}
+
+    class FakeWebview:
+        @staticmethod
+        def create_window(*_args, **kwargs):
+            captured.update(kwargs)
+            return FakePywebviewWindow()
+
+    monkeypatch.setitem(__import__("sys").modules, "webview", FakeWebview)
+    orb = window.OrbWindow("Dracula")
+
+    assert orb.create(Screen())
+    assert isinstance(captured.get("js_api"), window.OrbDragApi)

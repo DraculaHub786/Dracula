@@ -70,6 +70,7 @@ export interface HudState {
   stats: SessionStats;
   route: { provider: string; model: string } | null; // model that served the latest turn
   integrations: Integrations | null;
+  browserResult: Extract<ServerMessage, { type: 'browser.onboarding' }> | null;
   calibration: { state: 'idle' | 'listening' | 'done' | 'unavailable'; items: CalibrationItem[] };
   selfheal: { faults: Fault[]; repairs: Recovery[] };
   training: VoiceTraining | null;
@@ -280,6 +281,8 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
       }
       return { integrations: rest, events };
     }
+    case 'browser.onboarding':
+      return { browserResult: m };
     case 'audit.page':
       return {
         audit: { items: m.append ? [...s.audit.items, ...m.items] : m.items, hasMore: m.has_more, loading: false, loaded: true },
@@ -323,6 +326,7 @@ export const initialState = {
   stats: { startedAt: Date.now(), runs: 0, actions: 0, approvals: 0, tokensIn: 0, tokensOut: 0 },
   route: null,
   integrations: null,
+  browserResult: null,
   voiceCommand: null,
   calibration: { state: 'idle' as const, items: [] as CalibrationItem[] },
   selfheal: { faults: [] as Fault[], repairs: [] as Recovery[] },

@@ -765,3 +765,38 @@ input:disabled { opacity: 0.5; }
 .ob-name-input:focus { border-color: var(--ion); outline: none; box-shadow: var(--glow); }
 .ob-name-preview { margin-top: var(--s3); font: 700 1.6rem/1 var(--font-display); letter-spacing: 0.12em; color: var(--ion);
   min-height: 2rem; }
+
+/* T5.5: browser extension onboarding. The long path (install → pair → verify → grant) lives
+   in one scrollable step rather than four, because each action depends on the previous one
+   and a person needs to see them together. */
+.ob-browser { width: 100%; text-align: left; }
+.ob-browser .ob-step-desc { margin-bottom: var(--s4); }
+.ob-browser__section { display: grid; gap: var(--s2); margin-bottom: var(--s4); padding-bottom: var(--s4);
+  border-bottom: 1px solid var(--line); }
+.ob-browser__section:last-of-type { border-bottom: 0; }
+.ob-browser__steps { display: grid; gap: var(--s1); padding-left: 1.25rem; color: var(--text-dim);
+  font: 400 0.82rem/1.55 var(--font-prose); }
+.ob-browser__steps strong { color: var(--text); font-weight: 600; }
+.ob-browser__steps code, .ob-browser__command { font-family: var(--font-mono); font-size: 0.78rem; }
+.ob-browser__steps code { padding: 1px 5px; background: var(--panel-raised); border: 1px solid var(--line);
+  color: var(--ion-bright); overflow-wrap: anywhere; }
+.ob-browser__command { padding: var(--s2) var(--s3); margin: 0; background: var(--panel-solid);
+  border: 1px solid var(--line-strong); color: var(--ion-bright); white-space: pre-wrap;
+  overflow-wrap: anywhere; }
+.ob-browser__row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.ob-browser__row select, .ob-browser__row input { min-height: 36px; padding: 0 var(--s2);
+  background: var(--panel-solid); border: 1px solid var(--line-strong); color: var(--text);
+  font: 400 13px/1.4 var(--font-mono); }
+.ob-browser__row select { max-width: 220px; }
+.ob-browser__row input { flex: 1; min-width: 180px; }
+.ob-browser__row .btn { min-height: 36px; white-space: nowrap; }
+.ob-browser__status { display: inline-flex; align-items: center; gap: 4px; font-size: 0.78rem;
+  color: var(--text-faint); }
+.ob-browser__status.is-ok { color: var(--ok); }
+.ob-browser__result { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 0.82rem; color: var(--ok); }
+.ob-browser__feedback { margin: 0 0 var(--s4); padding: var(--s2) var(--s3); font-size: 0.82rem;
+  border: 1px solid var(--line-strong); color: var(--text-dim); }
+.ob-browser__feedback.is-ok { border-color: var(--ok); color: var(--ok); background: rgba(79, 227, 161, 0.08); }
+.ob-browser__feedback.is-error { border-color: var(--danger); color: var(--danger); background: var(--danger-wash); }
+.ob-browser .ob-cta { margin-top: var(--s2); }
+.ob-browser .ob-skip { display: block; margin: var(--s3) auto 0; }

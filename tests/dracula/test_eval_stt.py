@@ -245,6 +245,7 @@ def test_a_clip_without_an_intent_is_not_scored():
 
 def test_the_harness_runs_end_to_end_with_injected_recognition(tmp_path: Path):
     """The whole loop - manifest, audio, transcript, match, score, report - without a model."""
+    pytest.importorskip("av")  # T0.7: decoding is optional when PyAV is not installed
     manifest = tmp_path / "m.yaml"
     audio = tmp_path / "clip.wav"
     # A tiny valid WAV so decode_audio has something real to read.
