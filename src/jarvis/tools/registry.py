@@ -190,10 +190,26 @@ def tool(
     return register
 
 
+META_DECLARATION_KEYS: frozenset[str] = frozenset({"tier", "brief", "engine", "specialist"})
+
+
+def strip_declaration_meta(decls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strip internal booking keys from tool schemas before sending to Gemini/OpenAI (ULTRON pattern)."""
+    cleaned: list[dict[str, Any]] = []
+    for decl in decls:
+        if any(k in decl for k in META_DECLARATION_KEYS):
+            cleaned.append({k: v for k, v in decl.items() if k not in META_DECLARATION_KEYS})
+        else:
+            cleaned.append(decl)
+    return cleaned
+
+
 def schemas() -> list[dict[str, Any]]:
     """The tool schemas offered to the model: the allowlist plus runtime-granted tools."""
-    return [t.schema() for t in sorted(REGISTRY.values(), key=lambda t: t.name)
-            if t.name in OFFERED or t.name in DYNAMIC]
+    return strip_declaration_meta([
+        t.schema() for t in sorted(REGISTRY.values(), key=lambda t: t.name)
+        if t.name in OFFERED or t.name in DYNAMIC
+    ])
 
 
 # --- The effects table (T1.2) -----------------------------------------------------------------

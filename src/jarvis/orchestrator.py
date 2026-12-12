@@ -462,13 +462,15 @@ class Orchestrator:
         # before validation and before the policy tiers, because an out-of-contract call is
         # not a question about danger - a browser_click injected by a page is refused here
         # whether or not clicking would have been auto-approved.
+        contract_id = run.gate.contract.id if run.gate.contract else ""
         verdict = run.gate.check(tool.name, tool.effects)
         if not verdict.allowed:
             await self._db(self.store.add_audit, run_id=run.id, tool=tool.name, args=dict(call.args or {}),
                            tier=int(tool.tier), decision="refused", decided_by="contract",
                            status="refused", error=verdict.reason)
             await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name,
-                                      tier=int(tool.tier), summary=tool.name, args=dict(call.args or {})))
+                                      tier=int(tool.tier), summary=tool.name, args=dict(call.args or {}),
+                                      contract_id=contract_id))
             await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0,
                                       error=verdict.reason))
             return self._tool_message(
@@ -497,14 +499,14 @@ class Orchestrator:
             await self._db(self.store.add_audit, **audit, tier=int(tool.tier), decision="refused",
                            decided_by="policy", status="refused", error=str(exc))
             await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name, tier=int(tool.tier),
-                                      summary=tool.name, args=safe_args))
+                                      summary=tool.name, args=safe_args, contract_id=contract_id))
             await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0, error=str(exc)))
             return self._tool_message(call, {"error": str(exc), "refused_by_policy": True}, is_error=True)
 
         decision = decide(tool.name, tier, reason, tainted=run.tainted, session_grants=self._session_grants,
                           autonomy=run.autonomy, sensitive=tool.sensitive)
         await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name, tier=int(tier),
-                                  summary=summary, args=safe_args))
+                                  summary=summary, args=safe_args, contract_id=contract_id))
         decided_by = "policy"
         if decision.action == "ask":
             verdict, remember = "deny", False

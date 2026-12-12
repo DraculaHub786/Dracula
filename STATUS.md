@@ -14,8 +14,8 @@
 
 Next action (2026-12-12):
 
-1. **Stage 6 (Linux) unit-tested; live Linux run unavailable on Windows 11 host.** `T6.1`–`T6.6` are implemented and covered by `tests/dracula/test_linux_stage6.py` (7 tests) within the **1805 passed, 24 skipped** full suite (`ruff` clean). Real Linux X11/Wayland execution awaits a Linux host / `ubuntu-latest` CI run.
-2. **Next build stage:** Implement **Integration Stage 1** (`AGENT_INTEGRATION_PLAN.md` — tool routing distinguishing simple browser/desktop commands from complex multi-step workflows, reusing ULTRON's `find_spec` / `strip_meta` / URL normalization design patterns without external engines yet), then **Stage 7** (`T7.3` wake model tooling), **Stage 8** (self-learning & accessibility), **Stage 9** (LLM path hardening), **Stage 10** (hardening, trim, release).
+1. **Next build stages:** Implement **Integration Stages 2–4** (Browser Use isolated worker adapter, UFO² isolated Windows worker adapter, Open Interpreter 01 voice evaluation decision) and **Stage 7 (`T7.3`)** -> **Stage 8** -> **Stage 9** -> **Stage 10** (`initial task.md`), updating `STATUS.md` / `README.md` and pushing after each verified stage.
+2. **Stage 6 (Linux) unit-tested; live Linux run unavailable on Windows 11 host.** `1805` -> **1819 passed, 24 skipped** (`ruff` clean) after Integration Stage 1.
 3. **Human checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), `T7.1` physical PTT hold, `T7.2` human voice corpus recordings, `T0.3` upstream licence issue.
 
 T4.4 built the window that hosts the orb and the approval card, and it is wired end to end and **measured drawing on this machine**: captured with `PrintWindow`, the window shows a blank frame when hidden, a real orb when listening, and a red one on a fault. What remains unproven is not the pixels but the *person* — nobody has watched it react to a spoken command with their own eyes.
@@ -996,9 +996,10 @@ Recorded before modifying any specialist adapter or routing code, per `AGENT_INT
 | `UFO-main.zip` (`ufo/`) | `UFO²`, **MIT**, Python `3.10 \| 3.11` | HostAgent + AppAgents multi-application Windows UIA/Win32/WinCOM orchestration. | **Justified for Stage 3** *only* for complex multi-app Windows workflows, run in an isolated Python 3.10/3.11 worker process behind a narrow local adapter preserving Dracula's contract, approval card, `self_target` guard, and kill switch. |
 | `01-main.zip` | `0.0.14`, **AGPL**, `>=3.10,<3.12` (`open-interpreter`, `livekit`, `realtimestt`, `realtimetts`) | Voice client/server loop and speech turn feedback. | **Reference only — do not embed or depend on** (AGPL licence, Python `<3.12`, experimental without safeguards). Dracula already covers wake word, PTT, faster-whisper, edge-tts, and orb feedback. |
 
-### 4. Stage 0 Integration Next Action
+### 4. Integration Stage 1 — Deterministic Tool Routing & ULTRON Hygiene Patterns (**verified**, 2026-12-12)
 
-- **User gate:** Confirm Stage 5 manual browser checks (`T5.5`/`T5.9`) or proceed to **Integration Stage 1** (tool routing rules distinguishing simple browser/desktop commands from complex multi-step tasks without adding external engines yet, with deterministic routing tests).
+- **Files:** `src/jarvis/dracula/integrations/{__init__,models,router}.py`, `src/jarvis/policy.py` (`normalise_web_url` trailing punctuation strip), `src/jarvis/tools/registry.py` (`strip_declaration_meta`), `src/jarvis/orchestrator.py` (`contract_id` on `tool.start`), `tests/dracula/test_integration_stage1.py` (14 checks).
+- **What is verified:** `classify_route` distinguishes simple browser/desktop commands (`dracula_tools`) from multi-step browser (`browser_use`) and multi-app Windows (`ufo2`) workflows; `dispatch_specialist` enforces `run_bounded` timeout/cancellation, rejects verified claims without evidence, and returns `status="unsupported"` when specialists are not configured; `orchestrator._execute` includes `contract_id` on `tool.start`; ULTRON `strip_meta` and URL punctuation cleanup applied. Full suite: **1819 passed, 24 skipped**; ruff clean.
 
 ## Stage 6 — Linux (plan M4 on Linux, hotkeys)
 

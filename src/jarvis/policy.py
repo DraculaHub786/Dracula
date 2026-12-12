@@ -241,8 +241,9 @@ def normalise_web_url(raw: str) -> str | None:
     """Return a safe http(s) URL, or None. A bare domain is treated as https."""
     from urllib.parse import urlsplit
 
-    raw = raw.strip()
-    if any(c in raw for c in ' "<>\n\r\t\\'):
+    # Strip trailing sentence punctuation often carried out of spoken/prose URLs (ULTRON pattern).
+    raw = raw.strip().rstrip(".,;:!?'\"")
+    if not raw or any(c in raw for c in ' "<>\n\r\t\\'):
         return None
     url = raw if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", raw) else "https://" + raw
     try:

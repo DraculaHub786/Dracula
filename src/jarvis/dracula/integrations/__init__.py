@@ -1,0 +1,25 @@
+"""Specialist integration contracts and deterministic tool routing (AGENT_INTEGRATION_PLAN.md)."""
+
+from __future__ import annotations
+
+from .models import (
+    Engine,
+    RouteDecision,
+    SpecialistEvidence,
+    SpecialistRequest,
+    SpecialistResult,
+    SpecialistStatus,
+)
+from .router import build_specialist_request, classify_route, dispatch_specialist
+
+__all__ = [
+    "Engine",
+    "RouteDecision",
+    "SpecialistEvidence",
+    "SpecialistRequest",
+    "SpecialistResult",
+    "SpecialistStatus",
+    "build_specialist_request",
+    "classify_route",
+    "dispatch_specialist",
+]
