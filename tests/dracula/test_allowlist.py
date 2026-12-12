@@ -32,10 +32,18 @@ KEEP = frozenset({
     "ui_snapshot", "ui_click", "ui_type", "ui_hotkey",
 })
 
-# T3.2 adds one tool by name that Appendix A predates. It is kept out of KEEP so the Appendix A
-# list above stays a verbatim record of what the work order wrote, and its inclusion is a visible,
-# separate decision rather than a silent edit to that record.
-ADDED_AFTER_APPENDIX_A = frozenset({"browser_launch_profile"})
+# T3.2 & T10.8 add reviewed tools after Appendix A. Keeping them separate preserves the Appendix A record verbatim.
+ADDED_AFTER_APPENDIX_A = frozenset({
+    "browser_launch_profile",
+    "brightness_get",
+    "clip_capture",
+    "timer_set",
+    "timer_list",
+    "note_add",
+    "note_list",
+    "weather_get",
+    "git_status",
+})
 
 # Appendix A "Keep as the separate-profile fallback only" - 8 tools.
 BROWSER_FALLBACK = frozenset({

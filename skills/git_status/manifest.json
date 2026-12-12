@@ -1,0 +1,25 @@
+{
+  "name": "git_status",
+  "category": "Developer",
+  "tier": "green",
+  "tools": [
+    "git_status"
+  ],
+  "verifier": "dracula.dracula.skill_verify:verify_skill_output('git_status')",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "phrases": {
+    "en": [
+      "git status",
+      "check git status",
+      "repository status"
+    ],
+    "hi": [
+      "गिट स्टेटस दिखाओ",
+      "गिट स्टेटस बताओ",
+      "रिपो स्टेटस देखो"
+    ]
+  }
+}

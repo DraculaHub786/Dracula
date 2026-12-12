@@ -189,6 +189,58 @@ templates:
       text: {type: text, arg: text}
     spoken: "कॉपी कर दिया।"
 
+  # -- T10.8 कौशल विस्तार / skill expansion (SPEC §7.2) -----------------------------------
+  - id: brightness_get
+    tool: brightness_get
+    patterns: ["ब्राइटनेस कितनी है", "स्क्रीन ब्राइटनेस बताओ", "ब्राइटनेस दिखाओ"]
+    spoken: "स्क्रीन की ब्राइटनेस देख रहा हूँ।"
+
+  - id: clip_capture
+    tool: clip_capture
+    patterns: ["स्क्रीनशॉट लो", "स्क्रीन कैप्चर करो", "स्क्रीन की फोटो लो"]
+    spoken: "स्क्रीनशॉट ले रहा हूँ।"
+
+  - id: timer_set
+    tool: timer_set
+    patterns: ["{duration} का टाइमर लगाओ", "टाइमर लगाओ {duration}", "{duration} टाइमर शुरू करो"]
+    slots:
+      duration: {type: text, arg: duration}
+    spoken: "{duration} का टाइमर लगा रहा हूँ।"
+
+  - id: timer_list
+    tool: timer_list
+    patterns: ["टाइमर दिखाओ", "कितने टाइमर चल रहे हैं", "टाइमर सूची दिखाओ"]
+    spoken: "सक्रिय टाइमर देख रहा हूँ।"
+
+  - id: note_add
+    tool: note_add
+    patterns: ["नोट लिखो {text}", "नोट सेव करो {text}", "नोट जोड़ो {text}"]
+    slots:
+      text: {type: text, arg: text}
+    spoken: "नोट सेव कर दिया।"
+
+  - id: note_list
+    tool: note_list
+    patterns: ["नोट दिखाओ", "मेरे नोट पढ़ो", "नोट्स दिखाओ"]
+    spoken: "आपके नोट दिखा रहा हूँ।"
+
+  - id: weather_city
+    tool: weather_get
+    patterns: ["{location} का मौसम बताओ", "{location} में मौसम कैसा है"]
+    slots:
+      location: {type: text, arg: location}
+    spoken: "{location} का मौसम देख रहा हूँ।"
+
+  - id: weather_here
+    tool: weather_get
+    patterns: ["मौसम कैसा है", "मौसम दिखाओ", "आज का मौसम बताओ"]
+    spoken: "मौसम देख रहा हूँ।"
+
+  - id: git_status
+    tool: git_status
+    patterns: ["गिट स्टेटस दिखाओ", "गिट स्टेटस बताओ", "रिपो स्टेटस देखो"]
+    spoken: "गिट स्टेटस देख रहा हूँ।"
+
   # -- फाइलें / files -------------------------------------------------------------------------
   - id: apps_search
     tool: apps_search

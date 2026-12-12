@@ -1,0 +1,25 @@
+{
+  "name": "weather",
+  "category": "Info",
+  "tier": "green",
+  "tools": [
+    "weather_get"
+  ],
+  "verifier": "dracula.dracula.skill_verify:verify_skill_output('weather')",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "phrases": {
+    "en": [
+      "what is the weather",
+      "weather in Delhi",
+      "forecast for Mumbai"
+    ],
+    "hi": [
+      "मौसम कैसा है",
+      "मौसम दिखाओ",
+      "दिल्ली का मौसम बताओ"
+    ]
+  }
+}

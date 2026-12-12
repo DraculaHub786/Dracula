@@ -1,0 +1,25 @@
+{
+  "name": "screenshot",
+  "category": "Screen",
+  "tier": "yellow",
+  "tools": [
+    "clip_capture"
+  ],
+  "verifier": "dracula.dracula.skill_verify:verify_skill_output('screenshot')",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "phrases": {
+    "en": [
+      "take a screenshot",
+      "capture screen",
+      "screenshot the screen"
+    ],
+    "hi": [
+      "स्क्रीनशॉट लो",
+      "स्क्रीन कैप्चर करो",
+      "स्क्रीन की फोटो लो"
+    ]
+  }
+}

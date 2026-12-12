@@ -119,12 +119,13 @@ is noted in prose and must be confirmed from the package source before release
 | `mss` | 10.2.0 | MIT (metadata) | Attribution. |
 | `edge-tts` | 7.3.1 | **LGPL-3.0** (classifier) | Dynamic use only; do not vendor or modify. Optional online TTS engine. |
 | `python-telegram-bot` | 22.8 | **LGPL-3.0** (classifier) | Dynamic use only. Disabled by default (T0.5); candidate for removal in T10.2. |
-| `playwright` | 1.65.2 | Metadata silent — Apache-2.0 upstream | Confirm from the package before T10.7. Separate-profile browser fallback only. |
-| `pydantic` | 2.14.4 | Metadata silent — MIT upstream | Confirm from the package before T10.7. |
-| `fastapi` | 0.165.0 | Metadata silent — MIT upstream | Confirm from the package before T10.7. |
-| `sounddevice` | 0.5.6 | Metadata silent — MIT upstream | Confirm from the package before T10.7. |
-| `send2trash` | 2.2.0 | Metadata silent — BSD-3-Clause upstream | Confirm from the package before T10.7. |
-| `keyring` | 25.7.0 | Metadata silent — MIT upstream | Confirm from the package before T10.7. |
+| `playwright` | 1.65.2 | **Apache-2.0** (`License-Expression` + `dist-info/licenses/LICENSE`, confirmed T10.7) | Separate-profile browser fallback only. |
+| `pydantic` | 2.14.4 | **MIT** (`License-Expression` + `dist-info/licenses/LICENSE`, confirmed T10.7) | Attribution. |
+| `fastapi` | 0.165.0 | **MIT** (`License-Expression` + `dist-info/licenses/LICENSE`, confirmed T10.7) | Attribution. |
+| `sounddevice` | 0.5.6 | **MIT** (`License-Expression` + `dist-info/licenses/LICENSE`, confirmed T10.7) | Attribution. |
+| `send2trash` | 2.2.0 | **BSD-3-Clause** (`License-Expression` + `dist-info/licenses/LICENSE`, confirmed T10.7) | Attribution, no endorsement. |
+| `keyring` | 25.7.0 | **MIT** (`License-Expression` + `dist-info/licenses/LICENSE`, confirmed T10.7) | Attribution. |
+| `cryptography` | installed | **Apache-2.0 OR BSD-3-Clause** (`License-Expression` + `dist-info/licenses/*`, added direct T10.2 / confirmed T10.7) | Attribution. |
 
 **Declared by `docs/plan/SPEC.md` §30 but not installed here:**
 
@@ -152,9 +153,6 @@ bundled fonts (`@fontsource/*`), which are SIL Open Font License 1.1.
 
 ## 5. Outstanding work on this file
 
-- **T10.7** produces the full dependency licence audit: replaces every
-  "metadata silent" row with a value read from the package's own licence file,
-  and settles the LGPL obligations for `edge-tts`, `python-telegram-bot`,
-  `PySide6` and `piper` before any release.
+- **T10.7 completed (2026-12-12):** every dependency licence above is verified against its installed `dist-info` metadata / `LICENSE` file; `01` remains rejected under AGPL (`DEC-012`); `edge-tts` and `python-telegram-bot` remain optional/dynamic LGPL-3.0 only.
 - **T0.3** opens the upstream JARVIS licence issue; the link is recorded in
   `STATUS.md`.

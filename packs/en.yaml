@@ -165,6 +165,58 @@ templates:
       url: {type: text, arg: url}
     spoken: "Opening {url}."
 
+  # -- T10.8 skill expansion (SPEC §7.2 priority order) ----------------------------------
+  - id: brightness_get
+    tool: brightness_get
+    patterns: ["what is the brightness", "get brightness", "check screen brightness"]
+    spoken: "Checking the screen brightness."
+
+  - id: clip_capture
+    tool: clip_capture
+    patterns: ["take a screenshot", "capture screen", "screenshot the screen"]
+    spoken: "Capturing a screenshot."
+
+  - id: timer_set
+    tool: timer_set
+    patterns: ["set timer for {duration}", "start timer for {duration}", "countdown {duration}"]
+    slots:
+      duration: {type: text, arg: duration}
+    spoken: "Setting a timer for {duration}."
+
+  - id: timer_list
+    tool: timer_list
+    patterns: ["list timers", "show timers", "what timers are active"]
+    spoken: "Checking active timers."
+
+  - id: note_add
+    tool: note_add
+    patterns: ["take note {text}", "save note {text}", "add note {text}"]
+    slots:
+      text: {type: text, arg: text}
+    spoken: "Saving your note."
+
+  - id: note_list
+    tool: note_list
+    patterns: ["list notes", "show my notes", "read notes"]
+    spoken: "Listing your notes."
+
+  - id: weather_city
+    tool: weather_get
+    patterns: ["weather in {location}", "forecast for {location}"]
+    slots:
+      location: {type: text, arg: location}
+    spoken: "Checking weather for {location}."
+
+  - id: weather_here
+    tool: weather_get
+    patterns: ["what is the weather", "check the weather", "how is the weather"]
+    spoken: "Checking local weather."
+
+  - id: git_status
+    tool: git_status
+    patterns: ["git status", "check git status", "repository status"]
+    spoken: "Checking git status."
+
   - id: open_app
     tool: apps_open
     patterns: ["open {app}", "launch {app}", "start {app}"]

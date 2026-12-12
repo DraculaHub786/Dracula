@@ -14,9 +14,9 @@
 
 Next action (2026-12-12):
 
-1. **Next build task:** **T10.6** (mechanical package rename `jarvis` -> `dracula`), followed by **T10.7** (security checklist & licence review) and **T10.8** (skill expansion per SPEC §7.2).
-2. **Stage 10 (`T10.1`–`T10.5`):** Verified on Windows (`1841 passed, 24 skipped`, `ruff` clean); clean VM installer run remains manual (`unavailable`).
-3. **Human checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), Stage 6 (live Linux X11/Wayland host), `T7.1`–`T7.3` physical/audio checks, `T10.5` clean Windows/Ubuntu VM install, `T0.3` upstream licence issue.
+1. **All 10 build stages & integration roadmap complete in code:** Stages 0–10 (`T0.1`–`T10.8`) and `AGENT_INTEGRATION_PLAN.md` Stages 0–7 are implemented and verified on Windows 11 (`1867 passed, 24 skipped`, HUD `24 passed`, Ruff clean, `dracula --doctor` `16 passed, 1 warning`).
+2. **Stage 10 (`T10.1`–`T10.8`):** `T10.1`–`T10.4` & `T10.6`–`T10.8` verified on Windows; `T10.5` unit-tested (clean VM install manual/unavailable).
+3. **Human / hardware / external checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), Stage 6 (live Linux X11/Wayland host), `T7.1`–`T7.3` physical/2h audio corpus, `T10.5` fresh Windows/Ubuntu clean VM install, `T0.3` upstream `ankitjha67/JARVIS` `LICENSE` issue.
 
 T4.4 built the window that hosts the orb and the approval card, and it is wired end to end and **measured drawing on this machine**: captured with `PrintWindow`, the window shows a blank frame when hidden, a real orb when listening, and a red one on a fault. What remains unproven is not the pixels but the *person* — nobody has watched it react to a spoken command with their own eyes.
 
@@ -1171,9 +1171,9 @@ down with two people and run the recorder.
 | T10.3 Field-level encryption for learned data | **verified** | `src/jarvis/dracula/learning.py` encrypts `key` and `value` fields at rest using `Fernet` with `learning_key` stored in the OS keyring (`secrets.get_key`/`set_key`, no plaintext fallback). `test_t103_learned_store_encrypts_fields_on_disk` inspects raw SQLite file bytes and verifies zero plaintext, wrong-key failure, and broken-keyring refusal. | **passed** | not run |
 | T10.4 Fuzz tests on contract builder and policy | **verified** | Fixed `policy.canonical` Windows `WinError 1113` crash caught by fuzzing arbitrary RTL/Devanagari paths; `test_t104_fuzz_contract_builder_and_policy` executes 300 seeded Unicode/control/injection iterations across `build_contract`, `gate.check`, `normalise_web_url`, `classify_shell`, `shell_refusal`, `canonical`, `is_sensitive_path`, and `is_system_path`. | **passed** | not run |
 | T10.5 Installers, signing, clean uninstall | **unit-tested only** | `packaging/{windows.spec,linux.spec,build_windows.ps1,build_linux.sh}`, `scripts/uninstall.py` (`--dry-run` / `--purge-keys`), and `docs/INSTALL.md` written and unit-tested in `test_t105_packaging_docs_and_clean_uninstall`. Clean install on fresh Windows and Ubuntu VMs remains manual (**unavailable** here). | **unit-tested** | not run |
-| T10.6 Rename package `jarvis` to `dracula` | not started | | | |
-| T10.7 Security checklist, licence review, status audit | not started | | | |
-| T10.8 Skill expansion | not started | | | |
+| T10.6 Rename package `jarvis` to `dracula` | **verified** | Mechanical commit `0d9fede` moved `src/jarvis` -> `src/dracula`, renamed package & entrypoint in `pyproject.toml` (`name = "dracula"`, `dracula = "dracula.__main__:main"`), updated CI workflows, packaging specs, scripts, and 99 files. `uv run dracula --doctor` (`16 passed, 1 warning`), `ruff`, and full suite (`1841 passed, 24 skipped` immediately after `T10.6`; `1867 passed, 24 skipped` after `T10.8`) pass. | **passed** | not run |
+| T10.7 Security checklist, licence review, status audit | **verified** | Audited all 10 invariants (`docs/SECURITY_CHECKLIST.md`) and verified installed `License-Expression` + `dist-info/licenses/LICENSE` files for `playwright`, `pydantic`, `fastapi`, `sounddevice`, `send2trash`, `keyring`, and `cryptography` in `THIRD_PARTY_NOTICES.md`. Honest `STATUS.md` audit keeps unrun human/Linux/VM checks marked `unit-tested` / `unavailable`. | **passed** | not run |
+| T10.8 Skill expansion | **verified** | Expanded `OFFERED` (`ADDED_AFTER_APPENDIX_A` in `test_allowlist.py`) with 8 reviewed §7.2 tools (`brightness_get`, `clip_capture`, `timer_set`, `timer_list`, `note_add`, `note_list`, `weather_get`, `git_status`), added `skills/{brightness,screenshot,timers,notes,weather,git_status}/{manifest.json,SKILL.md}`, `src/dracula/dracula/skill_verify.py`, 3+ English & Hindi NLU templates in `packs/{en,hi}.yaml` + `effects.py`. `tests/dracula/test_stage10_skill_expansion.py` verifies manifests, EN/HI routing, contract gate, verifiers, and Windows/Linux mocked tool branches. Full suite: **1867 passed, 24 skipped**; HUD **24 passed** + Vite build clean; Ruff clean; `dracula --doctor` **16 passed, 1 warning** (`38` offered, `232` registered). | **passed** | not run (Linux branch unit-tested) |
 
 ## Blocked
 
@@ -1206,7 +1206,7 @@ Each row came from running `scripts/licence_audit.py` (output saved as `docs/bas
 | `pywebview` | 6.2.1, BSD-3-Clause | `scripts/licence_audit.py`, and `doctor` |
 | **`PySide6` is not installed** | absent | `scripts/licence_audit.py` → package metadata not found. The orb (Stage 4) has no Qt dependency in the environment yet. |
 | **`rapidfuzz` is not installed** | absent | `scripts/licence_audit.py` → `NOT INSTALLED`. SPEC §30 names it; no code imports it. |
-| Six packages declare no licence metadata | `playwright`, `pydantic`, `fastapi`, `sounddevice`, `send2trash`, `keyring` | `scripts/licence_audit.py`. Their upstream licences are known but **unverified here**; T10.7 confirms them from the package source. |
+| Six formerly metadata-silent packages + `cryptography` | `playwright` (`Apache-2.0`), `pydantic` (`MIT`), `fastapi` (`MIT`), `sounddevice` (`MIT`), `send2trash` (`BSD-3-Clause`), `keyring` (`MIT`), `cryptography` (`Apache-2.0 OR BSD-3-Clause`) | Confirmed via `importlib.metadata.distribution(...).locate_file(...)` (`dist-info/licenses/LICENSE`) and `License-Expression` at T10.7 |
 | Tool count at baseline | **231** | `uv run jarvis --doctor` → `Tools 231 tools registered` |
 | `mss.mss` is deprecated in the installed version | 10.2.0 | pytest warning pointing at `src/jarvis/vision.py:32` |
 | **PyAV is 19.0.2, and faster-whisper 1.2.1 does not work with it** | `av.open(..., metadata_errors="ignore")` → `TypeError: open() got an unexpected keyword argument 'metadata_errors'` | Reproduced at T2.5 by calling `faster_whisper.audio.decode_audio`; the fix was a PyAV-native decode in `dracula/eval/harness.py`. Upstream incompatibility, not a project bug. |

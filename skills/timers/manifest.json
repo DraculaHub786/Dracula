@@ -1,0 +1,26 @@
+{
+  "name": "timers",
+  "category": "Productivity",
+  "tier": "yellow",
+  "tools": [
+    "timer_set",
+    "timer_list"
+  ],
+  "verifier": "dracula.dracula.skill_verify:verify_skill_output('timers')",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "phrases": {
+    "en": [
+      "set timer for 5m",
+      "start timer for 10m",
+      "list timers"
+    ],
+    "hi": [
+      "5m का टाइमर लगाओ",
+      "टाइमर दिखाओ",
+      "कितने टाइमर चल रहे हैं"
+    ]
+  }
+}

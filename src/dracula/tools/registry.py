@@ -89,6 +89,12 @@ OFFERED: frozenset[str] = frozenset({
     # ("`browser_launch_profile` tool"), so it is offered. It launches the user's real Chrome and
     # navigates, nothing more: no debugging port, no click, no type. See profile_tools.py.
     "browser_launch_profile",
+    # T10.8 (§7.2 skill expansion in plan priority order: System, Screen, Productivity, Info, Developer).
+    "brightness_get", "clip_capture",
+    "timer_set", "timer_list",
+    "note_add", "note_list",
+    "weather_get",
+    "git_status",
     # Appendix A "Keep as the separate-profile fallback only". Offered, but the
     # tool descriptions say this is Dracula's own profile, not the user's.
     "browser_open", "browser_snapshot", "browser_read", "browser_click",
@@ -262,6 +268,15 @@ _EFFECTS: dict[str, frozenset[str]] = {
     # else - it cannot click, type, or script the page, which is what the no-debugging-port rule
     # and T3.4's "exactly one launch call, click or type is refused" both depend on.
     "browser_launch_profile": _N,
+    # T10.8 (§7.2 skill expansion): audited effects matching each tool's Tier and sensitive=False.
+    "brightness_get": _R,
+    "clip_capture": _S,
+    "timer_set": _S,
+    "timer_list": _R,
+    "note_add": _S,
+    "note_list": _R,
+    "weather_get": _R,
+    "git_status": _R,
     # Appendix A browser fallback: Dracula's own profile, never the user's
     "browser_open": _N,
     "browser_navigate": _N,

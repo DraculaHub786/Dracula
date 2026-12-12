@@ -1,0 +1,25 @@
+{
+  "name": "brightness",
+  "category": "System",
+  "tier": "green",
+  "tools": [
+    "brightness_get"
+  ],
+  "verifier": "dracula.dracula.skill_verify:verify_skill_output('brightness')",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "phrases": {
+    "en": [
+      "what is the brightness",
+      "get brightness",
+      "check screen brightness"
+    ],
+    "hi": [
+      "ब्राइटनेस कितनी है",
+      "स्क्रीन ब्राइटनेस बताओ",
+      "ब्राइटनेस दिखाओ"
+    ]
+  }
+}

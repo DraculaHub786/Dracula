@@ -1,0 +1,26 @@
+{
+  "name": "notes",
+  "category": "Productivity",
+  "tier": "yellow",
+  "tools": [
+    "note_add",
+    "note_list"
+  ],
+  "verifier": "dracula.dracula.skill_verify:verify_skill_output('notes')",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "phrases": {
+    "en": [
+      "take note buy milk",
+      "save note check release",
+      "list notes"
+    ],
+    "hi": [
+      "नोट लिखो दूध लाना है",
+      "नोट दिखाओ",
+      "मेरे नोट पढ़ो"
+    ]
+  }
+}
