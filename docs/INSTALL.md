@@ -69,13 +69,14 @@ Core Dracula runs cleanly without any optional specialist environments installed
 
 ### Gemini API Key & Environment Configuration (`.env`)
 
-Copy [`.env.example`](../.env.example) to `.env` (already ignored by Git; generated automatically as a template locally) or save keys in Settings → Keys (Windows Credential Manager / OS keyring):
+Only **one** API key (`GEMINI_API_KEY`) is required. Get it from [Google AI Studio](https://aistudio.google.com/app/apikey) (**Create API key**), then either paste it into **Settings → Keys → Google Gemini** inside the HUD (saved to the OS keyring) or copy [`.env.example`](../.env.example) to `.env` (already created locally and ignored by Git) and set:
 
-```powershell
-# Preferred: OS keyring via HUD Settings -> Keys, OR set in `.env`:
-JARVIS_KEY_GEMINI=<your-gemini-key>
+```ini
+GEMINI_API_KEY=<your-google-ai-studio-key>
 DRACULA_GEMINI_MODEL=gemini-2.5-flash
 ```
+
+No other API keys are required (`faster-whisper`, Windows voices / `edge-tts`, and all local desktop/browser tools run without extra keys). All other `.env` settings have working defaults and are documented with where to obtain/configure them inside [`.env.example`](../.env.example).
 
 All core dependencies are pinned in `pyproject.toml` and mirrored in `requirements.txt` (`requirements-browser-use.txt` and `requirements-ufo2.txt` pin the isolated specialist environments).
 
