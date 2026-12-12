@@ -139,6 +139,16 @@ templates:
       url: {type: text, arg: url}
     spoken: "{url} खोल रहा हूँ।"
 
+  - id: web_open_domain
+    tool: web_open
+    patterns:
+      - "{url} खोलो"
+      - "{url} खोल दो"
+      - "{url} kholo"
+    slots:
+      url: {type: domain, arg: url}
+    spoken: "{url} खोल रहा हूँ।"
+
   - id: open_app
     tool: apps_open
     patterns:

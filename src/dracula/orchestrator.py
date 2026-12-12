@@ -22,7 +22,18 @@ from .dracula import nlu
 from .dracula.caps import DEFAULT_MAX_TOKENS, DEFAULT_MAX_WALL_S, RunBudget
 from .dracula.execute import ToolTimeout, run_bounded
 from .dracula.gate import ContractGate
+from .dracula.integrations import (
+    BrowserUseAdapter,
+    Engine,
+    RouteDecision,
+    SpecialistResult,
+    UFO2Adapter,
+    build_specialist_request,
+    classify_route,
+    dispatch_specialist,
+)
 from .errors import NeedsUser
+from .outcome_verify import OutcomeVerifier
 from .policy import Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
 from .providers import Completion, ProviderError, Router, TextDelta, ToolCall
@@ -100,16 +111,29 @@ class _Pending:
 
 
 class Orchestrator:
-    def __init__(self, store: Store, router: Router, broadcast: Broadcast) -> None:
+    def __init__(
+        self,
+        store: Store,
+        router: Router,
+        broadcast: Broadcast,
+        *,
+        browser_use: BrowserUseAdapter | None = None,
+        ufo2: UFO2Adapter | None = None,
+        verifier: OutcomeVerifier | None = None,
+    ) -> None:
         self.store = store
         self.router = router
         self._broadcast = broadcast
+        self.browser_use = browser_use or BrowserUseAdapter()
+        self.ufo2 = ufo2 or UFO2Adapter()
+        self.verifier = verifier or OutcomeVerifier()
         self.state: str = "idle"
         self._task: asyncio.Task[None] | None = None
         self._pending: dict[str, _Pending] = {}
         self._session_grants: set[str] = set()
         self._conversation_id: str | None = None
         self._recover_task: asyncio.Task[None] | None = None
+        self._active_specialist: tuple[str, Engine] | None = None
 
     # -- helpers --------------------------------------------------------------------------------
 
@@ -163,10 +187,19 @@ class Orchestrator:
         self._task = asyncio.create_task(self._run_guarded(run, text))
 
     async def cancel(self, reason: str = "Cancelled.") -> bool:
-        """Kill switch (SEC-8): deny pending approvals, cancel the run and its child processes."""
+        """Kill switch (SEC-8): deny pending approvals, cancel the run and any specialist worker."""
         for pending in list(self._pending.values()):
             if not pending.future.done():
                 pending.future.set_result(("deny", False))
+        if self._active_specialist is not None:
+            task_id, engine = self._active_specialist
+            try:
+                if engine == "browser_use":
+                    await self.browser_use.cancel(task_id)
+                elif engine == "ufo2":
+                    await self.ufo2.cancel(task_id)
+            except Exception:
+                log.debug("specialist cancel failed for %s", task_id, exc_info=True)
         task = self._task
         if task and not task.done():
             task.cancel()
@@ -270,7 +303,8 @@ class Orchestrator:
         is, if anything, the case where an over-broad grant would go unnoticed longest.
         """
         gate = ContractGate()
-        gate.open_for(text)
+        opened_contract = gate.open_for(text)
+        contract_id = opened_contract.id if opened_contract else ""
         messages: list[dict[str, Any]] = [{"role": "user", "content": text}]
         schemas = tools.schemas()
         system = self._system_prompt(text)
@@ -292,16 +326,26 @@ class Orchestrator:
                     continue
                 verdict = gate.check(tool.name, tool.effects)
                 if not verdict.allowed:
+                    await self._broadcast(msg("tool.start", run_id="headless", call_id=call.id, tool=tool.name,
+                                              tier=int(tool.tier), summary=tool.name, args=dict(call.args or {}),
+                                              contract_id=contract_id, engine="dracula_tools"))
+                    await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0,
+                                              error=verdict.reason))
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
                                      "content": json.dumps({"error": verdict.reason,
                                                             "refused_by_contract": True})})
                     continue
                 try:
                     args = tool.validate(call.args)
+                    await self._broadcast(msg("tool.start", run_id="headless", call_id=call.id, tool=tool.name,
+                                              tier=int(tool.tier), summary=tool.summary(args),
+                                              args=dict(call.args or {}), contract_id=contract_id,
+                                              engine="dracula_tools"))
                     # Bounded for the same reason the interactive path is: an unattended run
                     # that hangs is the one nobody notices (T1.6).
                     budget = TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0)
                     result = await run_bounded(tool.handler(args), budget)
+                    await self._broadcast(msg("tool.end", call_id=call.id, status="ok", duration_ms=0, error=None))
                     if tool.taints:
                         # T1.7 applies to unattended runs too. Arguably more so: a scheduled
                         # run is exactly where an unnoticed injection attempt would sit.
@@ -309,9 +353,13 @@ class Orchestrator:
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": False,
                                      "content": json.dumps(result, default=str, ensure_ascii=False)[:8000]})
                 except ToolTimeout:
+                    await self._broadcast(msg("tool.end", call_id=call.id, status="error", duration_ms=0,
+                                              error="The tool timed out."))
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
                                      "content": json.dumps({"error": "The tool timed out."})})
                 except Exception as exc:
+                    await self._broadcast(msg("tool.end", call_id=call.id, status="error", duration_ms=0,
+                                              error=str(exc)[:500]))
                     messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
                                      "content": json.dumps({"error": str(exc)[:500]})})
         return final_text
@@ -355,6 +403,25 @@ class Orchestrator:
         run.detection = nlu.identify(
             text, heard=str(settings.get("last_heard_language") or ""), preference=preference)
         run.reply_language = nlu.detect.spoken_code(run.detection, preference)
+
+        # Stage 1/5 Integration: deterministic routing for complex browser / multi-app desktop tasks
+        # before fast-path open/copy templates greedily swallow multi-step sentences.
+        bu_enabled = self._specialist_enabled(settings, "browser_use")
+        ufo_enabled = self._specialist_enabled(settings, "ufo2")
+        if run.gate.contract is not None and (bu_enabled or ufo_enabled):
+            route_decision = classify_route(
+                text,
+                run.gate.contract,
+                browser_use_enabled=bu_enabled,
+                ufo2_enabled=ufo_enabled,
+            )
+            if route_decision.requires_specialist and (
+                (route_decision.engine == "browser_use" and bu_enabled)
+                or (route_decision.engine == "ufo2" and ufo_enabled)
+            ):
+                if await self._run_specialist(run, text, route_decision, settings):
+                    return
+
         fp = nlu.match(text, run.detection.language) or fast_path.match(text)
         if fp:
             tool = tools.resolve(fp.tool, granted=self._granted_tools(run))
@@ -484,7 +551,8 @@ class Orchestrator:
         if not verdict.allowed:
             await self._db(self.store.add_audit, run_id=run.id, tool=tool.name, args=dict(call.args or {}),
                            tier=int(tool.tier), decision="refused", decided_by="contract",
-                           status="refused", error=verdict.reason)
+                           status="refused", error=verdict.reason, engine="dracula_tools",
+                           contract_id=contract_id)
             await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name,
                                       tier=int(tool.tier), summary=tool.name, args=dict(call.args or {}),
                                       contract_id=contract_id, engine="dracula_tools"))
@@ -508,7 +576,8 @@ class Orchestrator:
             return self._tool_message(call, {"error": f"Invalid arguments — {problems}"}, is_error=True)
 
         safe_args = json.loads(secrets.redact(json.dumps(tool.dump(args), default=str)))
-        audit = {"run_id": run.id, "tool": tool.name, "args": safe_args}
+        audit = {"run_id": run.id, "tool": tool.name, "args": safe_args,
+                 "engine": "dracula_tools", "contract_id": contract_id}
         try:
             tier, reason = tool.classify_call(args)
             summary = secrets.redact(tool.summary(args))
@@ -590,6 +659,8 @@ class Orchestrator:
 
         await self._db(self.store.add_audit, **audit, tier=int(tier), decision="allow", decided_by=decided_by,
                        status=status, duration_ms=duration, error=error)
+        if status == "ok":
+            await self.verifier.verify(tool.name, safe_args, result)
         await self._broadcast(msg("tool.end", call_id=call.id, status=status, duration_ms=duration, error=error))
         if status != "ok":
             return self._tool_message(call, {"error": error}, is_error=True)
@@ -668,6 +739,175 @@ class Orchestrator:
             self._pending.pop(approval_id, None)
         await self._broadcast(msg("approval.resolved", approval_id=approval_id, decision=verdict))
         return verdict, remember
+
+    def _specialist_enabled(self, settings: dict[str, Any], engine: Engine) -> bool:
+        """Whether an optional specialist adapter is enabled and ready on this host."""
+        spec_cfg = settings.get("specialists") or {}
+        if engine in spec_cfg:
+            return bool(spec_cfg[engine])
+        if engine == "browser_use":
+            return self.browser_use.worker_python.is_file()
+        if engine == "ufo2":
+            return host.IS_WINDOWS and self.ufo2.worker_python.is_file()
+        return False
+
+    async def _run_specialist(
+        self,
+        run: Run,
+        text: str,
+        route_decision: RouteDecision,
+        settings: dict[str, Any],
+    ) -> bool:
+        """Execute a bounded specialist engine workflow. Returns True if run was handled."""
+        engine = route_decision.engine
+        contract = run.gate.contract
+        if contract is None or engine == "dracula_tools":
+            return False
+
+        req_preview = build_specialist_request(text, contract)
+        effects = set(req_preview.allowed_effects)
+        needs_approval = (
+            (engine == "browser_use" and not effects <= {"read", "navigate"})
+            or (engine == "ufo2" and bool(effects & {"delete", "install", "spend", "auth_grant", "send_external"}))
+        )
+        approval_grant_id: str | None = None
+        if needs_approval:
+            call_stub = ToolCall(id=req_preview.task_id, name=f"specialist:{engine}", args={"objective": text[:200]})
+            pol_decision = decide(
+                f"specialist:{engine}",
+                Tier.T2,
+                route_decision.reason,
+                tainted=run.tainted,
+                session_grants=self._session_grants,
+                autonomy=run.autonomy,
+                sensitive=True,
+            )
+            if pol_decision.action == "ask":
+                verdict, _ = await self._ask(
+                    run,
+                    call_stub,
+                    f"specialist:{engine}",
+                    route_decision.reason,
+                    {"objective": text[:200]},
+                    pol_decision,
+                )
+                if verdict != "allow":
+                    why = "The user denied this specialist action." if verdict == "deny" else "Specialist approval timed out."
+                    await self._db(
+                        self.store.add_audit,
+                        run_id=run.id,
+                        tool=f"specialist:{engine}",
+                        args={"objective": text[:200]},
+                        tier=int(Tier.T2),
+                        decision="deny",
+                        decided_by="user" if verdict != "timeout" else "timeout",
+                        status="denied",
+                        error=why,
+                        engine=engine,
+                        contract_id=contract.id,
+                    )
+                    await self._broadcast(msg("notice", level="warn", message=why))
+                    return True
+            approval_grant_id = uuid.uuid4().hex[:12]
+
+        gemini_model = str((settings.get("models") or {}).get("gemini") or "") or None
+
+        async def _browser_runner(r: Any) -> SpecialistResult:
+            self._active_specialist = (r.task_id, "browser_use")
+            return await self.browser_use.run_bounded_task(r, gemini_model=gemini_model)
+
+        async def _ufo_runner(r: Any) -> SpecialistResult:
+            self._active_specialist = (r.task_id, "ufo2")
+            return await self.ufo2.run_bounded_task(r)
+
+        await self._set_state("acting", route_decision.reason)
+        await self._broadcast(
+            msg(
+                "tool.start",
+                run_id=run.id,
+                call_id=req_preview.task_id,
+                tool=f"specialist:{engine}",
+                tier=int(Tier.T2 if approval_grant_id else Tier.T1),
+                summary=route_decision.reason,
+                args={"objective": text[:200]},
+                contract_id=contract.id,
+                engine=engine,
+            )
+        )
+        started = time.perf_counter()
+        try:
+            _, res = await dispatch_specialist(
+                text,
+                contract,
+                browser_runner=_browser_runner if engine == "browser_use" else None,
+                ufo2_runner=_ufo_runner if engine == "ufo2" else None,
+                approval_grant_id=approval_grant_id,
+                verifier=self.verifier,
+            )
+        except asyncio.CancelledError:
+            dur = int((time.perf_counter() - started) * 1000)
+            await self._db(
+                self.store.add_audit,
+                run_id=run.id,
+                tool=f"specialist:{engine}",
+                args={"objective": text[:200]},
+                tier=int(Tier.T2 if approval_grant_id else Tier.T1),
+                decision="allow",
+                decided_by="policy",
+                status="cancelled",
+                duration_ms=dur,
+                engine=engine,
+                contract_id=contract.id,
+            )
+            await self._broadcast(msg("tool.end", call_id=req_preview.task_id, status="cancelled", duration_ms=dur, error="Cancelled."))
+            raise
+        finally:
+            self._active_specialist = None
+
+        dur = int((time.perf_counter() - started) * 1000)
+        if res.status == "unsupported":
+            await self._broadcast(
+                msg("tool.end", call_id=req_preview.task_id, status="error", duration_ms=dur, error=res.error or res.summary)
+            )
+            return False
+
+        audit_status = "ok" if res.status == "verified" else ("cancelled" if res.status == "cancelled" else "error")
+        await self._db(
+            self.store.add_audit,
+            run_id=run.id,
+            tool=f"specialist:{engine}",
+            args={"objective": text[:200]},
+            tier=int(Tier.T2 if approval_grant_id else Tier.T1),
+            decision="allow",
+            decided_by="user" if approval_grant_id else "policy",
+            status=audit_status,
+            duration_ms=dur,
+            error=res.error,
+            engine=engine,
+            contract_id=contract.id,
+        )
+        await self._broadcast(
+            msg("tool.end", call_id=req_preview.task_id, status=audit_status, duration_ms=dur, error=res.error)
+        )
+
+        if res.status == "needs_user_input":
+            await self._broadcast(msg("state", state="handoff", detail=res.summary[:200]))
+        reply = res.summary or f"{engine} finished with status {res.status}."
+        await self._db(self.store.add_message, run.conversation_id, {"role": "assistant", "content": reply})
+        await self._broadcast(msg("assistant.start", run_id=run.id, provider="specialist", provider_label=engine, model=engine))
+        await self._broadcast(msg("assistant.delta", run_id=run.id, text=reply))
+        await self._broadcast(
+            msg(
+                "assistant.done",
+                run_id=run.id,
+                cancelled=False,
+                has_tools=False,
+                input_tokens=0,
+                output_tokens=0,
+                reply_language=run.reply_language,
+            )
+        )
+        return True
 
 
 _COMPLEX = re.compile(

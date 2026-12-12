@@ -60,6 +60,15 @@ export interface BrowserOnboarding {
   pairing_in_progress: boolean;
 }
 
+export type Engine = 'dracula_tools' | 'browser_use' | 'ufo2';
+
+export interface SpecialistStatusItem {
+  installed: boolean;
+  available?: boolean;
+  engine?: string;
+  detail?: string;
+}
+
 export interface Integrations {
   email: { configured: boolean; has_password: boolean };
   mcp: { name: string; state: 'connecting' | 'signin' | 'ready' | 'error'; error: string; tools: number; target: string }[];
@@ -72,6 +81,7 @@ export interface Integrations {
   vault: string[];
   speech?: { stt: SpeechEngine[]; tts: SpeechEngine[] };
   browser?: BrowserOnboarding;
+  specialists?: { browser_use: SpecialistStatusItem; ufo2: SpecialistStatusItem };
 }
 
 export interface ProviderStatus {
@@ -148,6 +158,8 @@ export interface AuditItem {
   status: string;
   duration_ms: number;
   error: string | null;
+  engine?: Engine;
+  contract_id?: string;
 }
 
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'refused' | 'cancelled';
@@ -197,7 +209,7 @@ export type ServerMessage =
   | { type: 'assistant.start'; run_id: string; provider: string; provider_label: string; model: string }
   | { type: 'assistant.delta'; run_id: string; text: string }
   | { type: 'assistant.done'; run_id: string; cancelled: boolean; has_tools?: boolean; input_tokens?: number; output_tokens?: number }
-  | { type: 'tool.start'; run_id: string; call_id: string; tool: string; tier: Tier; summary: string; args: Record<string, unknown> }
+  | { type: 'tool.start'; run_id: string; call_id: string; tool: string; tier: Tier; summary: string; args: Record<string, unknown>; engine?: Engine; contract_id?: string }
   | { type: 'tool.end'; call_id: string; status: ToolStatus; duration_ms: number; error: string | null }
   | ({ type: 'approval.request' } & ApprovalRequest)
   | { type: 'approval.resolved'; approval_id: string; decision: 'allow' | 'deny' | 'timeout' }

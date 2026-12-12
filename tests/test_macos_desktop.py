@@ -187,7 +187,7 @@ def test_the_hud_window_opens(tmp_path):
     env = {**os.environ, "JARVIS_PORT": "47899", "JARVIS_DATA_DIR": str(tmp_path / "data")}
     log = tmp_path / "jarvis.out"
     with log.open("w") as out:
-        proc = subprocess.Popen([sys.executable, "-m", "jarvis"], env=env, stdout=out, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen([sys.executable, "-m", "dracula"], env=env, stdout=out, stderr=subprocess.STDOUT)
     try:
         def healthy() -> bool:
             try:

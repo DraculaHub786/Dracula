@@ -2,30 +2,23 @@
   <img src="assets/logo.svg" alt="JARVIS Logo" width="200"/>
 </p>
 
-<h1 align="center">J.A.R.V.I.S.</h1>
+<h1 align="center">Dracula</h1>
 <p align="center">
-  <b>Personal AI Desktop Assistant for Windows — and now macOS (beta)</b><br/>
-  231 tools. 8 LLM providers. Voice control. Fully configurable. One HUD.
+  <b>Voice-First Safety-Bounded Desktop Assistant for Windows &amp; Linux</b><br/>
+  English &amp; Hindi (+ Marathi/Bhojpuri beta) · 38 allowlisted tools (232 registered) · Task-Contract Gated
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
-  <img src="https://img.shields.io/badge/kotlin-jetpack_compose-7F52FF" alt="Kotlin"/>
-  <img src="https://img.shields.io/badge/tools-231-green" alt="231 Tools"/>
-  <img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT License"/>
+  <img src="https://img.shields.io/badge/allowlisted_tools-38-green" alt="38 Allowlisted Tools"/>
 </p>
 
 ---
 
-JARVIS is a full-stack personal AI assistant that runs entirely on your own machine: Windows 10/11, and Apple Silicon Macs in beta. It routes requests to local or cloud LLMs, acts on your computer through 231 audited tools across 64 modules, and presents everything through a cinematic heads-up display you can control by voice or keyboard. Simple commands execute instantly through fast-path pattern matching without touching the LLM. New installs start with a guided onboarding wizard, and the assistant name, wake word, and branding are fully configurable.
+Dracula is a voice-first desktop assistant built on a safety-hardened fork of JARVIS for **Windows 10/11** and **Linux (X11; degraded CLI triggers on Wayland)**. Every action is confined to a code-built **Task Contract** derived strictly from the user's own utterance, verified before claims of completion, and stoppable in under 200 ms via kill switch. It pairs deterministic bilingual English/Hindi/Hinglish NLU rules, local or cloud LLMs (including Gemini, LM Studio, Ollama, OpenAI, Anthropic, Groq), an always-on-top status orb, Chrome extension account handoff, and optional isolated specialist workers (`Browser Use` and Windows `UFO²`).
 
-Say it, see it happen, stay in control.
-
-> **macOS beta — testers wanted.** The Mac port passes its automated checks on a GitHub-hosted Mac, but it has
-> not yet been driven by hand on a real one. If you have an Apple Silicon Mac, follow [docs/MACOS.md](docs/MACOS.md)
-> (about ten minutes) and tell us what works with the
-> [macOS test report](https://github.com/ankitjha67/JARVIS/issues/new?template=macos-test-report.yml) form.
+Say it cleanly, keep credentials in your own hands, stay in control.
 
 ## Dracula Work Order Progress
 
@@ -47,9 +40,9 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | 10 | T10.1–T10.8 Hardening, trim, rename & release | **Verified** (installer VM manual) | `sandbox.py` subprocess timeout/kill + env isolation, optional dep trim (`~689 MB` optional + Linux core compile clean), Fernet-encrypted `LearnedStore`, 300-case fuzz suite, `packaging/*` + `scripts/uninstall.py` + `docs/INSTALL.md`, `jarvis` -> `dracula` package rename (`T10.6`), `docs/SECURITY_CHECKLIST.md` + licence audit (`T10.7`), §7.2 `skills/*` expansion with EN/HI phrases & verifiers (`T10.8`) |
 | Int-0 | Integration plan baseline & audit | **Verified** | `AGENT_INTEGRATION_PLAN.md` Stage 0 audit in `STATUS.md`: capability matrix for ULTRON, Browser Use `1.0.12`, UFO², and 01 `0.0.14` |
 | Int-1 | Deterministic tool routing & contracts | **Verified** | `dracula/integrations/{models,router}.py`, `contract_id` + `engine` on tool dispatch, ULTRON schema metadata stripping & URL cleanup |
-| Int-2–7 | Optional specialist adapters & 01 eval | **Unit-tested** | Isolated `.venv-browser-use` (`1.0.12`) & `.venv-ufo2` (Windows) subprocess adapters, `DEC-012`..`DEC-014` (`01` rejected as AGPL); core runs cleanly without specialists installed |
+| Int-2–7 | Specialist Orchestrator/UI/Audit & 01 eval | **Verified** (isolated venvs optional/unit-tested) | End-to-end `Orchestrator` routing + kill-switch `cancel()`, `OutcomeVerifier` `specialist:*`, Audit DB `engine`/`contract_id` columns, HUD Activity/Audit/Settings sync, `DEC-012`..`DEC-015`, `docs/INSTALL.md` setup guide; core runs cleanly without `.venv-browser-use`/`.venv-ufo2` |
 
-**Latest verification:** full suite **1867 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `uv run dracula --doctor` **16 passed, 1 warning** (`38` offered tools, `232` registered; extension not yet loaded in local Chrome). T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist adapters are unit-tested on Windows 11 (live Linux host, clean VM install, and human orb/login/2h speech checks remain manual).
+**Latest verification:** full suite **1876 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `uv run dracula --doctor` **16 passed, 1 warning** (`38` offered tools, `232` registered; extension not yet loaded in local Chrome). T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host, clean VM install, live `.venv-browser-use`/`.venv-ufo2`, and human orb/login/2h speech checks remain manual/optional).
 
 ## Screenshots
 
@@ -336,34 +329,33 @@ JARVIS
 
 **Windows (PowerShell)**
 ```powershell
-git clone https://github.com/ankitjha67/JARVIS.git
-cd JARVIS
-uv sync
+uv sync --locked
 npm --prefix ui install
 npm --prefix ui run build
-uv run jarvis
+uv run dracula
 ```
 
-**macOS (Terminal)**
-```zsh
-git clone https://github.com/ankitjha67/JARVIS.git && cd JARVIS
-./setup-macos.sh
-uv run jarvis
+**Linux (Ubuntu X11 / Wayland)** — see [docs/INSTALL.md](docs/INSTALL.md) for system helper packages, optional specialist workers (`.venv-browser-use`, `.venv-ufo2`), and clean uninstall (`scripts/uninstall.py`):
+```bash
+uv pip install -e .
+npm --prefix ui install && npm --prefix ui run build
+uv run dracula --doctor
+uv run dracula
 ```
 
 A window opens with the **onboarding wizard**: name your assistant, choose a privacy mode, connect an LLM, and pick a theme — about 30 seconds. You can change all of these later in Settings.
 
-### 3. Using JARVIS
+### 3. Using Dracula
 
 - **Type** a message in the command bar and press Enter.
-- **Voice**: say "Hey Jarvis" (or your custom wake word), or press **Ctrl+Alt+J** to focus the command bar.
-- **Background mode (Windows)**: closing the window keeps JARVIS running in the notification area. The wake word and hotkey still bring it back. Right-click the tray icon to quit.
-- **Kill switch**: **Ctrl+Alt+Backspace** cancels every running action and denies all pending approvals.
+- **Voice**: say your configured wake word, or press **Ctrl+Alt+J** to focus the command bar.
+- **Background mode (Windows)**: closing the window keeps Dracula running in the notification area. The wake word and hotkey still bring it back. Right-click the tray icon to quit.
+- **Kill switch**: **Ctrl+Alt+Backspace** cancels every running action (including any specialist worker) and denies all pending approvals.
 
 ### Self-Check
 
 ```powershell
-uv run jarvis --doctor
+uv run dracula --doctor
 ```
 
 Checks every platform feature (key store, shell, clipboard, windows, audio, screen capture, hotkeys…) and prints a pass / warn / fail report. Include this when you report a problem.
@@ -374,9 +366,9 @@ Checks every platform feature (key store, shell, clipboard, windows, audio, scre
 |---------|-----|
 | `uv: command not found` | Install uv first (see step 1). |
 | `npm: command not found` | Install Node.js first (see step 1). |
-| "All providers failed" | Open Settings → ensure your LLM is running and the model is loaded. Run `uv run jarvis --doctor` for details. |
-| LM Studio connected but chat fails | Upgrade LM Studio to the latest version. If the problem persists, pin your model name in Jarvis Settings. |
-| Window closed and JARVIS is gone | On Windows it minimizes to the tray — look for the icon near the clock. |
+| "All providers failed" | Open Settings → ensure your LLM is running and the model is loaded. Run `uv run dracula --doctor` for details. |
+| LM Studio connected but chat fails | Upgrade LM Studio to the latest version. If the problem persists, pin your model name in Settings. |
+| Window closed and Dracula is gone | On Windows it minimizes to the tray — look for the icon near the clock. |
 
 ### Hotkeys
 
@@ -438,19 +430,20 @@ cd android
 | Speech | Wispr Flow, faster-whisper, NVIDIA Parakeet (gRPC), VoiceStudio, pyttsx3, Edge TTS |
 | Package Manager | uv (Python), npm (Node) |
 | Secrets | Windows Credential Manager / macOS Keychain via keyring |
-| Platform layer | `jarvis.host`: Win32 on Windows; osascript, Quartz and built-in tools on macOS |
+| Platform layer | `dracula.host`: Win32 on Windows; X11/Wayland/AT-SPI helpers on Linux; osascript/Quartz on macOS |
 
 ## Project Structure
 
 ```
-JARVIS/
-|-- src/jarvis/           # Python backend
+Dracula/
+|-- src/dracula/          # Python backend (renamed from src/jarvis at T10.6)
+|   |-- dracula/          # Task Contract, NLU, Orb, Browser Bridge, Integrations, Sandbox
 |   |-- gateway.py        # Hub class, WebSocket server, lifecycle
-|   |-- orchestrator.py   # Agent loop, tool dispatch
+|   |-- orchestrator.py   # Agent loop, specialist routing, contract gate, kill switch
 |   |-- providers/        # LLM provider implementations
-|   |-- tools/            # 231 tools across 64 modules
-|   |-- host/             # Operating-system layer (Windows, macOS)
-|   |-- doctor.py         # `jarvis --doctor` self-check
+|   |-- tools/            # 38 allowlisted tools (232 registered across modules)
+|   |-- host/             # Operating-system layer (Windows, Linux, macOS)
+|   |-- doctor.py         # `dracula --doctor` self-check
 |   |-- policy.py         # Tier enforcement, taint tracking
 |   |-- memory.py         # Long-term memory store
 |   |-- scheduler.py      # Task scheduling engine
@@ -458,7 +451,7 @@ JARVIS/
 |   |-- deep_research.py  # Research pipeline
 |   |-- routines.py       # Proactive routine engine
 |   |-- model_ladder.py   # Auto-escalation
-|   |-- outcome_verify.py # Post-action verification
+|   |-- outcome_verify.py # Post-action verification (including specialist:*)
 |   |-- confirmation.py   # Undo stack and confirmation gate
 |   +-- ...
 |-- ui/                   # React HUD
@@ -470,8 +463,10 @@ JARVIS/
 |   |   |-- store.ts      # Zustand state management
 |   |   +-- ...
 |   +-- vite.config.ts
+|-- extension/            # Chrome MV3 extension + field guard + site scope
+|-- packs/ & skills/      # Multilingual YAML NLU packs & §7.2 skill manifests
+|-- packaging/            # Windows & Linux PyInstaller specs + signing helpers
 |-- android/              # Companion app
-|   +-- app/src/main/java/com/jarvis/app/
 |-- tests/                # Test suite
 +-- screenshots/          # HUD screenshots
 ```

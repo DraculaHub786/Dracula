@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS audit (
     status TEXT NOT NULL,
     duration_ms INTEGER NOT NULL DEFAULT 0,
     error TEXT,
-    mac TEXT
+    mac TEXT,
+    engine TEXT DEFAULT 'dracula_tools',
+    contract_id TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(id DESC);
 CREATE TABLE IF NOT EXISTS case_files (
@@ -96,7 +98,12 @@ def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 class Store:
     """Thread-safe wrapper around one SQLite connection. Call from worker threads."""
 
-    def __init__(self, path: Path | str) -> None:
+    def __init__(
+        self,
+        path: Path | str,
+        *,
+        head_store: tuple[Any, Any] | None = None,
+    ) -> None:
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
@@ -105,7 +112,18 @@ class Store:
             self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(_SCHEMA)
         self._key = self._load_audit_key()
+        self._head_store = head_store if head_store is not None else self._default_head_store(path)
         self._migrate()
+
+    @staticmethod
+    def _default_head_store(path: Path | str) -> tuple[Any, Any] | None:
+        if keyring is None or str(path) == ":memory:":
+            return None
+        name = audit_chain.anchor_key_name(path)
+        return (
+            lambda: keyring.get_password(KEYRING_SERVICE, name),
+            lambda val: keyring.set_password(KEYRING_SERVICE, name, val),
+        )
 
     @staticmethod
     def _load_audit_key() -> bytes | None:
@@ -133,6 +151,10 @@ class Store:
         columns = {r["name"] for r in self._db.execute("PRAGMA table_info(audit)").fetchall()}
         if "mac" not in columns:
             self._db.execute("ALTER TABLE audit ADD COLUMN mac TEXT")
+        if "engine" not in columns:
+            self._db.execute("ALTER TABLE audit ADD COLUMN engine TEXT DEFAULT 'dracula_tools'")
+        if "contract_id" not in columns:
+            self._db.execute("ALTER TABLE audit ADD COLUMN contract_id TEXT DEFAULT ''")
 
     def close(self) -> None:
         with self._lock:
@@ -342,14 +364,13 @@ class Store:
     def add_audit(
         self, *, run_id: str, tool: str, args: dict[str, Any], tier: int, decision: str, decided_by: str,
         status: str, duration_ms: int = 0, error: str | None = None,
+        engine: str = "dracula_tools", contract_id: str = "",
     ) -> int:
-        """Append one row and seal it (T1.8).
+        """Append one row and seal it (T1.8, T1.9).
 
         The MAC covers the row's own contents and the previous row's MAC, so it is only correct
         if the row is written under the same lock that read the previous one. Reading the previous
-        MAC, inserting and sealing all happen inside `_lock` for that reason: two concurrent
-        writers would otherwise both chain to the same predecessor and break the chain for every
-        row after them.
+        MAC, inserting, sealing, and updating the anchored head all happen inside `_lock`.
         """
         ts = now_iso()
         args_json = json.dumps(args, default=str)
@@ -357,9 +378,11 @@ class Store:
             prev = self._db.execute("SELECT mac FROM audit ORDER BY id DESC LIMIT 1").fetchone()
             prev_mac = (prev["mac"] if prev and prev["mac"] else audit_chain.GENESIS)
             cur = self._db.execute(
-                "INSERT INTO audit(ts, run_id, tool, args_json, tier, decision, decided_by, status, duration_ms, error) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (ts, run_id, tool, args_json, tier, decision, decided_by, status, duration_ms, error),
+                "INSERT INTO audit(ts, run_id, tool, args_json, tier, decision, decided_by, status, "
+                "duration_ms, error, engine, contract_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ts, run_id, tool, args_json, tier, decision, decided_by, status,
+                 duration_ms, error, engine, contract_id),
             )
             row_id = int(cur.lastrowid or 0)
             if self._key is not None:
@@ -368,13 +391,20 @@ class Store:
                           "duration_ms": duration_ms, "error": "" if error is None else error}
                 mac = audit_chain.compute_mac(prev_mac, sealed, self._key)
                 self._db.execute("UPDATE audit SET mac = ? WHERE id = ?", (mac, row_id))
+                if self._head_store is not None:
+                    audit_chain.save_head(self._head_store[1], mac)
             return row_id
 
     def verify_audit(self) -> audit_chain.ChainReport:
-        """Check the whole chain. This is what `jarvis audit verify` reports."""
+        """Check the whole chain (plus anchored head if present). This is what `dracula audit verify` reports."""
         with self._lock:
             rows = [dict(r) for r in self._db.execute("SELECT * FROM audit ORDER BY id ASC").fetchall()]
-        return audit_chain.verify_chain(rows, self._key)
+            expected_head = (
+                audit_chain.load_head(self._head_store[0])
+                if (self._key is not None and self._head_store is not None)
+                else None
+            )
+        return audit_chain.verify_chain(rows, self._key, expected_head=expected_head)
 
     def query_audit(self, *, limit: int = 50, before_id: int | None = None, tool: str | None = None,
                     min_tier: int | None = None) -> tuple[list[dict[str, Any]], bool]:

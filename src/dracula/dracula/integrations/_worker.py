@@ -12,18 +12,35 @@ from ... import host, secrets
 from .models import Engine, SpecialistRequest, SpecialistResult
 
 _HANDOFF_CUES = ("password", "otp", "one-time", "captcha", "verify you are human", "passkey", "uac", "sign in")
+_RESTRICTED_ACTIONS = frozenset({"submit", "send_external", "delete", "install", "spend", "auth_grant"})
+_ACTIVE_PIDS: dict[str, int] = {}
 
 
-def _worker_env(gemini_key: str | None = None, extra_pythonpath: Path | None = None) -> dict[str, str]:
+def _worker_env(
+    gemini_key: str | None = None,
+    extra_pythonpath: Path | None = None,
+    gemini_model: str | None = None,
+) -> dict[str, str]:
     env = dict(os.environ)
     env.setdefault("PYTHONUTF8", "1")
     if gemini_key:
         env["GEMINI_API_KEY"] = gemini_key
         env["GOOGLE_API_KEY"] = gemini_key
+    if gemini_model:
+        env["DRACULA_GEMINI_MODEL"] = gemini_model
     if extra_pythonpath is not None:
         existing = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = f"{extra_pythonpath}{os.pathsep}{existing}" if existing else str(extra_pythonpath)
     return env
+
+
+async def cancel_active_worker(task_id: str) -> bool:
+    """Terminate an in-flight specialist worker process tree by task_id."""
+    pid = _ACTIVE_PIDS.pop(task_id, None)
+    if pid is None:
+        return False
+    await asyncio.to_thread(host.kill_tree, pid)
+    return True
 
 
 def parse_worker_output(
@@ -86,6 +103,15 @@ def parse_worker_output(
                 "summary": f"{result.summary} (rejected: no verifiable evidence returned)",
             }
         )
+    disallowed = (set(result.actions_performed) & _RESTRICTED_ACTIONS) - set(request.allowed_effects)
+    if disallowed:
+        return result.model_copy(
+            update={
+                "status": "failed",
+                "error": "effect_violation",
+                "summary": f"{result.summary} (rejected: ungranted effects {sorted(disallowed)})",
+            }
+        )
     return result
 
 
@@ -96,6 +122,7 @@ async def run_isolated_worker(
     *,
     engine: Engine,
     extra_pythonpath: Path | None = None,
+    gemini_model: str | None = None,
 ) -> SpecialistResult:
     """Execute one specialist worker subprocess with timeout and kill-tree cancellation."""
     if not worker_python.is_file():
@@ -114,9 +141,10 @@ async def run_isolated_worker(
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env=_worker_env(gemini_key, extra_pythonpath),
+        env=_worker_env(gemini_key, extra_pythonpath, gemini_model),
         **host.child_kwargs(),
     )
+    _ACTIVE_PIDS[request.task_id] = proc.pid
     payload = request.model_dump_json().encode("utf-8")
     try:
         stdout_b, stderr_b = await asyncio.wait_for(
@@ -135,6 +163,8 @@ async def run_isolated_worker(
     except asyncio.CancelledError:
         await asyncio.shield(asyncio.to_thread(host.kill_tree, proc.pid))
         raise
+    finally:
+        _ACTIVE_PIDS.pop(request.task_id, None)
 
     return parse_worker_output(
         stdout_b.decode("utf-8", errors="replace"),

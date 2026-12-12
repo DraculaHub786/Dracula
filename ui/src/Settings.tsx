@@ -443,6 +443,33 @@ function ToolsCatalog() {
   );
 }
 
+function SpecialistsSection() {
+  const specialists = useHud((s) => s.integrations?.specialists);
+  const rows = [
+    { key: 'browser_use' as const, label: 'Browser Use (1.0.12)', info: specialists?.browser_use },
+    { key: 'ufo2' as const, label: 'Microsoft UFO² (Windows)', info: specialists?.ufo2 },
+  ];
+  return (
+    <section className="card" aria-labelledby="s-specialists">
+      <div className="card__head">
+        <h2 id="s-specialists">Optional Specialists</h2>
+      </div>
+      <p className="field__help">
+        Isolated worker environments routed only for complex multi-page browser research or multi-app Windows workflows.
+      </p>
+      <ul className="rows">
+        {rows.map((r) => (
+          <li key={r.key} className="row">
+            <span className="row__summary">{r.label}</span>
+            <span className="tag">{r.info?.installed ? (r.info.available === false ? 'error' : 'ready') : 'not installed'}</span>
+            {r.info?.detail && <span className="muted">{r.info.detail}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function SettingsView() {
   const settings = useHud((s) => s.settings);
   const providers = useHud((s) => s.providers);
@@ -564,6 +591,7 @@ export function SettingsView() {
       {tab === 'connections' && <>
       <EmailSection settings={settings} />
       <McpSection settings={settings} />
+      <SpecialistsSection />
       </>}
 
       {tab === 'voice' && <>

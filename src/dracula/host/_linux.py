@@ -29,7 +29,7 @@ from ..errors import ToolError
 
 WAYLAND_DEGRADED_NOTE = (
     "Wayland session detected: global hotkeys, input injection, and always-on-top orb guarantees "
-    "are unavailable. Use CLI triggers (`jarvis push-to-talk start|stop`, `jarvis kill`) or an X11 session."
+    "are unavailable. Use CLI triggers (`dracula push-to-talk start|stop`, `dracula kill`) or an X11 session."
 )
 
 

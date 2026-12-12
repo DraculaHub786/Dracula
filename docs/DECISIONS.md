@@ -287,3 +287,15 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** any proposal to import `ufo` directly into `src/jarvis/`.
 
 **Revisit if:** UFO² ships official Python 3.12 support and a documented narrow IPC API.
+
+---
+
+## DEC-015 2026-12-12 Deterministic routing (`classify_route`) & ULTRON reference-only disposition (Integration Stages 1 & 7)
+
+**Decision:** Route user commands deterministically between `dracula_tools`, `browser_use`, and `ufo2` in `src/dracula/dracula/integrations/router.py` before fast-path `open`/`copy` templates swallow complex multi-step requests, and keep `ULTRON-main` as a **design reference only** (never imported or embedded).
+
+**Reason:** Simple single-app or URL commands stay on `dracula_tools` fast path / LLM tools with zero external overhead, while multi-page browser or multi-app Windows tasks are bounded by `SpecialistRequest` contracts (`contract_id`, `allowed_domains`, `allowed_apps`, `allowed_effects`, `run_bounded`, and `OutcomeVerifier`). From ULTRON, only schema hygiene (`strip_declaration_meta`) and trailing-punctuation URL normalization (`normalise_web_url`) were adapted cleanly.
+
+**Replaces:** any proposal to merge ULTRON's action loader or let an LLM pick execution engines directly.
+
+**Revisit if:** deterministic rules prove insufficient for a measured benchmark category.

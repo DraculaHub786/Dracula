@@ -8,11 +8,12 @@ from typing import Any
 
 from ... import host
 from ...config import ROOT
-from ._worker import run_isolated_worker
+from ._worker import cancel_active_worker, run_isolated_worker
 from .models import SpecialistRequest, SpecialistResult
 
 DEFAULT_VENV = ROOT / ".venv-browser-use"
 WORKER_SCRIPT = Path(__file__).resolve().parent / "workers" / "browser_use_worker.py"
+_DISALLOWED_BROWSER_EFFECTS = frozenset({"delete", "install", "spend", "auth_grant"})
 
 
 def _venv_python(venv_dir: Path) -> Path:
@@ -52,7 +53,16 @@ class BrowserUseAdapter:
             "detail": (out if ok else err).decode("utf-8", errors="replace").strip()[:200],
         }
 
-    async def run_bounded_task(self, request: SpecialistRequest) -> SpecialistResult:
+    async def cancel(self, task_id: str) -> bool:
+        """Stop a running Browser Use worker process tree."""
+        return await cancel_active_worker(task_id)
+
+    async def run_bounded_task(
+        self,
+        request: SpecialistRequest,
+        *,
+        gemini_model: str | None = None,
+    ) -> SpecialistResult:
         if not self.worker_python.is_file():
             return SpecialistResult(
                 task_id=request.task_id,
@@ -69,6 +79,14 @@ class BrowserUseAdapter:
                 summary="Refused: Browser Use requires non-empty allowed_domains from the Task Contract.",
                 error="missing_allowed_domains",
             )
+        if set(request.allowed_effects) & _DISALLOWED_BROWSER_EFFECTS:
+            return SpecialistResult(
+                task_id=request.task_id,
+                engine="browser_use",
+                status="failed",
+                summary="Refused: Browser Use cannot perform credential grants, deletions, installs, or payments.",
+                error="disallowed_effect",
+            )
         if not set(request.allowed_effects) <= {"read", "navigate"}:
             if not request.approval_grant_id:
                 return SpecialistResult(
@@ -83,4 +101,5 @@ class BrowserUseAdapter:
             self.worker_script,
             request,
             engine="browser_use",
+            gemini_model=gemini_model,
         )

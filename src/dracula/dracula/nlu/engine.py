@@ -108,6 +108,8 @@ def _slot_regex(slot: Slot, language: str, *, last: bool) -> str:
     if slot.type == "word":
         options = sorted((re.escape(str(key)) for key in slot.values), key=len, reverse=True)
         return f"(?P<{slot.name}>" + "|".join(options) + ")"
+    if slot.type == "domain":
+        return rf"(?P<{slot.name}>(?:https?://)?(?:[A-Za-z0-9-]+\.)+[A-Za-z]{{2,}}(?:/\S*)?)"
     # A text slot is the rest of the phrase. Non-greedy when a literal follows, so that
     # literal anchors where the words end rather than being swallowed by the slot.
     return f"(?P<{slot.name}>.+?)" if not last else f"(?P<{slot.name}>.+)"

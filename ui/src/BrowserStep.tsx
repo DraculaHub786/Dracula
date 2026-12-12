@@ -37,7 +37,7 @@ function Install({ browser }: { browser?: BrowserOnboarding }) {
       </ol>
       {!registered && (
         <pre className="ob-browser__command">
-          uv run python -m jarvis.dracula.browser.register register
+          uv run python -m dracula.dracula.browser.register register
         </pre>
       )}
     </section>

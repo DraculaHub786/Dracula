@@ -156,3 +156,14 @@ bundled fonts (`@fontsource/*`), which are SIL Open Font License 1.1.
 - **T10.7 completed (2026-12-12):** every dependency licence above is verified against its installed `dist-info` metadata / `LICENSE` file; `01` remains rejected under AGPL (`DEC-012`); `edge-tts` and `python-telegram-bot` remain optional/dynamic LGPL-3.0 only.
 - **T0.3** opens the upstream JARVIS licence issue; the link is recorded in
   `STATUS.md`.
+
+---
+
+## 6. Reference & Optional Specialist Archives (`AGENT_INTEGRATION_PLAN.md`)
+
+| Project | Licence | Integration Status | Location / Notes |
+|---|---|---|---|
+| `browser-use` (`1.0.12`) | MIT | Optional isolated worker only (`.venv-browser-use`, `DEC-013`); not installed in core `pyproject.toml` | `src/dracula/dracula/integrations/{browser_use.py,workers/browser_use_worker.py}` |
+| `UFO` / `UFO²` | MIT | Optional Windows-only isolated worker (`.venv-ufo2` + `external/UFO`, `DEC-014`); not installed in core `pyproject.toml` | `src/dracula/dracula/integrations/{ufo2.py,workers/ufo2_worker.py}` |
+| `ULTRON-main` | Reference archive | Design reference only (`strip_declaration_meta`, URL trailing punctuation); zero external runtime dependency | `src/dracula/tools/registry.py`, `src/dracula/policy.py` |
+| `01` (`0.0.14`) | **AGPL** | **Rejected (`DEC-012`)**; zero code copied or imported | Evaluated in `docs/DECISIONS.md` |

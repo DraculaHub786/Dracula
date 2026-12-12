@@ -315,7 +315,7 @@ def _send_control(action: str) -> int:
 
 
 def _audit_verify(*, as_json: bool = False) -> int:
-    """`jarvis audit verify`: recompute the audit chain and report the first break.
+    """`dracula audit verify`: recompute the audit chain and report the first break.
 
     Returns a process exit code: 0 only when every row verifies. A chain that is intact but
     partly unsealed exits 2, because "could not check" must not be reported as success.

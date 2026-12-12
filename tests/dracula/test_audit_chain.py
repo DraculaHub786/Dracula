@@ -25,6 +25,12 @@ KEY = bytes.fromhex("ab" * 32)
 def store(tmp_path, monkeypatch):
     """A Store sealed with a known key, wired so no real credential store is touched."""
     monkeypatch.setattr(audit_chain, "load_or_create_key", lambda get, set_: KEY)
+    heads: dict[str, str] = {}
+    monkeypatch.setattr(
+        Store,
+        "_default_head_store",
+        staticmethod(lambda path: (lambda: heads.get(str(path)), lambda val: heads.__setitem__(str(path), val))),
+    )
     s = Store(tmp_path / "audit.db")
     yield s
     s.close()
@@ -260,3 +266,42 @@ def test_cli_exit_code_distinguishes_unsealed_from_tampered(tmp_path, monkeypatc
     store.close()
     # 2, not 0: the log is not known to be intact, nor known to be broken.
     assert cli._audit_verify() == 2
+
+
+def test_tail_truncation_detected_by_anchored_head(tmp_path, monkeypatch):
+    """T1.9: deleting the newest 1/3 of audit rows breaks the anchored head in the credential store."""
+    import dracula.__main__ as cli
+
+    db = tmp_path / "trunc.db"
+    heads: dict[str, str] = {}
+    monkeypatch.setattr(audit_chain, "load_or_create_key", lambda get, set_: KEY)
+    monkeypatch.setattr(
+        Store,
+        "_default_head_store",
+        staticmethod(lambda path: (lambda: heads.get(str(path)), lambda val: heads.__setitem__(str(path), val))),
+    )
+    monkeypatch.setattr(cli, "DB_PATH", db)
+    monkeypatch.setattr(cli, "ensure_dirs", lambda: None)
+
+    s = Store(db)
+    for _ in range(6):
+        _add(s)
+    assert s.verify_audit().ok is True
+    s.close()
+
+    # Delete the newest 2 rows (tail 1/3) directly via SQLite without touching the keyring head anchor.
+    conn = _raw(db)
+    try:
+        conn.execute("DELETE FROM audit WHERE id > 4")
+        conn.commit()
+    finally:
+        conn.close()
+
+    s2 = Store(db)
+    try:
+        report = s2.verify_audit()
+        assert not report.intact and not report.ok
+        assert "truncated" in report.reason.lower()
+    finally:
+        s2.close()
+    assert cli._audit_verify() == 1

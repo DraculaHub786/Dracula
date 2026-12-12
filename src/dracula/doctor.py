@@ -44,7 +44,7 @@ def _platform() -> Result:
 def _wayland_summary() -> str:
     return (
         "Wayland is degraded (no global hotkeys, no input injection, no always-on-top guarantee; "
-        "use `jarvis push-to-talk start|stop` and `jarvis kill`)"
+        "use `dracula push-to-talk start|stop` and `dracula kill`)"
     )
 
 
@@ -216,7 +216,7 @@ def _hotkeys() -> Result:
     if host.IS_LINUX:
         sess = host.linux.session_type()
         if sess == "wayland":
-            return WARN, "Wayland: global hotkeys disabled; configure compositor shortcuts for `jarvis push-to-talk start|stop` and `jarvis kill`"
+            return WARN, "Wayland: global hotkeys disabled; configure compositor shortcuts for `dracula push-to-talk start|stop` and `dracula kill`"
         if sess != "x11":
             return WARN, "no X11 display detected for global hotkeys"
         from .hotkeys import HotkeyThread

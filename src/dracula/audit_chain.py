@@ -24,11 +24,13 @@ import json
 import logging
 import secrets as pysecrets
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
 
 KEYRING_USER = "audit_hmac"
+KEYRING_HEAD_USER = "audit_head"
 
 # The columns that are sealed. Deliberately listed rather than taken from the row, so adding a
 # column to the table does not silently widen the MAC without this file being updated too.
@@ -54,6 +56,29 @@ def compute_mac(prev_mac: str, row: dict[str, Any], key: bytes) -> str:
     """HMAC-SHA256 over (previous MAC, this row). Chaining is what makes deletion detectable."""
     message = f"{prev_mac}\n{canonical(row)}".encode()
     return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def anchor_key_name(db_path: Path | str) -> str:
+    """Per-database keyring entry name for the anchored chain head (T1.9)."""
+    digest = hashlib.sha256(str(Path(db_path).resolve(strict=False)).encode("utf-8")).hexdigest()[:12]
+    return f"{KEYRING_HEAD_USER}_{digest}"
+
+
+def load_head(get_head: Any) -> str | None:
+    """Read the anchored chain-tail MAC from keyring, or None if absent/unavailable."""
+    try:
+        val = get_head()
+        return str(val).strip() or None if val else None
+    except Exception:
+        return None
+
+
+def save_head(set_head: Any, mac: str) -> None:
+    """Persist the newest sealed MAC as the anchored head in the credential store."""
+    try:
+        set_head(mac)
+    except Exception as exc:
+        log.debug("could not anchor audit head MAC (%s)", type(exc).__name__)
 
 
 def load_or_create_key(get_password: Any, set_password: Any) -> bytes | None:
@@ -108,12 +133,15 @@ class ChainReport:
         return f"OK: {self.sealed} rows, chain intact."
 
 
-def verify_chain(rows: list[dict[str, Any]], key: bytes | None) -> ChainReport:
+def verify_chain(
+    rows: list[dict[str, Any]],
+    key: bytes | None,
+    *,
+    expected_head: str | None = None,
+) -> ChainReport:
     """Walk the chain oldest-first. `rows` must be ordered by id ascending.
 
-    Two distinct failures: a row whose MAC does not match (edited, or the row before it was),
-    and a row with no MAC at all in the middle of a sealed chain (a row was removed and
-    replaced, or the seal was stripped). Both set `first_bad_id`.
+    Detects content alteration, deletion, stripping, AND tail truncation against `expected_head`.
     """
     report = ChainReport(total=len(rows))
     if key is None:
@@ -145,4 +173,7 @@ def verify_chain(rows: list[dict[str, Any]], key: bytes | None) -> ChainReport:
         report.checked_ids.append(row_id)
         prev_mac = stored
 
+    if expected_head and prev_mac != expected_head:
+        report.first_bad_id = int(rows[-1]["id"]) if rows else 0
+        report.reason = "audit log appears truncated: tail MAC does not match the anchored head"
     return report

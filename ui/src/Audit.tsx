@@ -54,12 +54,13 @@ export function AuditView() {
       ) : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Tier</th><th scope="col">Decision</th><th scope="col">Result</th><th scope="col">Arguments</th></tr></thead>
+            <thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Engine</th><th scope="col">Tier</th><th scope="col">Decision</th><th scope="col">Result</th><th scope="col">Arguments</th></tr></thead>
             <tbody>
               {audit.items.map((a) => (
                 <tr key={a.id} className={`audit--${a.status}`}>
                   <td className="nowrap"><time dateTime={a.ts}>{fmt.format(new Date(a.ts))}</time></td>
                   <td className="mono">{a.tool}</td>
+                  <td><span className="tag">{a.engine ?? 'dracula_tools'}</span></td>
                   <td><TierBadge tier={a.tier} /></td>
                   <td>{a.decision} <span className="muted">by {a.decided_by}</span></td>
                   <td>{a.status}{a.status === 'ok' ? ` · ${a.duration_ms} ms` : ''}{a.error && <span className="audit__err"> — {a.error}</span>}</td>

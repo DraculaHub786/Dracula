@@ -108,6 +108,7 @@ class ParsedIntent(BaseModel):
 
 _APP_NAMES = re.compile(r"(?i)\b(?:open|launch|start|run|close)\s+([a-z0-9][a-z0-9 .+#-]{0,40})")
 _DOMAIN = re.compile(r"(?i)\b(?:on|in|at|visit|goto|go to)\s+([a-z0-9-]+(?:\.[a-z0-9-]+)+|\b[a-z]{3,}\b)")
+_BARE_DOMAIN = re.compile(r"(?i)\b([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|ai|cn|edu|gov))\b")
 _URL = re.compile(r"https?://([^/\s]+)", re.IGNORECASE)
 
 # Words that look like app names or domains to a regex but are not.
@@ -127,6 +128,7 @@ def _apps_in(utterance: str) -> set[str]:
 
 def _domains_in(utterance: str) -> set[str]:
     found = {m.group(1).lower() for m in _URL.finditer(utterance)}
+    found |= {m.group(1).lower() for m in _BARE_DOMAIN.finditer(utterance)}
     for match in _DOMAIN.finditer(utterance):
         candidate = match.group(1).lower()
         if candidate not in _STOPWORDS:

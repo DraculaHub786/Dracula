@@ -1046,9 +1046,18 @@ class Hub:
 
         bu = BrowserUseAdapter()
         ufo = UFO2Adapter()
+        bu_installed = bu.worker_python.is_file()
+        ufo_installed = host.IS_WINDOWS and ufo.worker_python.is_file()
+        bu_health = await bu.health_check() if bu_installed else {
+            "available": False, "engine": "browser_use", "detail": "Not installed",
+        }
+        ufo_health = await ufo.health_check() if ufo_installed else {
+            "available": False, "engine": "ufo2",
+            "detail": "Not installed" if host.IS_WINDOWS else "Windows-only",
+        }
         return {
-            "browser_use": {"installed": bu.worker_python.is_file()},
-            "ufo2": {"installed": host.IS_WINDOWS and ufo.worker_python.is_file()},
+            "browser_use": {"installed": bu_installed, **bu_health},
+            "ufo2": {"installed": ufo_installed, **ufo_health},
         }
 
     async def browser_status(self) -> dict[str, Any]:

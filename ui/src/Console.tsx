@@ -297,6 +297,7 @@ function Activity() {
               <button className="row__main" aria-expanded={open === r.callId} onClick={() => setOpen(open === r.callId ? null : r.callId)}>
                 <StatusIcon status={r.status} />
                 <span className="row__summary">{r.summary}</span>
+                {r.engine && r.engine !== 'dracula_tools' && <span className="tag">{r.engine}</span>}
                 <TierBadge tier={r.tier} />
                 <span className="row__time">{r.durationMs !== null && r.status === 'ok' ? `${r.durationMs} ms` : ''}</span>
               </button>

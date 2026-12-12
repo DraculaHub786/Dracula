@@ -108,6 +108,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "theme": "ion",
     "persona": "",
     "mcp_servers": {},  # name -> {"command", "args", "env"} or {"url", "headers"}
+    "specialists": {},  # engine -> bool override for optional specialist workers
     "custom_providers": {},  # id -> {"label": str, "base_url": str, "needs_key": bool}
 }
 

@@ -38,6 +38,12 @@ from .text import normalise, words
 SELF_NAMES: tuple[str, ...] = ("dracula", "jarvis")
 
 
+def names_for(assistant_name: str = "") -> tuple[str, ...]:
+    """Return configured + built-in self window names for title fallback checks."""
+    cleaned = [t.lower for t in words(normalise(assistant_name or ""))]
+    return tuple(dict.fromkeys([*SELF_NAMES, *cleaned]))
+
+
 def _tokens(text: str) -> set[str]:
     """The words in a title, using the project's Unicode tokeniser.
 
@@ -79,6 +85,11 @@ def refusal_reason(
         # is what keeps the title rule from refusing a document that happens to be named after us.
         return None
 
+    if not (title or "").strip():
+        return (
+            "Cannot identify the target window (missing process ID and title), so Dracula "
+            "refuses injected input here."
+        )
     if title_is_ours(title, names):
         return (
             "That looks like Dracula's own window. Jarvis does not click or type into its own window "

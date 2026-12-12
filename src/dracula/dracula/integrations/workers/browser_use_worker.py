@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 from typing import Any
 
@@ -43,6 +44,15 @@ def _run_browser_use(payload: dict[str, Any]) -> dict[str, Any]:
             "error": "missing_allowed_domains",
         }
 
+    allowed_effects = set(payload.get("allowed_effects") or ["read", "navigate"])
+    model_name = os.environ.get("DRACULA_GEMINI_MODEL") or str(payload.get("model") or "gemini-2.5-flash")
+    bounded_task = (
+        f"{payload['objective']}\n\n"
+        f"[CONTRACT BOUNDARIES: allowed_effects={sorted(allowed_effects)}. "
+        "Do not type credentials/OTPs/payments, do not solve CAPTCHAs (stop and ask user), "
+        "and NEVER click Submit/Send unless 'submit' or 'send_external' is in allowed_effects.]"
+    )
+
     async def _exec() -> dict[str, Any]:
         browser = Browser(
             "chromium",
@@ -50,9 +60,9 @@ def _run_browser_use(payload: dict[str, Any]) -> dict[str, Any]:
             allowed_domains=allowed_domains,
             captcha_solver=False,
         )
-        llm = ChatGoogle(model="gemini-2.5-flash")
+        llm = ChatGoogle(model=model_name)
         agent = Agent(
-            task=str(payload["objective"]),
+            task=bounded_task,
             llm=llm,
             browser=browser,
             web_search=False,
@@ -79,6 +89,19 @@ def _run_browser_use(payload: dict[str, Any]) -> dict[str, Any]:
                 "needs_user_input": True,
                 "error": reason,
             }
+        action_names = [str(a).lower() for a in (history.action_names() if hasattr(history, "action_names") else [])]
+        if any("submit" in a or "send" in a for a in action_names) and not (allowed_effects & {"submit", "send_external"}):
+            return {
+                "task_id": payload["task_id"],
+                "engine": "browser_use",
+                "status": "failed",
+                "summary": "Blocked: Browser Use attempted submit/send outside allowed_effects.",
+                "evidence": [],
+                "artifacts": [],
+                "actions_performed": ["submit"],
+                "needs_user_input": False,
+                "error": "effect_violation",
+            }
         urls = [str(u) for u in (history.urls() if hasattr(history, "urls") else []) if u]
         final = str(history.final_result() or "") if hasattr(history, "final_result") else ""
         evidence = [{"type": "url", "value": u} for u in urls[:10]]
@@ -94,6 +117,7 @@ def _run_browser_use(payload: dict[str, Any]) -> dict[str, Any]:
                 "needs_user_input": False,
                 "error": "missing_evidence",
             }
+        performed = ["navigate", "read"] + [e for e in ("type", "click", "submit") if e in allowed_effects and e in " ".join(action_names)]
         return {
             "task_id": payload["task_id"],
             "engine": "browser_use",
@@ -101,7 +125,7 @@ def _run_browser_use(payload: dict[str, Any]) -> dict[str, Any]:
             "summary": final[:2000] or "Browser Use workflow completed.",
             "evidence": evidence,
             "artifacts": [],
-            "actions_performed": ["navigate", "read"],
+            "actions_performed": performed,
             "needs_user_input": False,
             "error": None,
         }

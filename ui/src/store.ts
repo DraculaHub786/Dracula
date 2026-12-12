@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type {
-  AgentState, ApprovalRequest, AuditItem, CalibrationItem, Fault, Integrations, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, VoiceTraining,
+  AgentState, ApprovalRequest, AuditItem, CalibrationItem, Engine, Fault, Integrations, ProviderStatus, Recovery, RunPage, ServerMessage, Settings, Telemetry, Tier, ToolStatus, VoiceTraining,
 } from './protocol';
 
 export type View = 'console' | 'audit' | 'repair' | 'settings' | 'runs';
@@ -21,6 +21,8 @@ export interface ToolRow {
   durationMs: number | null;
   error: string | null;
   startedAt: number;
+  engine?: Engine;
+  contractId?: string;
 }
 
 /** One line of the live event stream. Every entry comes from a real core message. */
@@ -204,10 +206,10 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
     }
     case 'tool.start':
       return {
-        events: log(s, 'info', `tool ${m.tool} · T${m.tier}`),
+        events: log(s, 'info', `tool ${m.tool} · T${m.tier}${m.engine && m.engine !== 'dracula_tools' ? ` · ${m.engine}` : ''}`),
         activity: [...s.activity.filter((r) => r.callId !== m.call_id), {
           callId: m.call_id, tool: m.tool, tier: m.tier, summary: m.summary, args: m.args, status: 'running' as const,
-          durationMs: null, error: null, startedAt: Date.now(),
+          durationMs: null, error: null, startedAt: Date.now(), engine: m.engine, contractId: m.contract_id,
         }].slice(-200),
       };
     case 'tool.end': {

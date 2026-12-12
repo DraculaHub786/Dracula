@@ -19,10 +19,10 @@ npm --prefix ui install
 npm --prefix ui run build
 
 # 3. Verify environment health
-uv run dracula --doctor
+uv run jarvis --doctor
 
 # 4. Launch Dracula
-uv run dracula
+uv run jarvis
 ```
 
 ## Ubuntu Linux (X11 recommended)
@@ -38,10 +38,10 @@ sudo apt update && sudo apt install -y wmctrl xdotool playerctl grim wl-clipboar
 
 # 3. Build HUD and check health
 npm --prefix ui install && npm --prefix ui run build
-uv run dracula --doctor
+uv run jarvis --doctor
 
 # 4. Launch Dracula
-uv run dracula
+uv run jarvis
 ```
 
 ## Packaging & Signing (Maintainers)
@@ -62,3 +62,40 @@ Remove user data, autostart entries, and Chrome Native Messaging host registrati
 ```bash
 uv run python scripts/uninstall.py
 ```
+
+## Optional Specialist Workers & Gemini Configuration
+
+Core Dracula runs cleanly without any optional specialist environments installed. Install them only if you need autonomous multi-page browser research (`Browser Use`) or multi-app Windows UI workflows (`UFO²`):
+
+### Gemini API Key (Core + Browser Use)
+
+Store your Gemini API key in the OS credential store via the HUD (**Settings → Keys → Google Gemini**) or, for local development:
+
+```powershell
+$env:JARVIS_KEY_GEMINI = "<your-gemini-key>"
+```
+
+Dracula selects the model configured in **Settings → Models → Google Gemini** (defaulting to `gemini-2.5-flash`).
+
+### Optional Browser Use (`1.0.12`) Environment (`.venv-browser-use`)
+
+```powershell
+uv venv .venv-browser-use --python 3.12
+uv pip install --python .venv-browser-use "browser-use==1.0.12"
+.venv-browser-use\Scripts\python -m playwright install chromium
+```
+
+### Optional Microsoft UFO² Environment (`.venv-ufo2`, Windows Only)
+
+```powershell
+uv venv .venv-ufo2 --python 3.11
+git clone https://github.com/microsoft/UFO.git external/UFO
+uv pip install --python .venv-ufo2 -r external/UFO/requirements.txt
+```
+
+### Troubleshooting Specialists
+
+- **`unsupported` / `worker_not_installed`**: Expected when `.venv-browser-use` or `.venv-ufo2` is not created; simple commands continue using `dracula_tools`.
+- **`needs_user_input` (CAPTCHA / Login)**: Dracula stops the specialist immediately and hands over so you enter credentials yourself.
+- **Permission / Self-target refusal**: Browser Use requires `allowed_domains` from your request; UFO² refuses actions without Windows or targeting Dracula's own UI.
+

@@ -256,7 +256,7 @@ def verify(edits: list[dict[str, str]], work: Path, run_tests: bool = True) -> t
     ok, out = run(["-m", "compileall", "-q", str(copy)], work, 120)
     if not ok:
         return False, "It does not compile:\n" + out, diff
-    ok, out = run(["-c", "import dracula.gateway, jarvis.orchestrator, jarvis.wake; "
+    ok, out = run(["-c", "import dracula.gateway, dracula.orchestrator, dracula.wake; "
                          "import dracula, pathlib; assert pathlib.Path(dracula.__file__).parent == pathlib.Path(r'"
                          + str(copy) + "')"], work, 120)
     if not ok:

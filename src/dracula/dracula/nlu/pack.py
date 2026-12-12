@@ -29,7 +29,7 @@ PACKS_DIR = Path(__file__).resolve().parents[4] / "packs"
 
 # What a slot can be. `text` covers app names, sites, searches and dictated text: at parse
 # time they are all "the rest of the words", and the tool validates the result.
-SLOT_TYPES = frozenset({"number", "text", "word"})
+SLOT_TYPES = frozenset({"number", "text", "word", "domain"})
 
 # T2.6: how much a pack can be trusted. A `beta` pack is one no native speaker has reviewed.
 # The work order requires that review for Marathi and Bhojpuri, and it has not happened, so

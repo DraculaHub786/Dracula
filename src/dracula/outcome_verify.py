@@ -139,6 +139,19 @@ async def _verify_browser(tool: str, args: dict[str, Any], result: Any) -> Verif
     return VerificationResult(True, 0.4, "Browser state check limited.")
 
 
+async def _verify_specialist(tool: str, args: dict[str, Any], result: Any) -> VerificationResult:
+    if isinstance(result, dict):
+        evidence = list(result.get("evidence") or [])
+        if result.get("status") == "verified" and evidence:
+            return VerificationResult(
+                True,
+                0.95,
+                f"{tool} verified with {len(evidence)} evidence item(s).",
+                {"evidence": evidence},
+            )
+    return VerificationResult(False, 0.9, f"{tool} failed specialist evidence verification.")
+
+
 _BUILTIN_VERIFIERS: list[tuple[str, Verifier]] = [
     ("file_write", _verify_file_write),
     ("file_append", _verify_file_write),
@@ -154,6 +167,7 @@ _BUILTIN_VERIFIERS: list[tuple[str, Verifier]] = [
     ("app_open", _verify_process_launch),
     ("browser_open", _verify_browser),
     ("browser_navigate", _verify_browser),
+    ("specialist:*", _verify_specialist),
 ]
 
 

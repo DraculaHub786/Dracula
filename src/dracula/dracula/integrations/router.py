@@ -11,13 +11,17 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from ..contract import TaskContract, build_contract
 from ..execute import run_bounded
 from .models import RouteDecision, SpecialistRequest, SpecialistResult
 
+if TYPE_CHECKING:
+    from ...outcome_verify import OutcomeVerifier
+
 _BROWSER_HINTS = re.compile(
-    r"(?i)\b(browser|chrome|edge|website|web\s*page|url|https?://|search|kimi|google|form|tab|page|docs|documentation)\b"
+    r"(?i)(?:\b(?:browser|chrome|edge|website|websites|web\s*pages?|urls?|https?://|search|kimi|google|forms?|tabs?|pages?|docs|documentation)\b|(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|cn|edu|gov)\b)"
 )
 _COMPLEX_BROWSER_HINTS = re.compile(
     r"(?i)\b(compare|multi-?page|across\s+(?:pages|sites|tabs)|multiple\s+(?:pages|sites|results)|"
@@ -121,6 +125,8 @@ async def dispatch_specialist(
     ufo2_runner: SpecialistRunner | None = None,
     timeout_seconds: int = 90,
     budget_seconds: float | None = None,
+    approval_grant_id: str | None = None,
+    verifier: OutcomeVerifier | None = None,
 ) -> tuple[RouteDecision, SpecialistResult]:
     """Route and optionally invoke a specialist under `run_bounded` cancellation/timeout.
 
@@ -132,7 +138,12 @@ async def dispatch_specialist(
         browser_use_enabled=browser_runner is not None,
         ufo2_enabled=ufo2_runner is not None,
     )
-    req = build_specialist_request(utterance, contract, timeout_seconds=timeout_seconds)
+    req = build_specialist_request(
+        utterance,
+        contract,
+        timeout_seconds=timeout_seconds,
+        approval_grant_id=approval_grant_id,
+    )
     if decision.engine == "dracula_tools":
         return decision, SpecialistResult(
             task_id=req.task_id,
@@ -162,4 +173,6 @@ async def dispatch_specialist(
                 "summary": f"{result.summary} (rejected: specialist returned no verifiable evidence)",
             }
         )
+    if verifier is not None and result.status == "verified":
+        await verifier.verify(f"specialist:{decision.engine}", req.model_dump(), result.model_dump())
     return decision, result

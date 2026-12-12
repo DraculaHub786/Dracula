@@ -181,7 +181,7 @@ class _LinuxX11Hotkeys(threading.Thread):
         from .host import _linux
 
         if _linux.is_wayland():
-            log.info("Wayland session: global hotkeys are unavailable; use `jarvis push-to-talk` / `jarvis kill`")
+            log.info("Wayland session: global hotkeys are unavailable; use `dracula push-to-talk` / `dracula kill`")
             return
         import os
 

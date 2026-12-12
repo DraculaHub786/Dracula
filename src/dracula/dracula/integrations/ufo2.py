@@ -9,7 +9,7 @@ from typing import Any
 from ... import host
 from ...config import ROOT
 from .. import self_target
-from ._worker import run_isolated_worker
+from ._worker import cancel_active_worker, run_isolated_worker
 from .models import SpecialistRequest, SpecialistResult
 
 DEFAULT_VENV = ROOT / ".venv-ufo2"
@@ -66,6 +66,10 @@ class UFO2Adapter:
             "engine": "ufo2",
             "detail": (out if ok else err).decode("utf-8", errors="replace").strip()[:200],
         }
+
+    async def cancel(self, task_id: str) -> bool:
+        """Stop a running UFO² worker process tree."""
+        return await cancel_active_worker(task_id)
 
     async def run_bounded_task(self, request: SpecialistRequest) -> SpecialistResult:
         if not host.IS_WINDOWS:

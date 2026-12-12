@@ -165,6 +165,16 @@ templates:
       url: {type: text, arg: url}
     spoken: "Opening {url}."
 
+  - id: web_open_domain
+    tool: web_open
+    patterns:
+      - "open {url}"
+      - "go to {url}"
+      - "visit {url}"
+    slots:
+      url: {type: domain, arg: url}
+    spoken: "Opening {url}."
+
   # -- T10.8 skill expansion (SPEC §7.2 priority order) ----------------------------------
   - id: brightness_get
     tool: brightness_get

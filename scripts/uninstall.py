@@ -17,13 +17,19 @@ def default_data_dir() -> Path:
     return Path.home() / ".local" / "share" / "dracula"
 
 
-def default_linux_autostart() -> Path:
-    return Path.home() / ".config" / "autostart" / "dracula.desktop"
+def default_linux_autostart_files() -> tuple[Path, ...]:
+    home = Path.home()
+    return (
+        home / ".config" / "autostart" / "dracula.desktop",
+        home / ".config" / "autostart" / "jarvis.desktop",
+    )
 
 
 def default_linux_native_host_files() -> tuple[Path, ...]:
     home = Path.home()
     return (
+        home / ".config" / "google-chrome" / "NativeMessagingHosts" / "com.dracula.host.json",
+        home / ".config" / "chromium" / "NativeMessagingHosts" / "com.dracula.host.json",
         home / ".config" / "google-chrome" / "NativeMessagingHosts" / "com.dracula.assistant.json",
         home / ".config" / "chromium" / "NativeMessagingHosts" / "com.dracula.assistant.json",
     )
@@ -59,6 +65,11 @@ def uninstall_dracula(
                 (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", "Jarvis"),
                 (
                     winreg.HKEY_CURRENT_USER,
+                    r"Software\Google\Chrome\NativeMessagingHosts\com.dracula.host",
+                    None,
+                ),
+                (
+                    winreg.HKEY_CURRENT_USER,
                     r"Software\Google\Chrome\NativeMessagingHosts\com.dracula.assistant",
                     None,
                 ),
@@ -75,11 +86,12 @@ def uninstall_dracula(
                     except OSError:
                         pass
     else:
-        desktop = autostart_desktop or default_linux_autostart()
-        if desktop.exists():
-            actions.append(f"remove_file:{desktop}")
-            if not dry_run:
-                desktop.unlink()
+        desktop_files = (autostart_desktop,) if autostart_desktop is not None else default_linux_autostart_files()
+        for desktop in desktop_files:
+            if desktop.exists():
+                actions.append(f"remove_file:{desktop}")
+                if not dry_run:
+                    desktop.unlink()
         for host_file in (native_host_files or default_linux_native_host_files()):
             if host_file.exists():
                 actions.append(f"remove_file:{host_file}")
