@@ -27,6 +27,23 @@ Say it, see it happen, stay in control.
 > (about ten minutes) and tell us what works with the
 > [macOS test report](https://github.com/ankitjha67/JARVIS/issues/new?template=macos-test-report.yml) form.
 
+## Dracula Work Order Progress
+
+This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table below is the short version of the sequence; a task is called **verified** only after its stated "Done when" check has actually run and passed.
+
+| Stage | Task | State | What was delivered |
+|-------|------|-------|--------------------|
+| 4 | T4.4 Orb window and approval card | Human checks remaining | Transparent orb, state faces, draggable position, click-through orb / clickable card, start at login |
+| 5 | T5.1–T5.4 Chrome extension bridge | Verified | Manifest/background/content scripts, pairing, native messaging, scoped commands |
+| 5 | T5.5 Profile choice onboarding | Unit-tested only | Browser setup UI and profile selection; manual Chrome check still open |
+| 5 | T5.6 Site packs as YAML with fixtures | **Verified** | Kimi, Google account chooser, generic login and generic search packs; all selectors exercised in a real Chromium DOM against saved HTML |
+| 5 | T5.7 Login handoff state machine | **Verified** (mock site) | `LoginHandoff` state machine (`OPENED -> ASK_METHOD -> CLICK_METHOD -> ACCOUNT_CHOOSER -> CONSENT -> HANDOFF -> READY`), password/OTP/CAPTCHA/passkey handoffs, privacy email masking, mock-site Chromium E2E |
+| 5 | T5.8 Prompt dictation | **Verified** (mock site) | `PromptDictation` verbatim dictation in spoken language, edit commands (`change X to Y`, `again`, `cancel`), `read_field` verification, submit only with explicit send word |
+| 5 | T5.9 Live Kimi/Google verification | **Next (manual)** | Needs a real Chrome session and a person entering credentials |
+| Int-0 | Integration plan baseline & audit | **Verified** | `AGENT_INTEGRATION_PLAN.md` Stage 0 audit in `STATUS.md`: capability matrix for ULTRON, Browser Use `1.0.12`, UFO², and 01 `0.0.14` |
+
+**Latest verification:** full suite **1798 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `jarvis --doctor` **16 passed, 1 warning** (extension not yet loaded in local Chrome). T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; live Kimi/Google verification remains T5.9.
+
 ## Screenshots
 
 | Console | Audit | Repair | Settings |

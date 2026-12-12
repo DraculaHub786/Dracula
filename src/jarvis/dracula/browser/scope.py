@@ -32,11 +32,12 @@ from ..contract import TaskContract
 from ..effects import ALWAYS_CONFIRM
 from .aliases import Site
 
-# Extension command effect -> the contract effect it needs.
+# Extension command -> the contract effect it needs.
 COMMAND_EFFECT: dict[str, str] = {
     "snapshot": "read",
     "read_field": "read",
     "find": "read",
+    "find_all": "read",
     "click": "click",
     "type": "type",
     "press": "click",
@@ -44,8 +45,22 @@ COMMAND_EFFECT: dict[str, str] = {
     "submit": "submit",
 }
 
-# `wait` is a read with a different name: it only observes the page until a selector appears.
-COMMAND_EFFECT["wait"] = "read"
+# Extension command -> the effect name checked by extension/scope.js. This is deliberately separate
+# from COMMAND_EFFECT: `find_all` needs the contract's `read`, but the extension's effect vocabulary
+# calls it `find`. Reusing the command name as the extension effect made the extension refuse a
+# perfectly in-scope read before the command could run.
+EXTENSION_EFFECT: dict[str, str] = {
+    "snapshot": "snapshot",
+    "read_field": "read_field",
+    "find": "find",
+    "find_all": "find",
+    "click": "click",
+    "type": "type",
+    "press": "press",
+    "navigate": "navigate",
+    "submit": "submit",
+    "wait": "snapshot",
+}
 
 
 class ScopeError(Exception):
@@ -67,7 +82,8 @@ def _host_allowed(host: str, domains: set[str]) -> bool:
 
 
 def scope_for(contract: TaskContract, site: Site, commands: list[str], *,
-              auth_domains: list[str] | None = None) -> dict[str, Any]:
+              auth_domains: list[str] | None = None,
+              step: str = "browse") -> dict[str, Any]:
     """The scope an extension command carries: domains, effects, and any auth domains.
 
     Raises ScopeError when a command needs an effect the contract did not grant, or when the site
@@ -90,7 +106,8 @@ def scope_for(contract: TaskContract, site: Site, commands: list[str], *,
     effects: list[str] = []
     for command in commands:
         needed = COMMAND_EFFECT.get(command)
-        if needed is None:
+        extension_effect = EXTENSION_EFFECT.get(command)
+        if needed is None or extension_effect is None:
             raise ScopeError(f"unknown extension command {command!r}")
         if needed in ALWAYS_CONFIRM:
             raise ScopeError(f"{command} needs {needed}, which always requires the user's approval")
@@ -99,17 +116,14 @@ def scope_for(contract: TaskContract, site: Site, commands: list[str], *,
                 f"{command} needs {needed}, but the request did not ask for that "
                 f"(allowed: {', '.join(sorted(contract.allowed_effects))})"
             )
-        # The extension's vocabulary, not the contract's: scope.js checks the command's own
-        # effect name against this list. A contract effect here (e.g. "read") would refuse
-        # `snapshot`, whose extension effect is "snapshot".
-        if command not in effects:
-            effects.append(command)
+        if extension_effect not in effects:
+            effects.append(extension_effect)
 
     auth = list(auth_domains or [])
     if auth and "auth_grant" not in contract.allowed_effects:
         raise ScopeError("a login redirect needs the auth_grant effect, which the request did not grant")
 
-    return {"domains": [host], "effects": effects, "authDomains": auth, "step": "browse"}
+    return {"domains": [host], "effects": effects, "authDomains": auth, "step": step}
 
 
 @dataclass(frozen=True)
@@ -126,11 +140,12 @@ class Extension:
     site: Site
     auth_domains: tuple[str, ...] = ()
     tab_id: int | None = None
+    step: str = "browse"
 
     async def _run(self, command: str, effects: list[str] | None = None,
                    **args: Any) -> dict[str, Any]:
         scope = scope_for(self.contract, self.site, effects or [command],
-                          auth_domains=list(self.auth_domains))
+                          auth_domains=list(self.auth_domains), step=self.step)
         payload: dict[str, Any] = {"command": command, "scope": scope}
         payload.update({key: value for key, value in args.items() if value is not None})
         return await self.bridge.request(payload, tab_id=self.tab_id)
@@ -151,11 +166,19 @@ class Extension:
         """Resolve a pack selector to a ref. Read-only: it never returns the field's value."""
         return await self._run("find", ["find"], selector=selector)
 
+    async def find_all(self, selector: dict[str, Any]) -> dict[str, Any]:
+        """Resolve every rendered match for a pack selector, without reading field values."""
+        return await self._run("find_all", ["find_all"], selector=selector)
+
     async def press(self, key: str, ref: int | None = None) -> dict[str, Any]:
         return await self._run("press", ["press"], key=key, ref=ref)
 
     async def wait(self, selector: str, timeout: int | None = None) -> dict[str, Any]:
         return await self._run("wait", ["wait"], selector=selector, timeout=timeout)
+
+    async def submit(self, ref: int) -> dict[str, Any]:
+        """Submit a control selected by the site pack, under the contract's submit grant."""
+        return await self._run("submit", ["submit"], ref=ref)
 
     async def navigate(self, url: str) -> dict[str, Any]:
         """Navigate this tab, with the scope's own host as the only allowed target."""

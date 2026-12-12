@@ -106,9 +106,11 @@
     if (!parsed) return refuse(REASON.BAD_URL, String(url || ''));
     if (!schemeAllowed(parsed)) return refuse(REASON.DOMAIN, parsed.protocol);
 
-    if (!domains.some((pattern) => hostMatches(parsed.hostname, pattern))) {
-      return refuse(REASON.DOMAIN, parsed.hostname);
-    }
+    const inDomain = domains.some((pattern) => hostMatches(parsed.hostname, pattern));
+    const authDomains = Array.isArray(scope.authDomains) ? scope.authDomains : [];
+    const inLoginDomain = String(scope.step || '') === 'login'
+      && authDomains.some((pattern) => hostMatches(parsed.hostname, pattern));
+    if (!inDomain && !inLoginDomain) return refuse(REASON.DOMAIN, parsed.hostname);
 
     if (!effects.includes(effect)) return refuse(REASON.EFFECT, String(effect || ''));
     return allow();

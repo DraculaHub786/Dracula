@@ -106,6 +106,47 @@
     if (!element) return refuse(OUTCOME.NOTHING, kind + ':' + wanted);
     return ok({ ref: refs.refFor(element) });
   }
+  /** Resolve every rendered match for a site-pack selector, without reading any field value. */
+  function findAll(strategy) {
+    const selector = strategy && typeof strategy === 'object' ? strategy : {};
+    const kind = String(selector.kind || '');
+    const wanted = String(selector.value == null ? '' : selector.value).trim();
+    const wantedName = String(selector.name == null ? '' : selector.name).trim();
+    if (!kind || !wanted) return refuse(OUTCOME.NOTHING, 'bad selector');
+
+    const refs = Dracula.refs;
+    const all = Array.from(root.document.querySelectorAll('*'));
+    const norm = (value) => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const target = norm(wanted);
+    let candidates = [];
+    if (kind === 'role') {
+      const targetName = norm(wantedName);
+      candidates = all.filter((candidate) => norm(refs.roleOf(candidate)) === target
+        && (!targetName || norm(refs.nameOf(candidate)) === targetName));
+    } else if (kind === 'label') {
+      candidates = all.filter((candidate) => candidate.labels && candidate.labels.length
+        && norm(Array.from(candidate.labels).map((label) => label.textContent).join(' ')) === target);
+    } else if (kind === 'placeholder' || kind === 'name' || kind === 'autocomplete') {
+      candidates = all.filter((candidate) => norm(candidate.getAttribute && candidate.getAttribute(kind)) === target);
+    } else if (kind === 'css') {
+      try {
+        candidates = Array.from(root.document.querySelectorAll(wanted));
+      } catch {
+        return refuse(OUTCOME.NOTHING, 'bad selector');
+      }
+    } else if (kind === 'text') {
+      candidates = all.filter((candidate) => norm(candidate.textContent) === target);
+    } else {
+      return refuse(OUTCOME.NOTHING, 'unknown selector');
+    }
+    const rendered = candidates.filter((candidate) => visible(candidate));
+    if (!rendered.length) return refuse(OUTCOME.NOTHING, kind + ':' + wanted);
+    return ok({ elements: rendered.map((element) => ({
+      ref: refs.refFor(element), role: refs.roleOf(element), name: refs.nameOf(element),
+    })) });
+  }
+
+
 
   /**
    * Describe the interactive parts of the page.
@@ -194,7 +235,21 @@
 
     if (element.isContentEditable) {
       // `insertText` keeps the caret and the undo stack sane; a textContent assignment does not.
-      root.document.execCommand('insertText', false, value);
+      // When replacing (`!append`), select only this element's contents first so edits overwrite.
+      if (!(options && options.append)) {
+        const sel = root.getSelection ? root.getSelection() : null;
+        if (sel) {
+          const range = root.document.createRange();
+          range.selectNodeContents(element);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+      if (value === '') {
+        element.textContent = '';
+      } else {
+        root.document.execCommand('insertText', false, value);
+      }
     } else {
       const replace = options && options.append;
       setValue(element, replace ? String(element.value || '') + value : value);
@@ -202,6 +257,33 @@
 
     element.dispatchEvent(new root.Event('blur', { bubbles: false }));
     return ok({ ref: ref, length: value.length });
+  }
+
+  /**
+   * Submit through a control the site pack selected. A form containing a secret field is refused:
+   * submitting it could authenticate with a credential Dracula is not allowed to handle.
+   */
+  function submit(ref) {
+    const element = Dracula.refs.resolve(ref);
+    if (!element) return refuse(OUTCOME.STALE_REF, String(ref));
+    if (element.disabled) return refuse(OUTCOME.NOTHING, 'disabled');
+    if (!visible(element)) return refuse(OUTCOME.NOTHING, 'not visible');
+
+    const guard = Dracula.fieldGuard;
+    const form = element.form || (element.closest && element.closest('form'));
+    if (form) {
+      const secret = Array.from(form.querySelectorAll('input,textarea,select')).find((field) => (
+        guard.classify(guard.attributesOf(field))
+      ));
+      if (secret) return refuse(OUTCOME.REFUSED, guard.classify(guard.attributesOf(secret)));
+    }
+
+    if (element.form && typeof element.form.requestSubmit === 'function') {
+      element.form.requestSubmit(element);
+    } else {
+      element.click();
+    }
+    return ok({ ref: ref });
   }
 
   /** Read one field's value - or refuse, by kind, without reading it. */
@@ -270,11 +352,13 @@
   Dracula.actions = {
     OUTCOME: OUTCOME,
     find: find,
+    findAll: findAll,
     snapshot: snapshot,
     click: click,
     type: type,
     readField: readField,
     press: press,
+    submit: submit,
     wait: wait,
     visible: visible,
     setValue: setValue,

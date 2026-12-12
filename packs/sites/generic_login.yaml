@@ -4,6 +4,10 @@ name: generic_login
 url: https://example.com/login
 domains: [example.com]
 elements:
+  login_wall:
+    - {css: '[data-login-wall]'}
+  login_methods:
+    - {css: '[data-login-method]'}
   username:
     - {autocomplete: username}
     - {label: Email or username}

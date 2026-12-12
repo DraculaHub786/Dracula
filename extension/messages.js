@@ -33,10 +33,12 @@
   const COMMANDS = Object.freeze({
     snapshot: { effect: 'snapshot', args: [] },
     find: { effect: 'find', args: ['selector'] },
+    find_all: { effect: 'find', args: ['selector'] },
     click: { effect: 'click', args: ['ref'] },
     type: { effect: 'type', args: ['ref', 'text'] },
     read_field: { effect: 'read_field', args: ['ref'] },
     press: { effect: 'press', args: ['key'] },
+    submit: { effect: 'submit', args: ['ref'] },
     wait: { effect: 'snapshot', args: ['selector'] },
   });
 
@@ -75,6 +77,8 @@
         return actions.snapshot({ limit: message.limit });
       case 'find':
         return actions.find(message.selector);
+      case 'find_all':
+        return actions.findAll(message.selector);
       case 'click':
         return actions.click(message.ref);
       case 'type':
@@ -83,6 +87,8 @@
         return actions.readField(message.ref);
       case 'press':
         return actions.press(message.ref, message.key);
+      case 'submit':
+        return actions.submit(message.ref);
       case 'wait':
         return actions.wait(message.selector, message.timeout);
       default:

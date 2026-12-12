@@ -66,8 +66,10 @@ def unknown_effects(effects: set[str] | frozenset[str]) -> set[str]:
 # ---------------------------------------------------------------------------------------------
 
 _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
-    (r"\b(send|submit|post|share|publish|reply|message)\b", "send_external"),
-    (r"(भेजो|भेज\s*दो|भेजें|पाठवा|पाठव|पाठवा\s*द्या)", "send_external"),
+    (r"\b(send|submit|bhejo|bhej\s*do|bhejiye|pathva)\b", "submit"),
+    (r"(भेजो|भेज\s*दो|भेजें|भेजिए|सबमिट|पाठवा|पाठव|पाठवा\s*द्या)", "submit"),
+    (r"\b(send|submit|post|share|publish|reply|message|bhejo|bhej\s*do|bhejiye|pathva)\b", "send_external"),
+    (r"(भेजो|भेज\s*दो|भेजें|भेजिए|सबमिट|पाठवा|पाठव|पाठवा\s*द्या)", "send_external"),
     (r"\b(delete|remove|erase|discard|trash)\b", "delete"),
     (r"(हटाओ|हटा\s*दो|मिटाओ|डिलीट|काढा|काढून\s*टाका)", "delete"),
     (r"\b(install|uninstall|setup|set up)\b", "install"),
@@ -77,11 +79,11 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
     (r"\b(log\s*in|login|sign\s*in|signin|authenticate)\b", "auth_grant"),
     (r"(लॉग\s*इन|साइन\s*इन|लॉगिन)", "auth_grant"),
     (r"\b(settings?|preferences?|toggle|enable|disable|turn on|turn off)\b", "system_change"),
-    (r"\b(type|write|enter|fill|dictate)\b", "type"),
-    (r"(लिखो|लिखें|टाइप|लिहा|टाइप\s*करा)", "type"),
+    (r"\b(type|write|enter|fill|dictate|likho|likh\s*do|likh|likhen|likhiye|liha)\b", "type"),
+    (r"(लिखो|लिखें|लिखिए|लिख\s*दो|टाइप|लिहा|टाइप\s*करा)", "type"),
     (r"\b(click|press|tap)\b", "click"),
     (r"(क्लिक|दबाओ|दाबा|क्लिक\s*करा)", "click"),
-    (r"\b(open|launch|start|go to|goto|visit|browse|search|navigate|find)\b", "navigate"),
+    (r"\b(open|launch|start|go to|goto|visit|browse|search|navigate|find|kholo|khol|dhundo|dhoondho|ugda)\b", "navigate"),
     (r"(खोलो|खोल|उघडा|उघड|शोध|सर्च|ढूंढो)", "navigate"),
 )
 
