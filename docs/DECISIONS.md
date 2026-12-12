@@ -248,3 +248,42 @@ screen-space delta from the drag origin, so its own motion is not fed back into 
 
 **Revisit if:** a user reports that click-through blocks a gesture they need, or if pywebview gains a
 supported per-pixel hit-testing hook that does not require owning the message loop.
+
+---
+
+## DEC-012 2026-12-12 Reject Open Interpreter 01 integration (Integration Stage 4)
+
+**Decision:** Do **not** embed or import Open Interpreter `01` (`0.0.14`, inspected in `01-main.zip`). Retain Dracula's existing wake-word, push-to-talk, `faster-whisper`, `edge-tts`, and orb feedback stack.
+
+**Reason:** Evaluation against `AGENT_INTEGRATION_PLAN.md` §6.5:
+1. Missing voice pattern vs Dracula: Dracula already implements continuous wake/STT listening, hold-to-talk (`ptt.py`), visible microphone/orb state (`OrbController`), barge-in/kill switch (`<200 ms`), and spoken reply routing.
+2. Licence & runtime mismatch: `01-main/software/pyproject.toml` declares `license = "AGPL"` and `python = ">=3.10,<3.12"`, incompatible with Dracula's `>=3.12,<3.13` runtime and licensing policy.
+3. Safety posture: `01`'s README explicitly warns that it is experimental and lacks basic safeguards.
+
+**Replaces:** the open Stage 4 evaluation item in `AGENT_INTEGRATION_PLAN.md`.
+
+**Revisit if:** a concrete voice latency or streaming-audio gap is measured on real human recordings (`T7.2`) that cannot be solved cleanly inside `wake.py` / `speech.py`.
+
+---
+
+## DEC-013 2026-12-12 Isolate Browser Use 1.0.12 in `.venv-browser-use` (Integration Stage 2)
+
+**Decision:** Pin Browser Use at `1.0.12` (MIT, inspected in `browser-use-main.zip`) inside a separate `.venv-browser-use` subprocess worker (`BrowserUseAdapter` + `browser_use_worker.py`) instead of installing it into Dracula's main environment.
+
+**Reason:** `browser-use==1.0.12` pins `pydantic==2.14.3`, `pydantic-ai-slim==2.66.0`, `google-genai==2.34.0`, `browser-harness==0.1.16`, and `mcp==2.3.0`. Isolating it keeps Dracula's core clean when optional specialists are not installed, enforces local `Browser('chromium', captcha_solver=False)` with `allowed_domains` and `web_search=False`, bounds execution via `timeout_seconds` + `host.kill_tree`, and redacts secrets.
+
+**Replaces:** any proposal to add `browser-use` directly to `pyproject.toml`.
+
+**Revisit if:** a user opts in to installing `.venv-browser-use` and requires live multi-page web research.
+
+---
+
+## DEC-014 2026-12-12 Isolate Microsoft UFO² in `.venv-ufo2` on Windows only (Integration Stage 3)
+
+**Decision:** Run Microsoft UFO² (`UFO-main.zip`, MIT, Python `3.10 | 3.11`) only inside an isolated Windows worker environment `.venv-ufo2` (`UFO2Adapter` + `ufo2_worker.py`), never inside Dracula's Python `3.12` environment and never on Linux/macOS.
+
+**Reason:** UFO²'s `ufo/README.md` specifies Python `3.10 | 3.11` and Windows UIA/Win32/WinCOM APIs. Process isolation preserves Dracula's `>=3.12,<3.13` runtime, enforces `self_target` refusal on Dracula's HUD/approval UI, requires explicit `approval_grant_id` for `delete`/`install`/`spend`/`auth_grant`/`send_external`, and ensures a worker crash or timeout cannot crash Dracula.
+
+**Replaces:** any proposal to import `ufo` directly into `src/jarvis/`.
+
+**Revisit if:** UFO² ships official Python 3.12 support and a documented narrow IPC API.

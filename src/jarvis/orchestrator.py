@@ -470,7 +470,7 @@ class Orchestrator:
                            status="refused", error=verdict.reason)
             await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name,
                                       tier=int(tool.tier), summary=tool.name, args=dict(call.args or {}),
-                                      contract_id=contract_id))
+                                      contract_id=contract_id, engine="dracula_tools"))
             await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0,
                                       error=verdict.reason))
             return self._tool_message(
@@ -499,14 +499,16 @@ class Orchestrator:
             await self._db(self.store.add_audit, **audit, tier=int(tool.tier), decision="refused",
                            decided_by="policy", status="refused", error=str(exc))
             await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name, tier=int(tool.tier),
-                                      summary=tool.name, args=safe_args, contract_id=contract_id))
+                                      summary=tool.name, args=safe_args, contract_id=contract_id,
+                                      engine="dracula_tools"))
             await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0, error=str(exc)))
             return self._tool_message(call, {"error": str(exc), "refused_by_policy": True}, is_error=True)
 
         decision = decide(tool.name, tier, reason, tainted=run.tainted, session_grants=self._session_grants,
                           autonomy=run.autonomy, sensitive=tool.sensitive)
         await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name, tier=int(tier),
-                                  summary=summary, args=safe_args, contract_id=contract_id))
+                                  summary=summary, args=safe_args, contract_id=contract_id,
+                                  engine="dracula_tools"))
         decided_by = "policy"
         if decision.action == "ask":
             verdict, remember = "deny", False

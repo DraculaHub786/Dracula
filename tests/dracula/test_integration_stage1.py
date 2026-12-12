@@ -141,6 +141,7 @@ async def test_orchestrator_tool_dispatch_carries_contract_id(tmp_path) -> None:
     started = [e for e in events if e.get("type") == "tool.start"]
     assert len(started) == 1
     assert started[0]["contract_id"] == opened.id
+    assert started[0]["engine"] == "dracula_tools"
 
 
 def test_ultron_hygiene_url_punctuation_and_schema_meta_stripping() -> None:

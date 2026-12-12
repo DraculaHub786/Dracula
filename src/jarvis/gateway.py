@@ -1037,6 +1037,18 @@ class Hub:
             "vault": sorted((await asyncio.to_thread(self.store.kv, "vault")).keys()),
             "speech": await asyncio.to_thread(speech.catalogue, settings),
             "browser": await self.browser_status(),
+            "specialists": await self.specialists_status(),
+        }
+
+    async def specialists_status(self) -> dict[str, Any]:
+        """Availability of optional isolated specialist workers (Browser Use & UFO²)."""
+        from .dracula.integrations import BrowserUseAdapter, UFO2Adapter
+
+        bu = BrowserUseAdapter()
+        ufo = UFO2Adapter()
+        return {
+            "browser_use": {"installed": bu.worker_python.is_file()},
+            "ufo2": {"installed": host.IS_WINDOWS and ufo.worker_python.is_file()},
         }
 
     async def browser_status(self) -> dict[str, Any]:
