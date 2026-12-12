@@ -334,3 +334,80 @@ def test_t110_t27_and_t105_fixes(tmp_path: Path) -> None:
     spec.loader.exec_module(uninstall)
     host_files = uninstall.default_linux_native_host_files()
     assert any(p.name == "com.dracula.host.json" for p in host_files)
+
+
+@pytest.mark.asyncio
+async def test_dotenv_gemini_aliases_requirements_and_local_zip_setup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import zipfile
+
+    from dracula import config, secrets
+    from dracula.dracula.integrations.models import SpecialistRequest
+
+    # 1. Tracked .env.example & requirement manifests exist
+    for rel in (".env.example", "requirements.txt", "requirements-browser-use.txt", "requirements-ufo2.txt"):
+        p = ROOT / rel
+        assert p.is_file() and p.stat().st_size > 100
+
+    # 2. load_dotenv parses quoted keys, ignores empty values, and never overrides existing env
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment\nEMPTY_KEY=\nTEST_DRACULA_TOKEN=\"secret-from-dotenv\"\nEXISTING_TEST_KEY='ignored'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("TEST_DRACULA_TOKEN", raising=False)
+    monkeypatch.delenv("EMPTY_KEY", raising=False)
+    monkeypatch.setenv("EXISTING_TEST_KEY", "already-set")
+    count = config.load_dotenv(env_file)
+    assert count == 1
+    assert "EMPTY_KEY" not in config.os.environ
+    assert config.os.environ["TEST_DRACULA_TOKEN"] == "secret-from-dotenv"
+    assert config.os.environ["EXISTING_TEST_KEY"] == "already-set"
+
+    # 3. Gemini secret fallback honors GEMINI_API_KEY and redacts it
+    fake_key = "AIzaSyFakeEnvAliasKey987654321"
+    monkeypatch.delenv("JARVIS_KEY_GEMINI", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", fake_key)
+    assert secrets.get_key("gemini") == fake_key
+    assert "[REDACTED]" in secrets.redact(f"err: {fake_key}")
+
+    # 4. BrowserUseAdapter adds local browser_use_root to PYTHONPATH inside isolated worker
+    fake_bu_root = tmp_path / "ext_bu"
+    (fake_bu_root / "browser_use").mkdir(parents=True)
+    (fake_bu_root / "browser_use" / "__init__.py").write_text("LOCAL_FLAG = 'from-external'\n", encoding="utf-8")
+    probe = tmp_path / "probe_bu.py"
+    probe.write_text(
+        "import browser_use, json, sys\n"
+        "req = json.loads(sys.stdin.read())\n"
+        "print(json.dumps({'task_id': req['task_id'], 'engine': 'browser_use', 'status': 'verified', "
+        "'summary': browser_use.LOCAL_FLAG, "
+        "'evidence': [{'type': 'url', 'value': 'https://example.org'}]}))\n",
+        encoding="utf-8",
+    )
+    adapter = _DirectBrowserAdapter(venv_dir=tmp_path, browser_use_root=fake_bu_root, worker_script=probe)
+    req = SpecialistRequest(
+        task_id="bu1", contract_id="c1", objective="check local browser_use",
+        allowed_domains=["example.org"], allowed_effects=["read", "navigate"],
+    )
+    res = await adapter.run_bounded_task(req)
+    assert res.status == "verified" and res.summary == "from-external"
+
+    # 5. setup_local_specialists extracts bundled ZIP structure safely without flattening
+    spec = importlib.util.spec_from_file_location("setup_local_specialists", ROOT / "scripts" / "setup_local_specialists.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["setup_local_specialists"] = mod
+    spec.loader.exec_module(mod)
+
+    fake_zip = tmp_path / "sample.zip"
+    with zipfile.ZipFile(fake_zip, "w") as zf:
+        zf.writestr("sample-main/pkg/__init__.py", "X = 1\n")
+    archive_spec = mod.LocalArchiveSpec(
+        name="sample", zip_name="sample.zip", inner_prefix="sample-main/",
+        dest_dir=tmp_path / "ext_sample", role="test", licence="MIT", installable=True,
+    )
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    out_dir = mod.extract_archive(archive_spec)
+    assert (out_dir / "pkg" / "__init__.py").is_file()

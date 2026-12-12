@@ -1,0 +1,15 @@
+# Browser Use 1.0.12 Isolated Worker Requirements (extracted from local browser-use-main.zip)
+# Install into isolated `.venv-browser-use`, NEVER into Dracula's core Python 3.12 runtime:
+#   uv run python scripts/setup_local_specialists.py --browser-use
+
+browser-harness==0.1.16
+pydantic==2.14.3
+pydantic-ai-slim[openai,anthropic,google]==2.66.0
+google-genai==2.34.0
+genai-prices==0.2.1
+idna==3.20
+pillow==13.0.0
+python-dotenv==1.2.4
+uuid7==0.1.0
+mcp==2.3.0
+-e ./external/browser-use

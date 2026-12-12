@@ -21,6 +21,11 @@ def get_key(provider_id: str) -> str | None:
     env = os.environ.get(_ENV_PREFIX + provider_id.upper())
     if env:
         return _remember(env)
+    if provider_id == "gemini":
+        for alias in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            alt = os.environ.get(alias)
+            if alt:
+                return _remember(alt)
     try:
         return _remember(keyring.get_password(KEYRING_SERVICE, provider_id) or None)
     except KeyringError as exc:

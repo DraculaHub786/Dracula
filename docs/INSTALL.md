@@ -67,31 +67,32 @@ uv run python scripts/uninstall.py
 
 Core Dracula runs cleanly without any optional specialist environments installed. Install them only if you need autonomous multi-page browser research (`Browser Use`) or multi-app Windows UI workflows (`UFO²`):
 
-### Gemini API Key (Core + Browser Use)
+### Gemini API Key & Environment Configuration (`.env`)
 
-Store your Gemini API key in the OS credential store via the HUD (**Settings → Keys → Google Gemini**) or, for local development:
-
-```powershell
-$env:JARVIS_KEY_GEMINI = "<your-gemini-key>"
-```
-
-Dracula selects the model configured in **Settings → Models → Google Gemini** (defaulting to `gemini-2.5-flash`).
-
-### Optional Browser Use (`1.0.12`) Environment (`.venv-browser-use`)
+Copy [`.env.example`](../.env.example) to `.env` (already ignored by Git; generated automatically as a template locally) or save keys in Settings → Keys (Windows Credential Manager / OS keyring):
 
 ```powershell
-uv venv .venv-browser-use --python 3.12
-uv pip install --python .venv-browser-use "browser-use==1.0.12"
-.venv-browser-use\Scripts\python -m playwright install chromium
+# Preferred: OS keyring via HUD Settings -> Keys, OR set in `.env`:
+JARVIS_KEY_GEMINI=<your-gemini-key>
+DRACULA_GEMINI_MODEL=gemini-2.5-flash
 ```
 
-### Optional Microsoft UFO² Environment (`.venv-ufo2`, Windows Only)
+All core dependencies are pinned in `pyproject.toml` and mirrored in `requirements.txt` (`requirements-browser-use.txt` and `requirements-ufo2.txt` pin the isolated specialist environments).
+
+### Unpack & Build Optional Local Specialists (From Bundled ZIPs — No GitHub Clone)
+
+The repository bundles `browser-use-main.zip`, `UFO-main.zip`, `ULTRON-main.zip`, and `01-main.zip`:
 
 ```powershell
-uv venv .venv-ufo2 --python 3.11
-git clone https://github.com/microsoft/UFO.git external/UFO
-uv pip install --python .venv-ufo2 -r external/UFO/requirements.txt
+# 1. Unpack all local ZIPs into external/ (gitignored)
+uv run python scripts/setup_local_specialists.py --extract-only
+
+# 2. Install isolated specialist venvs from local external/browser-use and external/UFO
+uv run python scripts/setup_local_specialists.py --browser-use
+uv run python scripts/setup_local_specialists.py --ufo2        # Windows only (Python 3.11)
 ```
+
+> **Note:** `ULTRON-main` is used as a design reference only (`tools/registry.py`, `policy.py`), and `01-main` is unpacked for offline inspection only (`DEC-012`: rejected due to AGPL-3.0 licence and Python `<3.12`).
 
 ### Troubleshooting Specialists
 

@@ -10,6 +10,33 @@ from typing import Any, Literal
 
 # JARVIS_ROOT lets self-repair run the test-suite against a copy of the package that lives elsewhere.
 ROOT = Path(os.environ.get("JARVIS_ROOT") or Path(__file__).resolve().parents[2])
+
+
+def load_dotenv(path: Path | None = None) -> int:
+    """Populate `os.environ` from a local `.env` file without overwriting existing env vars."""
+    target = path or (ROOT / ".env")
+    if not target.is_file():
+        return 0
+    loaded = 0
+    for raw in target.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[7:].strip()
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+            value = value[1:-1]
+        if key and value and key not in os.environ:
+            os.environ[key] = value
+            loaded += 1
+    return loaded
+
+
+load_dotenv()
+
 DATA_DIR = Path(os.environ.get("JARVIS_DATA_DIR", ROOT / "data"))
 UI_DIST = ROOT / "ui" / "dist"
 DB_PATH = DATA_DIR / "jarvis.db"

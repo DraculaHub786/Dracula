@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 
 from ... import host
 from ...config import ROOT
 from .. import self_target
-from ._worker import cancel_active_worker, run_isolated_worker
+from ._worker import _worker_env, cancel_active_worker, run_isolated_worker
 from .models import SpecialistRequest, SpecialistResult
 
-DEFAULT_VENV = ROOT / ".venv-ufo2"
-DEFAULT_UFO_ROOT = ROOT / "external" / "UFO"
+DEFAULT_VENV = Path(os.environ.get("DRACULA_UFO2_VENV") or (ROOT / ".venv-ufo2"))
+DEFAULT_UFO_ROOT = Path(os.environ.get("DRACULA_UFO2_ROOT") or (ROOT / "external" / "UFO"))
 WORKER_SCRIPT = Path(__file__).resolve().parent / "workers" / "ufo2_worker.py"
 _HIGH_RISK_EFFECTS = frozenset({"delete", "install", "spend", "auth_grant", "send_external"})
 
@@ -53,10 +54,12 @@ class UFO2Adapter:
                 "engine": "ufo2",
                 "detail": f"Isolated UFO² environment not found at {py}.",
             }
+        extra = self.ufo_root if self.ufo_root.is_dir() else None
         proc = await asyncio.create_subprocess_exec(
             str(py), "-c", "import ufo; print('ufo2-ready')",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=_worker_env(extra_pythonpath=extra),
             **host.child_kwargs(),
         )
         out, err = await proc.communicate()

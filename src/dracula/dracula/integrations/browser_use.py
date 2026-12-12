@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any
 
 from ... import host
 from ...config import ROOT
-from ._worker import cancel_active_worker, run_isolated_worker
+from ._worker import _worker_env, cancel_active_worker, run_isolated_worker
 from .models import SpecialistRequest, SpecialistResult
 
-DEFAULT_VENV = ROOT / ".venv-browser-use"
+DEFAULT_VENV = Path(os.environ.get("DRACULA_BROWSER_USE_VENV") or (ROOT / ".venv-browser-use"))
+DEFAULT_BROWSER_USE_ROOT = Path(os.environ.get("DRACULA_BROWSER_USE_ROOT") or (ROOT / "external" / "browser-use"))
 WORKER_SCRIPT = Path(__file__).resolve().parent / "workers" / "browser_use_worker.py"
 _DISALLOWED_BROWSER_EFFECTS = frozenset({"delete", "install", "spend", "auth_grant"})
 
@@ -23,8 +25,14 @@ def _venv_python(venv_dir: Path) -> Path:
 class BrowserUseAdapter:
     """Bounded adapter invoking Browser Use only inside its isolated worker venv."""
 
-    def __init__(self, venv_dir: Path | None = None, worker_script: Path | None = None) -> None:
+    def __init__(
+        self,
+        venv_dir: Path | None = None,
+        browser_use_root: Path | None = None,
+        worker_script: Path | None = None,
+    ) -> None:
         self.venv_dir = venv_dir or DEFAULT_VENV
+        self.browser_use_root = browser_use_root or DEFAULT_BROWSER_USE_ROOT
         self.worker_script = worker_script or WORKER_SCRIPT
 
     @property
@@ -39,10 +47,12 @@ class BrowserUseAdapter:
                 "engine": "browser_use",
                 "detail": f"Isolated environment not found at {py}.",
             }
+        extra = self.browser_use_root if self.browser_use_root.is_dir() else None
         proc = await asyncio.create_subprocess_exec(
             str(py), "-c", "import browser_use; print(getattr(browser_use, '__version__', 'installed'))",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=_worker_env(extra_pythonpath=extra),
             **host.child_kwargs(),
         )
         out, err = await proc.communicate()
@@ -101,5 +111,6 @@ class BrowserUseAdapter:
             self.worker_script,
             request,
             engine="browser_use",
+            extra_pythonpath=self.browser_use_root if self.browser_use_root.is_dir() else None,
             gemini_model=gemini_model,
         )
