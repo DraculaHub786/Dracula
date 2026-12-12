@@ -92,7 +92,7 @@ copied file keeps the PyGPT header comment block at its top.
 | `core/audio/backend/native.py`, `pyaudio.py`, `pygame.py` | `src/jarvis/dracula/voice/backend/` | T2.2 | not yet copied |
 | `provider/audio_input/openai_whisper_local.py` (memory policy only) | `src/jarvis/dracula/voice/whisper_local.py` | T2.1, T2.2 | not yet copied |
 | `core/agent_workflow/workflow.py`, `bridge.py` | `src/jarvis/dracula/orb/events.py` | T4.1 | not yet copied |
-| `windows.spec`, `linux.spec`, `AppImageBuilder.yml`, `snap/snapcraft.yaml`, `bin/*.bat`, `bin/*.sh`, `install.sh`, `install.bat`, `pygpt.desktop` | `packaging/` | T10.5 | not yet copied |
+| `windows.spec`, `linux.spec`, `AppImageBuilder.yml`, `snap/snapcraft.yaml`, `bin/*.bat`, `bin/*.sh`, `install.sh`, `install.bat`, `pygpt.desktop` | `packaging/` (Dracula specs adapted from `windows.spec`/`linux.spec` `add_data_tree` pattern) | T10.5 | reference/adapted |
 | `core/access/voice.py` | reference for the JSON contract only; no code copied | T9.1 | reference |
 
 **Deliberately not copied from PyGPT:** its host role, agent loop, chat UI,

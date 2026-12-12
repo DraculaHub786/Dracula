@@ -12,8 +12,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from cryptography.fernet import Fernet, InvalidToken
+
 from .. import secrets
 from ..config import ROOT
+
+LEARNING_KEY_NAME = "learning_key"
+_ENC_PREFIX = "enc:"
 
 LearningKind = Literal["alias", "correction", "preference", "macro"]
 ApprovalState = Literal["proposed", "approved", "rejected"]
@@ -75,15 +80,43 @@ class LearnedItem:
 
 
 class LearnedStore:
-    """SQLite-backed learned items with proposed/approved/rejected workflow."""
+    """SQLite-backed learned items with Fernet field-level encryption (T10.3) and approval workflow."""
 
-    def __init__(self, db_path: Path | str) -> None:
+    def __init__(self, db_path: Path | str, *, fernet_key: bytes | None = None) -> None:
         if str(db_path) != ":memory:":
             assert_learning_path_safe(Path(db_path))
+        key_bytes = fernet_key if fernet_key is not None else self._load_or_create_keyring_key()
+        self._fernet = Fernet(key_bytes)
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(_SCHEMA)
+
+    @staticmethod
+    def _load_or_create_keyring_key() -> bytes:
+        """Retrieve or create the learning encryption key in the OS credential store (no plaintext fallback)."""
+        existing = secrets.get_key(LEARNING_KEY_NAME)
+        if existing:
+            return existing.encode("ascii")
+        generated = Fernet.generate_key().decode("ascii")
+        secrets.set_key(LEARNING_KEY_NAME, generated)
+        stored = secrets.get_key(LEARNING_KEY_NAME)
+        if stored != generated:
+            raise RuntimeError("Could not persist learning_key in the OS credential store.")
+        return generated.encode("ascii")
+
+    def _enc(self, plaintext: str) -> str:
+        token = self._fernet.encrypt(plaintext.encode("utf-8")).decode("ascii")
+        return f"{_ENC_PREFIX}{token}"
+
+    def _dec(self, stored: str) -> str:
+        if not stored.startswith(_ENC_PREFIX):
+            raise ValueError("Unencrypted learned record encountered when field encryption is required.")
+        token = stored[len(_ENC_PREFIX):].encode("ascii")
+        try:
+            return self._fernet.decrypt(token).decode("utf-8")
+        except InvalidToken as exc:
+            raise ValueError("Failed to decrypt learned item with current learning_key.") from exc
 
     def close(self) -> None:
         with self._lock:
@@ -96,11 +129,13 @@ class LearnedStore:
             raise ValueError("learned key cannot be empty")
         item_id = uuid.uuid4().hex[:16]
         now = _now()
+        enc_key = self._enc(clean_key)
+        enc_val = self._enc(clean_val)
         with self._lock:
             self._db.execute(
                 "INSERT INTO learned_items (id, kind, key, value, status, source, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, 'proposed', ?, ?, ?)",
-                (item_id, kind, clean_key, clean_val, source[:80], now, now),
+                (item_id, kind, enc_key, enc_val, source[:80], now, now),
             )
         return LearnedItem(item_id, kind, clean_key, clean_val, "proposed", source[:80], now, now)
 
@@ -139,14 +174,30 @@ class LearnedStore:
                 f"SELECT * FROM learned_items {where} ORDER BY updated_at DESC",
                 params,
             ).fetchall()
-        return [LearnedItem(**dict(r)) for r in rows]
+        out: list[LearnedItem] = []
+        for r in rows:
+            d = dict(r)
+            d["key"] = self._dec(d["key"])
+            d["value"] = self._dec(d["value"])
+            out.append(LearnedItem(**d))
+        return out
 
     def forget(self, key_or_id: str) -> int:
         needle = key_or_id.strip()
+        needle_lower = needle.lower()
         with self._lock:
+            rows = self._db.execute("SELECT id, key FROM learned_items").fetchall()
+            matched_ids = [
+                row["id"]
+                for row in rows
+                if row["id"] == needle or self._dec(row["key"]).lower() == needle_lower
+            ]
+            if not matched_ids:
+                return 0
+            placeholders = ",".join("?" for _ in matched_ids)
             cur = self._db.execute(
-                "DELETE FROM learned_items WHERE id = ? OR lower(key) = lower(?)",
-                (needle, needle),
+                f"DELETE FROM learned_items WHERE id IN ({placeholders})",
+                matched_ids,
             )
             return cur.rowcount
 

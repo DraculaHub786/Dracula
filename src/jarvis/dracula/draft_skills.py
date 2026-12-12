@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .sandbox import SkillSandboxResult, run_sandboxed_skill
+
 
 @dataclass(frozen=True)
 class DraftedSkill:
@@ -95,3 +97,21 @@ def load_approved_skills(skills_user_dir: Path) -> list[DraftedSkill]:
             signed=str(data.get("signed") or "unsigned"),
         ))
     return loaded
+
+
+def execute_approved_skill(
+    skills_user_dir: Path,
+    name: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    timeout_s: float = 5.0,
+    max_memory_mb: int = 256,
+) -> SkillSandboxResult:
+    """Execute an explicitly approved drafted skill inside the Stage 10 subprocess sandbox."""
+    slug = _safe_slug(name)
+    return run_sandboxed_skill(
+        skills_user_dir / slug,
+        payload,
+        timeout_s=timeout_s,
+        max_memory_mb=max_memory_mb,
+    )

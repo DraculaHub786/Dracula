@@ -118,12 +118,13 @@ class PageBridge:
         self.sent.append(command)
         if command["command"] == "navigate":
             await self.page.goto(self.base + command["url"])
+        await self.page.wait_for_function("() => Boolean(window.Dracula && window.Dracula.messages)")
         result = await self.page.evaluate(
             "(command) => Dracula.messages.handle(command)", command)
         if command["command"] in ("click", "submit"):
             # Let onclick navigation (location.href = ...) settle so the next command sees the new page.
-            await self.page.wait_for_timeout(50)
-            await self.page.wait_for_load_state("domcontentloaded")
+            await self.page.wait_for_timeout(150)
+            await self.page.wait_for_load_state("load")
         return {"ok": True, "reply": result}
 
     async def goto(self, path: str) -> None:

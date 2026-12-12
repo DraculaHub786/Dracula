@@ -21,13 +21,16 @@ from jarvis.policy import Tier
 
 
 def test_t81_learned_items_approval_and_policy_hash_integrity(tmp_path: Path) -> None:
+    from cryptography.fernet import Fernet
+
     before = protected_hashes()
     assert before  # policy.py, contract.py, etc. hashed
 
+    key = Fernet.generate_key()
     with pytest.raises(PermissionError, match="src/"):
-        LearnedStore(SRC_ROOT / "jarvis" / "bad_learned.db")
+        LearnedStore(SRC_ROOT / "jarvis" / "bad_learned.db", fernet_key=key)
 
-    store = LearnedStore(tmp_path / "learned.db")
+    store = LearnedStore(tmp_path / "learned.db", fernet_key=key)
     try:
         item = store.propose("alias", "browser", "Chrome")
         assert item.status == "proposed"

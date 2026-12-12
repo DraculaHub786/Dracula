@@ -103,7 +103,14 @@ _SYSTEM_ROOTS = system_roots_for()
 def canonical(path: str) -> Path:
     """Expand and resolve a user/model supplied path before any policy check (SEC-7)."""
     expanded = os.path.expandvars(os.path.expanduser(path.strip().strip('"')))
-    return Path(expanded).resolve(strict=False)
+    p = Path(expanded)
+    try:
+        return p.resolve(strict=False)
+    except (OSError, ValueError):
+        try:
+            return Path(os.path.abspath(os.path.normpath(expanded)))
+        except (OSError, ValueError):
+            return p
 
 
 def is_sensitive_path(path: Path) -> bool:

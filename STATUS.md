@@ -14,9 +14,9 @@
 
 Next action (2026-12-12):
 
-1. **Next build stage:** **Stage 10 (`T10.1`–`T10.8` hardening, trim, release)** (`docs/plan/initial task.md`), updating `STATUS.md` / `README.md` and pushing cleanly (`T10.1`–`T10.5` first, then `T10.6` mechanical package rename, then `T10.7`–`T10.8`).
-2. **Stage 9 (`T9.1`–`T9.4`):** Verified on Windows (`1836 passed, 24 skipped`, `ruff` clean); live Linux desktop check remains unavailable on Windows 11.
-3. **Human checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), Stage 6 (live Linux X11/Wayland host), `T7.1`–`T7.3` physical/audio checks, `T0.3` upstream licence issue.
+1. **Next build task:** **T10.6** (mechanical package rename `jarvis` -> `dracula`), followed by **T10.7** (security checklist & licence review) and **T10.8** (skill expansion per SPEC §7.2).
+2. **Stage 10 (`T10.1`–`T10.5`):** Verified on Windows (`1841 passed, 24 skipped`, `ruff` clean); clean VM installer run remains manual (`unavailable`).
+3. **Human checks still open:** Stage 4 (`scripts/orb_live_check.py`, approval card click), Stage 5 (`T5.5` Chrome onboarding pairing, `T5.9` live Kimi/Google login), Stage 6 (live Linux X11/Wayland host), `T7.1`–`T7.3` physical/audio checks, `T10.5` clean Windows/Ubuntu VM install, `T0.3` upstream licence issue.
 
 T4.4 built the window that hosts the orb and the approval card, and it is wired end to end and **measured drawing on this machine**: captured with `PrintWindow`, the window shows a blank frame when hidden, a real orb when listening, and a red one on a fault. What remains unproven is not the pixels but the *person* — nobody has watched it react to a spoken command with their own eyes.
 
@@ -1166,18 +1166,18 @@ down with two people and run the recorder.
 
 | Task | State | Evidence | Windows | Linux |
 |---|---|---|---|---|
-| T10.1 Sandbox for drafted and user skills | not started | | | |
-| T10.2 Dependency trim | not started | | | |
-| T10.3 Field-level encryption for learned data | not started | | | |
-| T10.4 Fuzz tests on contract builder and policy | not started | | | |
-| T10.5 Installers, signing, clean uninstall | not started | | | |
+| T10.1 Sandbox for drafted and user skills | **verified** | `src/jarvis/dracula/sandbox.py` (`run_sandboxed_skill` with `python -I`, stripped env, POSIX `RLIMIT_AS`/`RLIMIT_CPU`/`RLIMIT_NOFILE`, wall timeout + process-tree kill) & `execute_approved_skill` in `draft_skills.py`. `test_t101_sandbox_kills_runaway_skill_and_blocks_unapproved` verifies runaway skill kill, unapproved refusal, and `JARVIS_KEY_*` isolation. | **passed** | not run |
+| T10.2 Dependency trim | **verified** | Moved `openwakeword`, `easyocr`, `nvidia-riva-client`, and `python-telegram-bot` to `[project.optional-dependencies]` (`wake`, `ocr`, `cloud-speech`, `telegram`, `all`) and added direct `cryptography>=43.0` dependency in `pyproject.toml`. Measured `.venv/Lib/site-packages`: `1322.7 MB` before trim (`torch` `457 MB`, `cv2` `125 MB`, `scipy` `93 MB`, `easyocr` `14 MB`, `openwakeword` `0 MB` — ~`689 MB` optional); `import jarvis, jarvis.dracula`: `247.5 ms` before -> `300.6 ms` after; `uv pip compile pyproject.toml --python-platform x86_64-unknown-linux-gnu --python-version 3.12` resolves core cleanly (`267` output lines, unblocking Linux `uv sync`). Full suite: **1841 passed, 24 skipped**. | **passed** | `uv pip compile` passed |
+| T10.3 Field-level encryption for learned data | **verified** | `src/jarvis/dracula/learning.py` encrypts `key` and `value` fields at rest using `Fernet` with `learning_key` stored in the OS keyring (`secrets.get_key`/`set_key`, no plaintext fallback). `test_t103_learned_store_encrypts_fields_on_disk` inspects raw SQLite file bytes and verifies zero plaintext, wrong-key failure, and broken-keyring refusal. | **passed** | not run |
+| T10.4 Fuzz tests on contract builder and policy | **verified** | Fixed `policy.canonical` Windows `WinError 1113` crash caught by fuzzing arbitrary RTL/Devanagari paths; `test_t104_fuzz_contract_builder_and_policy` executes 300 seeded Unicode/control/injection iterations across `build_contract`, `gate.check`, `normalise_web_url`, `classify_shell`, `shell_refusal`, `canonical`, `is_sensitive_path`, and `is_system_path`. | **passed** | not run |
+| T10.5 Installers, signing, clean uninstall | **unit-tested only** | `packaging/{windows.spec,linux.spec,build_windows.ps1,build_linux.sh}`, `scripts/uninstall.py` (`--dry-run` / `--purge-keys`), and `docs/INSTALL.md` written and unit-tested in `test_t105_packaging_docs_and_clean_uninstall`. Clean install on fresh Windows and Ubuntu VMs remains manual (**unavailable** here). | **unit-tested** | not run |
 | T10.6 Rename package `jarvis` to `dracula` | not started | | | |
 | T10.7 Security checklist, licence review, status audit | not started | | | |
 | T10.8 Skill expansion | not started | | | |
 
 ## Blocked
 
-1. **Linux dependency install (blocks T0.6's "green on both").** `uv sync` cannot succeed on Linux while `openwakeword` depends on `tflite-runtime`, which has no cp312 wheel (newest: cp311). The `linux-portable` CI job works around this with `requirements-ci-linux.txt`, but the workaround is not a fix. A real resolution belongs to T10.2 (dependency trim): either drop `openwakeword` in favour of the ONNX models the project already uses, or make it an optional extra installed only on Windows and macOS. Recorded now because it changes what "Linux support" can mean until it is resolved.
+1. **Resolved in T10.2 for core installs:** moving `openwakeword` to optional extra `wake` (`pyproject.toml`) allows `uv pip compile ... --python-platform x86_64-unknown-linux-gnu` to resolve core cleanly without `tflite-runtime`. Adding `[project.optional-dependencies] wake` remains Windows/macOS-only until an ONNX-only wake path replaces `openwakeword`.
 
 ## Open questions
 

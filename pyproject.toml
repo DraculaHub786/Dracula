@@ -20,21 +20,24 @@ dependencies = [
     "playwright>=1.49",
     "mcp>=1.2",
     "send2trash>=1.8",
-    "openwakeword>=0.6",
+    "cryptography>=43.0",
     "sounddevice>=0.5",
     "onnxruntime>=1.20",
     "faster-whisper>=1.1",
     "edge-tts>=6.1",
-    "python-telegram-bot>=22.0",
     "mss>=9.0",
-    "easyocr>=1.7",
-    "nvidia-riva-client>=2.19",
-    # T0.7: the Linux portable test environment installs these explicitly. Pillow and
-    # numpy are already transitive (easyocr); av decodes the speech corpus.
+    # T0.7: the Linux portable test environment installs these explicitly; av decodes the speech corpus.
     "numpy>=1.26",
     "pillow>=10.0",
     "av>=14.0",
 ]
+
+[project.optional-dependencies]
+wake = ["openwakeword>=0.6"]
+ocr = ["easyocr>=1.7"]
+cloud-speech = ["nvidia-riva-client>=2.19"]
+telegram = ["python-telegram-bot>=22.0"]
+all = ["openwakeword>=0.6", "easyocr>=1.7", "nvidia-riva-client>=2.19", "python-telegram-bot>=22.0"]
 
 [project.scripts]
 jarvis = "jarvis.__main__:main"
