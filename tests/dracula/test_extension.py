@@ -19,6 +19,8 @@ fake would let a wrong classifier look right. Chromium is already a dependency f
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -303,10 +305,11 @@ async def launch_installed_chromium(driver):
     download stays as a fallback so the test runs on a bare machine - but the label is printed,
     because "passed on a different browser" is worth knowing when a DOM quirk is the suspect.
     """
+    args = ["--no-sandbox"] if (sys.platform.startswith("linux") and os.environ.get("CI")) else []
     attempts = [
         ("msedge", {"channel": "msedge"}),
         ("chrome", {"channel": "chrome"}),
-        ("bundled chromium", {}),
+        ("bundled chromium", {"args": args} if args else {}),
     ]
     last: Exception | None = None
     for label, options in attempts:

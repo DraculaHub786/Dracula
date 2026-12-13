@@ -90,7 +90,7 @@ def _webview() -> Result:
 
 def _keystore() -> Result:
     import keyring
-    from keyring.errors import InitError, NoKeyringError
+    from keyring.errors import KeyringError
 
     backend = type(keyring.get_keyring()).__name__
     try:
@@ -100,7 +100,7 @@ def _keystore() -> Result:
                 return FAIL, f"{backend}: a saved value did not read back"
         finally:
             keyring.delete_password("jarvis-doctor", "probe")
-    except (NoKeyringError, InitError):
+    except KeyringError:
         return WARN, f"{backend}: no active OS keyring service; set GEMINI_API_KEY in .env or start SecretService"
     return OK, f"{backend} stores and returns keys"
 

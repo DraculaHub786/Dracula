@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -98,7 +100,8 @@ async def test_kimi_likho_types_verifies_and_asks_send_without_submitting() -> N
     try:
         async with async_playwright() as driver:
             browser = None
-            for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+            ci_args = {"args": ["--no-sandbox"]} if (sys.platform.startswith("linux") and os.environ.get("CI")) else {}
+            for options in ({"channel": "msedge"}, {"channel": "chrome"}, ci_args):
                 try:
                     browser = await driver.chromium.launch(**options)
                     break
@@ -160,7 +163,8 @@ async def test_kimi_likho_aur_bhejo_verifies_and_submits() -> None:
     try:
         async with async_playwright() as driver:
             browser = None
-            for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+            ci_args = {"args": ["--no-sandbox"]} if (sys.platform.startswith("linux") and os.environ.get("CI")) else {}
+            for options in ({"channel": "msedge"}, {"channel": "chrome"}, ci_args):
                 try:
                     browser = await driver.chromium.launch(**options)
                     break
@@ -212,7 +216,8 @@ async def test_verbatim_hindi_edit_commands_and_follow_up_bhejo() -> None:
     try:
         async with async_playwright() as driver:
             browser = None
-            for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+            ci_args = {"args": ["--no-sandbox"]} if (sys.platform.startswith("linux") and os.environ.get("CI")) else {}
+            for options in ({"channel": "msedge"}, {"channel": "chrome"}, ci_args):
                 try:
                     browser = await driver.chromium.launch(**options)
                     break

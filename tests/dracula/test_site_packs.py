@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -55,7 +57,8 @@ async def _resolve_in_browser(fixture: str, strategies: dict) -> dict:
     async with async_playwright() as driver:
         browser = None
         last = None
-        for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+        ci_args = {"args": ["--no-sandbox"]} if (sys.platform.startswith("linux") and os.environ.get("CI")) else {}
+        for options in ({"channel": "msedge"}, {"channel": "chrome"}, ci_args):
             try:
                 browser = await driver.chromium.launch(**options)
                 break

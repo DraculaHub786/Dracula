@@ -140,7 +140,7 @@ def test_c10_obsolete_root_stubs_removed() -> None:
 def test_c09_doctor_warns_instead_of_failing_on_headless_audio_keyring(monkeypatch: pytest.MonkeyPatch) -> None:
     import keyring
     import sounddevice
-    from keyring.errors import NoKeyringError
+    from keyring.errors import KeyringLocked, NoKeyringError
 
     from dracula import doctor
 
@@ -148,9 +148,10 @@ def test_c09_doctor_warns_instead_of_failing_on_headless_audio_keyring(monkeypat
         pass
 
     monkeypatch.setattr(keyring, "get_keyring", lambda: _FailKeyring())
-    monkeypatch.setattr(keyring, "set_password", lambda *a: (_ for _ in ()).throw(NoKeyringError("none")))
-    status, detail = doctor._keystore()
-    assert status == doctor.WARN and "keyring" in detail.lower()
+    for exc_cls in (NoKeyringError, KeyringLocked):
+        monkeypatch.setattr(keyring, "set_password", lambda *a, _c=exc_cls: (_ for _ in ()).throw(_c("none")))
+        status, detail = doctor._keystore()
+        assert status == doctor.WARN and "keyring" in detail.lower()
 
     monkeypatch.setattr(sounddevice, "query_devices", lambda: (_ for _ in ()).throw(sounddevice.PortAudioError("no ALSA")))
     mic_status, mic_detail = doctor._microphone()

@@ -60,17 +60,23 @@ def _run(
     text_in: str | None = None,
     timeout: float = 15.0,
 ) -> subprocess.CompletedProcess[str]:
+    quiet = bool(text_in is not None and argv and Path(argv[0]).name in {"xclip", "xsel", "wl-copy"})
+    io_kwargs: dict[str, Any] = (
+        {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        if quiet
+        else {"capture_output": True}
+    )
     try:
         return subprocess.run(
             argv,
             input=text_in,
-            capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
             check=False,
             stdin=subprocess.DEVNULL if text_in is None else None,
+            **io_kwargs,
         )
     except FileNotFoundError as exc:
         raise ToolError(f"{Path(argv[0]).name} is not installed on this Linux system.") from exc

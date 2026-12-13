@@ -16,6 +16,8 @@ and the chosen account.
 from __future__ import annotations
 
 import json
+import os
+import sys
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -175,7 +177,8 @@ async def drive(base: str, *, method: str = "Google", account: str = "2",
 
     async with async_playwright() as driver:
         browser = None
-        for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+        ci_args = {"args": ["--no-sandbox"]} if (sys.platform.startswith("linux") and os.environ.get("CI")) else {}
+        for options in ({"channel": "msedge"}, {"channel": "chrome"}, ci_args):
             try:
                 browser = await driver.chromium.launch(**options)
                 break
@@ -266,7 +269,8 @@ async def test_a_page_without_a_login_wall_is_ready_without_prompts() -> None:
 
         async with async_playwright() as driver:
             browser = None
-            for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+            ci_args = {"args": ["--no-sandbox"]} if (sys.platform.startswith("linux") and os.environ.get("CI")) else {}
+            for options in ({"channel": "msedge"}, {"channel": "chrome"}, ci_args):
                 try:
                     browser = await driver.chromium.launch(**options)
                     break
@@ -330,7 +334,8 @@ async def test_captcha_or_passkey_triggers_handoff_without_typing() -> None:
     try:
         async with async_playwright() as driver:
             browser = None
-            for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+            ci_args = {"args": ["--no-sandbox"]} if (sys.platform.startswith("linux") and os.environ.get("CI")) else {}
+            for options in ({"channel": "msedge"}, {"channel": "chrome"}, ci_args):
                 try:
                     browser = await driver.chromium.launch(**options)
                     break
