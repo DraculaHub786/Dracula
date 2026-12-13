@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from dracula.dracula.browser import pairing
+from dracula.core.browser import pairing
 
 
 def test_a_nonce_is_long_random_and_url_safe() -> None:

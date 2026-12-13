@@ -20,8 +20,8 @@ import time
 import pytest
 
 from dracula import tools
-from dracula.dracula import build_contract
-from dracula.dracula.gate import check
+from dracula.core import build_contract
+from dracula.core.gate import check
 from dracula.policy import Tier, decide
 
 # -- T1.4: taint and contract are independent, and both must pass ----------------------------
@@ -80,7 +80,7 @@ def test_the_gate_has_no_taint_input_at_all():
     """
     import inspect
 
-    from dracula.dracula import gate
+    from dracula.core import gate
 
     params = set(inspect.signature(gate.check).parameters)
     assert params == {"contract", "tool_name", "tool_effects"}, params
@@ -148,7 +148,7 @@ async def test_run_bounded_stops_a_tool_that_swallows_cancellation():
     `CancelledError` and returns instead of re-raising, so a tool can defeat its own timeout.
     `run_bounded` keeps the task reference and reports the timeout regardless.
     """
-    from dracula.dracula.execute import ToolTimeout, run_bounded
+    from dracula.core.execute import ToolTimeout, run_bounded
 
     finished = False
 
@@ -188,7 +188,7 @@ async def test_wait_for_alone_would_not_have_stopped_it():
 
 
 async def test_run_bounded_returns_normally_when_the_tool_finishes_in_time():
-    from dracula.dracula.execute import run_bounded
+    from dracula.core.execute import run_bounded
 
     async def quick() -> str:
         return "done"
@@ -197,7 +197,7 @@ async def test_run_bounded_returns_normally_when_the_tool_finishes_in_time():
 
 
 async def test_run_bounded_propagates_a_tool_error():
-    from dracula.dracula.execute import run_bounded
+    from dracula.core.execute import run_bounded
 
     async def boom() -> str:
         raise ValueError("tool bug")

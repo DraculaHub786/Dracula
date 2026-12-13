@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from dracula import tools
-from dracula.dracula.effects import ALWAYS_CONFIRM, EFFECTS
+from dracula.core.effects import ALWAYS_CONFIRM, EFFECTS
 from dracula.tools.registry import audited_tools
 
 

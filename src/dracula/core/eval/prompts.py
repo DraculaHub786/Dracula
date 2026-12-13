@@ -26,7 +26,7 @@ import yaml
 
 from .. import nlu
 
-# .../src/dracula/dracula/eval/prompts.py -> parents[4] is the repository root.
+# .../src/dracula/core/eval/prompts.py -> parents[4] is the repository root.
 PROMPTS = Path(__file__).resolve().parents[4] / "eval" / "prompts.yaml"
 
 

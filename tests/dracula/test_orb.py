@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 from PIL import Image
 
-from dracula.dracula.orb import controller, motion, position, render, spec
+from dracula.core.orb import controller, motion, position, render, spec
 
 ALL_STATES = tuple(spec.LOOKS)
 
@@ -138,7 +138,7 @@ def test_every_state_has_a_non_colour_cue() -> None:
 
 
 def test_compose_returns_png_bytes() -> None:
-    from dracula.dracula.orb import compose
+    from dracula.core.orb import compose
 
     data = compose("thinking", 0.2)
     assert data[:8] == b"\x89PNG\r\n\x1a\n"

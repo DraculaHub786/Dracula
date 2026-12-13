@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from dracula import tools
-from dracula.dracula import nlu
-from dracula.dracula.caps import CONSTITUTION_RULES, RunBudget
-from dracula.dracula.contract import build_contract
-from dracula.dracula.gate import check
-from dracula.dracula.injection import Channel, channel_for, scan_extension_snapshot
+from dracula.core import nlu
+from dracula.core.caps import CONSTITUTION_RULES, RunBudget
+from dracula.core.contract import build_contract
+from dracula.core.gate import check
+from dracula.core.injection import Channel, channel_for, scan_extension_snapshot
 from dracula.orchestrator import Orchestrator, Run
 from dracula.providers.base import Completion, ProviderError, ToolCall
 from dracula.providers.router import Route, Router

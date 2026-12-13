@@ -1,4 +1,4 @@
-# path: src/dracula/dracula/browser/scope.py
+# path: src/dracula/core/browser/scope.py
 """T5.3: from the user's contract to the scope every extension command carries.
 
 `extension/scope.js` decides what the browser will accept. It cannot decide anything until the core

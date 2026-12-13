@@ -16,7 +16,7 @@ import asyncio
 import pytest
 
 from dracula import __main__ as entry
-from dracula.dracula.orb import window
+from dracula.core.orb import window
 from dracula.gateway import Hub
 from dracula.store import Store
 
@@ -331,7 +331,7 @@ def _approval(approval_id: str = "a1") -> dict:
 
 
 def _approval_card():
-    from dracula.dracula.orb.card import from_request
+    from dracula.core.orb.card import from_request
 
     return from_request(_approval())
 

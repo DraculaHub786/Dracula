@@ -18,11 +18,11 @@ from pydantic import ValidationError
 
 from . import host, secrets, tools
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
-from .dracula import nlu
-from .dracula.caps import DEFAULT_MAX_TOKENS, DEFAULT_MAX_WALL_S, RunBudget
-from .dracula.execute import ToolTimeout, run_bounded
-from .dracula.gate import ContractGate
-from .dracula.integrations import (
+from .core import nlu
+from .core.caps import DEFAULT_MAX_TOKENS, DEFAULT_MAX_WALL_S, RunBudget
+from .core.execute import ToolTimeout, run_bounded
+from .core.gate import ContractGate
+from .core.integrations import (
     BrowserUseAdapter,
     Engine,
     RouteDecision,
@@ -687,7 +687,7 @@ class Orchestrator:
         refusal decision belongs to the contract and to the policy tiers. A scanner in the
         decision path would be a scanner an attacker could learn to steer.
         """
-        from .dracula import injection
+        from .core import injection
 
         channel = injection.channel_for(tool_name)
         text = result if isinstance(result, str) else json.dumps(result, default=str, ensure_ascii=False)

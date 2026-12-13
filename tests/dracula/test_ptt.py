@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from dracula.dracula import keystate, ptt
+from dracula.core import keystate, ptt
 
 # -- the state machine ----------------------------------------------------------------------------
 

@@ -39,8 +39,8 @@ from typing import Any
 
 import pytest
 
-from dracula.dracula.browser import native_host
-from dracula.dracula.browser.bridge import (
+from dracula.core.browser import native_host
+from dracula.core.browser.bridge import (
     MAX_FRAME_BYTES,
     Bridge,
     FrameError,
@@ -442,7 +442,7 @@ def test_stdout_carries_only_frames() -> None:
 
 def test_the_registered_origin_names_the_extension_the_manifest_creates() -> None:
     """A registration for the wrong ID is a host Chrome refuses to launch, with no useful error."""
-    from dracula.dracula.browser import register
+    from dracula.core.browser import register
 
     data = register.manifest()
     assert data["allowed_origins"] == [f"chrome-extension://{register.EXTENSION_ID}/"]
@@ -452,16 +452,16 @@ def test_the_registered_origin_names_the_extension_the_manifest_creates() -> Non
 
 def test_the_registration_launches_the_host_module() -> None:
     """`path` plus `args` is what Chrome runs; if the module name is wrong nothing starts at all."""
-    from dracula.dracula.browser import register
+    from dracula.core.browser import register
 
     data = register.manifest()
-    assert data["args"] == ["-m", "dracula.dracula.browser.native_host"]
+    assert data["args"] == ["-m", "dracula.core.browser.native_host"]
     assert Path(data["path"]).name.lower() != "pythonw.exe", "pythonw has no stdout to write frames to"
 
 
 def test_the_extension_id_agrees_with_the_shipped_manifest() -> None:
     """Three files name this ID and Chrome enforces one of them; they must not disagree."""
-    from dracula.dracula.browser import register
+    from dracula.core.browser import register
 
     manifest_file = Path(__file__).resolve().parents[2] / "extension" / "manifest.json"
     extension_key = json.loads(manifest_file.read_text(encoding="utf-8"))["key"]
@@ -476,7 +476,7 @@ def test_the_extension_id_agrees_with_the_shipped_manifest() -> None:
 
 def test_the_host_name_agrees_with_the_worker_and_the_registration() -> None:
     """One name in three files: the worker asks for it, the registration defines it, the host confirms it."""
-    from dracula.dracula.browser import register
+    from dracula.core.browser import register
 
     background = (Path(__file__).resolve().parents[2] / "extension" / "background.js").read_text(
         encoding="utf-8")

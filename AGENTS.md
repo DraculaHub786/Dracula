@@ -119,7 +119,7 @@ Repeat for every task in `docs/plan/initial task.md`:
 
 | Topic | Rule |
 |---|---|
-| New Python code | `src/dracula/dracula/` (remaining modules live in `src/dracula/`, with Phase C1 flattening `dracula/dracula/`). |
+| New Python code | `src/dracula/core/` (remaining modules live in `src/dracula/`, with Phase C1 flattening `dracula/core/`). |
 | Language packs | `packs/*.yaml`. Packs are data. Marathi and Bhojpuri carry `status: beta` and need a native-speaker review before they are called supported. |
 | Chrome extension | `extension/` |
 | Tests | `tests/dracula/`. Platform-specific tests carry explicit skip markers. |

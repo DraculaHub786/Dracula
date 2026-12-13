@@ -17,7 +17,7 @@ import pytest
 import dracula
 from dracula import __main__ as cli
 from dracula.config import ROOT
-from dracula.dracula.integrations import BrowserUseAdapter, UFO2Adapter
+from dracula.core.integrations import BrowserUseAdapter, UFO2Adapter
 from dracula.tools import computer, music_tools, weather_tools, youtube_tools
 from dracula.tools.registry import ToolError
 

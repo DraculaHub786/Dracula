@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dracula.dracula.orb import window as orb_window
+from dracula.core.orb import window as orb_window
 
 
 def test_the_page_paints_the_color_key_rather_than_transparent():
@@ -42,8 +42,8 @@ def test_the_key_is_a_colour_the_orb_never_draws():
 
     from PIL import Image
 
-    from dracula.dracula.orb import compose
-    from dracula.dracula.orb.spec import LOOKS
+    from dracula.core.orb import compose
+    from dracula.core.orb.spec import LOOKS
 
     key = tuple(int(orb_window.TRANSPARENCY_KEY_RGB[i:i + 2], 16) for i in (1, 3, 5))
     for state in LOOKS:

@@ -14,9 +14,9 @@ import pytest
 
 from dracula import host
 from dracula.config import ROOT
-from dracula.dracula import nlu, self_target
-from dracula.dracula.integrations import BrowserUseAdapter, UFO2Adapter
-from dracula.dracula.integrations.workers import browser_use_worker, ufo2_worker
+from dracula.core import nlu, self_target
+from dracula.core.integrations import BrowserUseAdapter, UFO2Adapter
+from dracula.core.integrations.workers import browser_use_worker, ufo2_worker
 from dracula.gateway import Hub
 from dracula.orchestrator import Orchestrator
 from dracula.providers.base import Completion, ToolCall
@@ -344,7 +344,7 @@ async def test_dotenv_gemini_aliases_requirements_and_local_zip_setup(
     import zipfile
 
     from dracula import config, secrets
-    from dracula.dracula.integrations.models import SpecialistRequest
+    from dracula.core.integrations.models import SpecialistRequest
 
     # 1. Tracked .env.example & requirement manifests exist
     for rel in (".env.example", "requirements.txt", "requirements-browser-use.txt", "requirements-ufo2.txt"):

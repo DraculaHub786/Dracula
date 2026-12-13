@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..dracula import self_target
+from ..core import self_target
 from ..errors import ToolError
 
 WAYLAND_DEGRADED_NOTE = (

@@ -29,7 +29,7 @@ import httpx2 as httpx
 
 from . import secrets
 from .config import all_specs
-from .dracula import languages as lang
+from .core import languages as lang
 
 log = logging.getLogger(__name__)
 
@@ -558,7 +558,7 @@ def play(wav: bytes) -> None:
 
 def _levels_for(wav: bytes) -> list[float]:
     """The envelope of this clip, or [] if it cannot be read (playback still goes ahead)."""
-    from .dracula import levels as levels_mod
+    from .core import levels as levels_mod
 
     try:
         return levels_mod.envelope(wav)

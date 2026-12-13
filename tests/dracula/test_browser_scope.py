@@ -12,9 +12,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dracula.dracula.browser.aliases import Site
-from dracula.dracula.browser.scope import Extension, ScopeError, scope_for
-from dracula.dracula.contract import TaskContract
+from dracula.core.browser.aliases import Site
+from dracula.core.browser.scope import Extension, ScopeError, scope_for
+from dracula.core.contract import TaskContract
 
 
 def contract(*, effects: set[str], domains: set[str] | None = None) -> TaskContract:

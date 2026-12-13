@@ -24,7 +24,7 @@ from typing import Any
 
 import yaml
 
-# .../src/dracula/dracula/nlu/pack.py -> parents[4] is the repository root.
+# .../src/dracula/core/nlu/pack.py -> parents[4] is the repository root.
 PACKS_DIR = Path(__file__).resolve().parents[4] / "packs"
 
 # What a slot can be. `text` covers app names, sites, searches and dictated text: at parse

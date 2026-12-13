@@ -1,4 +1,4 @@
-# path: src/dracula/dracula/browser/register.py
+# path: src/dracula/core/browser/register.py
 """Register the native host with Chrome, per OS (T5.2).
 
 **What "registering" means to Chrome.** Chrome will not launch an arbitrary program. It reads a JSON
@@ -41,7 +41,7 @@ HOST_NAME = "com.dracula.host"
 EXTENSION_ID = "eofgcfgmejamhjocbnmcohokngkdmkol"
 
 # The packaged entry point. `-m` rather than a path so it works from a wheel and from a checkout.
-ENTRY_MODULE = "dracula.dracula.browser.native_host"
+ENTRY_MODULE = "dracula.core.browser.native_host"
 
 
 def interpreter() -> str:
@@ -196,7 +196,7 @@ def status() -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`python -m dracula.dracula.browser.register [status|register|unregister]`."""
+    """`python -m dracula.core.browser.register [status|register|unregister]`."""
     action = (argv or sys.argv[1:] or ["status"])[0]
     if action == "register":
         print(register())

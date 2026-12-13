@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import pytest
 
-from dracula.dracula.orb import card as card_mod
-from dracula.dracula.orb import card_actions, card_render
-from dracula.dracula.orb.card import ApprovalCard, from_request
-from dracula.dracula.orb.controller import OrbController
+from dracula.core.orb import card as card_mod
+from dracula.core.orb import card_actions, card_render
+from dracula.core.orb.card import ApprovalCard, from_request
+from dracula.core.orb.controller import OrbController
 
 REQUEST = {
     "type": "approval.request",
@@ -228,7 +228,7 @@ class TestTheCardIsReachable:
     """A card nothing can ask for is dead code, so the package entry point is exercised."""
 
     def test_compose_card_returns_png_bytes_the_webview_can_show(self):
-        from dracula.dracula import orb
+        from dracula.core import orb
 
         payload = orb.compose_card(ApprovalCard(approval_id="a", tool="t", summary="s"))
         assert payload.startswith(b"\x89PNG\r\n\x1a\n")
@@ -238,7 +238,7 @@ class TestTheCardIsReachable:
         # that the new names are still modules, not bound functions.
         import types
 
-        from dracula.dracula import orb
+        from dracula.core import orb
 
         for name in ("card", "card_actions", "card_render"):
             assert isinstance(getattr(orb, name), types.ModuleType), name

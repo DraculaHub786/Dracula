@@ -6,7 +6,7 @@ work order names, and it is deliberately thin: it parses arguments, calls `harne
 rules, the intent comparison - lives here, where a test can reach it without a microphone or a
 model.
 
-    from dracula.dracula import eval as evals
+    from dracula.core import eval as evals
     report = evals.run(evals.load_corpus(), model="base")
     print(evals.format_report(report))
 """

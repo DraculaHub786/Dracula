@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from dracula.dracula.browser import profiles
+from dracula.core.browser import profiles
 
 
 def _root(tmp_path: Path, cache: dict, folders: tuple[str, ...] = (), last_used: str | None = None) -> Path:

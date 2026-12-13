@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 
 from dracula.config import ROOT
-from dracula.dracula.contract import build_contract
-from dracula.dracula.gate import check as check_gate
-from dracula.dracula.nlu import Engine, load_all
-from dracula.dracula.skill_verify import verify_skill_manifest, verify_skill_output
+from dracula.core.contract import build_contract
+from dracula.core.gate import check as check_gate
+from dracula.core.nlu import Engine, load_all
+from dracula.core.skill_verify import verify_skill_manifest, verify_skill_output
 from dracula.tools import (
     dev_tools,
     note_tools,

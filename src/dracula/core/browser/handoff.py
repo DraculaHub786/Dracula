@@ -1,4 +1,4 @@
-# path: src/dracula/dracula/browser/handoff.py
+# path: src/dracula/core/browser/handoff.py
 """T5.7: the login wall, handed to the person at exactly the right moment.
 
 The plan's §10.2 state machine:

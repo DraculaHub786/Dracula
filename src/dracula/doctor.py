@@ -270,16 +270,16 @@ def _browser_extension() -> Result:
     on Linux the config directory). `register.status()` owns that knowledge so this check and the
     `register` command cannot disagree about what "registered" means.
     """
-    from .dracula.browser import register
+    from .core.browser import register
 
     status = register.status()
     if not (status["registered"] and status["present"]):
         if status["present"] and not status["registered"]:
-            return WARN, "the host manifest exists but Chrome is not pointed at it - run: python -m dracula.dracula.browser.register register"
+            return WARN, "the host manifest exists but Chrome is not pointed at it - run: python -m dracula.core.browser.register register"
         return WARN, ("the browser extension is not set up. Load extension/ as an unpacked extension in "
-                      "Chrome, then run: python -m dracula.dracula.browser.register register")
+                      "Chrome, then run: python -m dracula.core.browser.register register")
     from .config import DATA_DIR
-    from .dracula.browser.pairing import PairingStore
+    from .core.browser.pairing import PairingStore
 
     paired = PairingStore(DATA_DIR / "pairings.json").mapping()
     if not paired:

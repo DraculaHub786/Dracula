@@ -1,4 +1,4 @@
-# path: src/dracula/dracula/browser/pairing.py
+# path: src/dracula/core/browser/pairing.py
 """T5.4: which browser profile an extension instance belongs to, proved with a one-time nonce.
 
 **The problem.** The extension lives inside a Chrome profile. The core needs to know which profile,

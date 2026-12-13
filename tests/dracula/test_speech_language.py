@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from dracula import speech
-from dracula.dracula import languages as lang
+from dracula.core import languages as lang
 
 
 class RecordingResponse:

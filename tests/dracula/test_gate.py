@@ -17,9 +17,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from dracula import tools
-from dracula.dracula import ParsedIntent, build_contract
-from dracula.dracula.contract import RESTRICTED_TOOLS
-from dracula.dracula.gate import ContractGate, Verdict, check
+from dracula.core import ParsedIntent, build_contract
+from dracula.core.contract import RESTRICTED_TOOLS
+from dracula.core.gate import ContractGate, Verdict, check
 
 
 def effects(name: str) -> frozenset[str]:

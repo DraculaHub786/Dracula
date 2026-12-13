@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from dracula.dracula.browser import launch, pairing, profiles
+from dracula.core.browser import launch, pairing, profiles
 from dracula.gateway import Hub
 
 
@@ -209,7 +209,7 @@ async def test_doctor_reports_registration_and_pairing(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from dracula.doctor import OK, WARN, _browser_extension
 
-    monkeypatch.setattr("dracula.dracula.browser.register.status", lambda: {
+    monkeypatch.setattr("dracula.core.browser.register.status", lambda: {
         "host": "com.dracula.host", "registered": False, "present": False,
         "extension_id": "eofgcfgmejamhjocbnmcohokngkdmkol", "detail": "no registry entry"})
     monkeypatch.setattr("dracula.config.DATA_DIR", tmp_path)
@@ -217,14 +217,14 @@ async def test_doctor_reports_registration_and_pairing(
     assert state == WARN
     assert "not set up" in detail
 
-    monkeypatch.setattr("dracula.dracula.browser.register.status", lambda: {
+    monkeypatch.setattr("dracula.core.browser.register.status", lambda: {
         "host": "com.dracula.host", "registered": True, "present": True,
         "extension_id": "eofgcfgmejamhjocbnmcohokngkdmkol", "detail": ""})
     state, detail = _browser_extension()
     assert state == WARN
     assert "no Chrome profile paired" in detail
 
-    from dracula.dracula.browser import pairing
+    from dracula.core.browser import pairing
     store = pairing.PairingStore(tmp_path / "pairings.json")
     pending = store.mint(profile="Profile 3")
     store.redeem(pending.nonce, profile="Profile 3")

@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from PIL import Image
 
-from dracula.dracula.orb import compose, spec
+from dracula.core.orb import compose, spec
 
 # A desktop-grey backdrop. The frame is genuinely transparent - a window with no backdrop cannot
 # paint one - but a transparent PNG viewed in a browser shows as white, which makes the 1.5 px white

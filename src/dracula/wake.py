@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Any
 
 from .config import DATA_DIR
-from .dracula import languages as lang
-from .dracula import names as _names
-from .dracula import text as textlib
+from .core import languages as lang
+from .core import names as _names
+from .core import text as textlib
 from .voice_training import apply_corrections
 from .voiceprint import Voiceprint, trim
 
@@ -71,7 +71,7 @@ def _model_files(*, enable_dracula_model: bool = False, gate_report_path: Path |
     if not all((MODELS_DIR / n).is_file() for n in _REQUIRED):
         return None
     if enable_dracula_model:
-        from .dracula.wake_model import load_gate_report, resolve_custom_wake_model
+        from .core.wake_model import load_gate_report, resolve_custom_wake_model
 
         gate = load_gate_report(gate_report_path or (DATA_DIR / "wake_gate.yaml"))
         custom = resolve_custom_wake_model(MODELS_DIR, enabled=True, gate_report=gate)

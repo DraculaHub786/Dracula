@@ -7,9 +7,9 @@ import asyncio
 
 import pytest
 
-from dracula.dracula.contract import build_contract
-from dracula.dracula.execute import ToolTimeout
-from dracula.dracula.integrations import (
+from dracula.core.contract import build_contract
+from dracula.core.execute import ToolTimeout
+from dracula.core.integrations import (
     SpecialistEvidence,
     SpecialistRequest,
     SpecialistResult,

@@ -13,7 +13,7 @@ import asyncio
 
 from pydantic import Field
 
-from ..dracula.browser import aliases, launch, profiles
+from ..core.browser import aliases, launch, profiles
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 

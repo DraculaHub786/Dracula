@@ -1,4 +1,4 @@
-# path: src/dracula/dracula/browser/bridge.py
+# path: src/dracula/core/browser/bridge.py
 """The core's half of the bridge to the Chrome extension (T5.2).
 
 **What problem this solves.** Chrome can only reach a process it started itself through native

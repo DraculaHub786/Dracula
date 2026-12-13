@@ -14,11 +14,11 @@ from cryptography.fernet import Fernet
 
 from dracula import policy
 from dracula.config import ROOT
-from dracula.dracula import learning
-from dracula.dracula.contract import build_contract
-from dracula.dracula.draft_skills import approve_skill, draft_skill, execute_approved_skill
-from dracula.dracula.gate import check as check_gate
-from dracula.dracula.sandbox import run_sandboxed_skill
+from dracula.core import learning
+from dracula.core.contract import build_contract
+from dracula.core.draft_skills import approve_skill, draft_skill, execute_approved_skill
+from dracula.core.gate import check as check_gate
+from dracula.core.sandbox import run_sandboxed_skill
 
 
 def test_t101_sandbox_kills_runaway_skill_and_blocks_unapproved(tmp_path: Path, monkeypatch) -> None:

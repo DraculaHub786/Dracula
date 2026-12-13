@@ -14,7 +14,7 @@ import re
 
 import pytest
 
-from dracula.dracula import self_target
+from dracula.core import self_target
 from dracula.tools import computer
 from dracula.tools.registry import ToolError
 

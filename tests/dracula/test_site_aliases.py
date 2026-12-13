@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from dracula.dracula.browser import aliases
+from dracula.core.browser import aliases
 from dracula.memory import MemoryStore
 
 
@@ -219,7 +219,7 @@ def test_no_export_shadows_a_submodule():
     """
     import types
 
-    from dracula.dracula import browser
+    from dracula.core import browser
 
     for name in ("aliases", "launch", "profiles"):
         attribute = getattr(browser, name)

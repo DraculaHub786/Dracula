@@ -19,12 +19,12 @@ from fastapi.testclient import TestClient
 
 from dracula import __main__ as cli
 from dracula import doctor, host, hotkeys, policy
-from dracula.dracula.browser.aliases import Site
-from dracula.dracula.browser.dictation import DictationState, PromptDictation
-from dracula.dracula.browser.handoff import LoginHandoff, LoginPacks
-from dracula.dracula.browser.packs import load_pack
-from dracula.dracula.browser.scope import Extension
-from dracula.dracula.contract import build_contract
+from dracula.core.browser.aliases import Site
+from dracula.core.browser.dictation import DictationState, PromptDictation
+from dracula.core.browser.handoff import LoginHandoff, LoginPacks
+from dracula.core.browser.packs import load_pack
+from dracula.core.browser.scope import Extension
+from dracula.core.contract import build_contract
 from dracula.errors import ToolError
 from dracula.gateway import Hub, create_app
 from dracula.host import _linux as linux
@@ -336,7 +336,7 @@ def test_t65_wayland_doctor_and_cli_triggers(monkeypatch: pytest.MonkeyPatch, tm
 @pytest.mark.asyncio
 async def test_t66_linux_x11_flagship_browser_flow(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Simulated Linux X11 flagship e2e: registration path + login handoff + Kimi prompt dictation."""
-    from dracula.dracula.browser import register as reg
+    from dracula.core.browser import register as reg
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     src_manifest = tmp_path / f"{reg.HOST_NAME}.json"

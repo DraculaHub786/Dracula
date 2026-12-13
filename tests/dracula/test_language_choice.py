@@ -21,8 +21,8 @@ from __future__ import annotations
 
 import pytest
 
-from dracula.dracula import nlu
-from dracula.dracula.nlu import detect as detect_module
+from dracula.core import nlu
+from dracula.core.nlu import detect as detect_module
 
 PACKS = nlu.engine().packs
 
@@ -140,7 +140,7 @@ def test_the_reply_matches_the_voice_the_product_already_uses():
     """There is one implementation of "which language do we speak" - `languages.reply_language`,
     used by the voice engines. `spoken_code` must agree with it rather than answer differently,
     or the reply text and the voice that reads it drift apart."""
-    from dracula.dracula import languages as lang
+    from dracula.core import languages as lang
 
     for text in ("आवाज़ कम करो", "open notepad", "xyzzy"):
         found = identify(text, preference="auto")

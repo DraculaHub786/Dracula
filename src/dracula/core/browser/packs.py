@@ -1,4 +1,4 @@
-# path: src/dracula/dracula/browser/packs.py
+# path: src/dracula/core/browser/packs.py
 """T5.6: site packs - what a page's buttons and fields are called, as data.
 
 A site change must be a YAML edit with a golden fixture, never a code patch. That only works if the

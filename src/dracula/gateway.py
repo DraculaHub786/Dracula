@@ -53,10 +53,10 @@ from .config import (
     ensure_dirs,
 )
 from .confirmation import ConfirmationGate, UndoStack
-from .dracula import keystate, ptt
-from .dracula.browser import launch as chrome_launch
-from .dracula.browser import profiles as chrome_profiles
-from .dracula.browser import register as chrome_register
+from .core import keystate, ptt
+from .core.browser import launch as chrome_launch
+from .core.browser import profiles as chrome_profiles
+from .core.browser import register as chrome_register
 from .errors import ToolError
 from .file_index import FileIndex
 from .mcp_client import McpManager
@@ -166,7 +166,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             if "ptt_keys" in value:
                 # Parsed here rather than in the listener: a chord that only fails on the key-down path
                 # would accept the setting, show it as saved, and then silently never fire.
-                from .dracula import keystate
+                from .core import keystate
                 text = value["ptt_keys"]
                 if not isinstance(text, str) or len(text) > 40:
                     raise ValueError("ptt_keys must be a short key combination such as ctrl+space")
@@ -175,7 +175,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
                 except keystate.ChordError as exc:
                     raise ValueError(str(exc)) from exc
             if "language" in value:
-                from .dracula.languages import BY_CODE
+                from .core.languages import BY_CODE
                 if value["language"] != "auto" and value["language"] not in BY_CODE:
                     raise ValueError(f"voice.language must be 'auto' or one of {', '.join(sorted(BY_CODE))}")
             if "wake_sensitivity" in value and not (isinstance(value["wake_sensitivity"], int | float)
@@ -363,7 +363,7 @@ class Hub:
         # T5.4: the extension-to-profile pairing store. The Hub serves the nonce page and redeems
         # what the extension sends back; `pairing_profile` is the profile this core opened the page
         # in, and is the only thing a nonce can ever be redeemed against.
-        from .dracula.browser.pairing import Coordinator, PairingStore
+        from .core.browser.pairing import Coordinator, PairingStore
         self.pairing = Coordinator(
             PairingStore(DATA_DIR / "pairings.json"), port=PORT)
         self.pairing_profile: str | None = None
@@ -438,7 +438,7 @@ class Hub:
         Jarvis answering questions; the tools then say "no browser connected", which is the same
         sentence a closed browser gives and true in both cases.
         """
-        from .dracula.browser.bridge import Bridge, token_path_for
+        from .core.browser.bridge import Bridge, token_path_for
 
         try:
             bridge = Bridge(self._on_extension_message, token_path_for(DATA_DIR))
@@ -761,7 +761,7 @@ class Hub:
         Stopping before comparing is deliberate: the chord cannot be changed on a running poller,
         and a stale poller would keep firing on the old keys after the setting showed a new one.
         """
-        from .dracula import ptt
+        from .core import ptt
 
         wanted = chord
         if wanted:
@@ -1042,7 +1042,7 @@ class Hub:
 
     async def specialists_status(self) -> dict[str, Any]:
         """Availability of optional isolated specialist workers (Browser Use & UFO²)."""
-        from .dracula.integrations import BrowserUseAdapter, UFO2Adapter
+        from .core.integrations import BrowserUseAdapter, UFO2Adapter
 
         bu = BrowserUseAdapter()
         ufo = UFO2Adapter()

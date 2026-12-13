@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import Field
 
 from .. import host
-from ..dracula import self_target
+from ..core import self_target
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 from .system import NoArgs

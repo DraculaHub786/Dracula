@@ -17,8 +17,8 @@ from __future__ import annotations
 import pytest
 
 from dracula import tools
-from dracula.dracula import nlu
-from dracula.dracula.nlu import detect
+from dracula.core import nlu
+from dracula.core.nlu import detect
 
 # -- the golden phrases ---------------------------------------------------------------------------
 # (utterance, expected tool). The work order asks for at least 40 Marathi and 20 Bhojpuri.

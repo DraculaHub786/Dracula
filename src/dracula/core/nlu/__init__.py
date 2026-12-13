@@ -3,7 +3,7 @@
 The public surface is deliberately two functions with the same shape as the module they are
 replacing, plus the loader for anything that needs the packs themselves:
 
-    from .dracula import nlu
+    from .core import nlu
     found = nlu.match(text, language)      # one command, or None  (== fast_path.match)
     every = nlu.match_all(text, language)  # every command, in order
 
@@ -21,7 +21,7 @@ import logging
 import threading
 
 # `detect` deliberately stays a *module* name. Re-exporting the function under the same name
-# shadowed the module, so `from dracula.dracula.nlu import detect` returned a function and every
+# shadowed the module, so `from dracula.core.nlu import detect` returned a function and every
 # `detect.marker_scores(...)` call failed with AttributeError. `identify` is the public entry point.
 from . import detect
 from .detect import Detection, marker_scores

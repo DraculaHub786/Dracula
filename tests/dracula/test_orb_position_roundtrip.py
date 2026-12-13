@@ -19,7 +19,7 @@ import inspect
 import pytest
 
 from dracula import __main__ as entry
-from dracula.dracula.orb import position, window
+from dracula.core.orb import position, window
 from dracula.gateway import Hub
 from dracula.store import Store
 

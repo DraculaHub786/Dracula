@@ -25,7 +25,7 @@ from array import array
 import pytest
 
 from dracula import protocol
-from dracula.dracula import levels
+from dracula.core import levels
 
 
 def wav_of(samples: list[float], rate: int = 16000, channels: int = 1) -> bytes:

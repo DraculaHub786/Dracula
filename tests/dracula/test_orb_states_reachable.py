@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import pytest
 
-from dracula.dracula.orb import controller, spec, window
+from dracula.core.orb import controller, spec, window
 
 # One message sequence per state, using only messages the gateway really emits. A sequence rather
 # than a single event, because a state is usually reached by what came before it - `success` needs a

@@ -250,7 +250,7 @@ def main() -> None:
             settings = Store(DB_PATH).get_settings()
             title = (settings.get("assistant_name") or "J.A.R.V.I.S").replace(".", "")
             hidden = args.background and background["icon"] is not None  # never hidden with no way to reach it
-            from .dracula.orb import OrbHost, OrbWindow
+            from .core.orb import OrbHost, OrbWindow
 
             orb_window = OrbWindow(title)
             # **The other half of the round trip.** `_saved_orb_position` reads `orb_position` and

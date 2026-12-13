@@ -33,7 +33,7 @@ import yaml
 
 from . import audio
 
-# .../src/dracula/dracula/eval/corpus.py -> parents[4] is the repository root.
+# .../src/dracula/core/eval/corpus.py -> parents[4] is the repository root.
 EVAL_DIR = Path(__file__).resolve().parents[4] / "eval"
 MANIFEST = EVAL_DIR / "manifest.yaml"
 # T7.2 recordings, written by `scripts/record_corpus.py`. Kept apart from the hand-written

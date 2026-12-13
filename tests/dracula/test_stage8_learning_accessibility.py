@@ -7,16 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from dracula.dracula.accessibility.dictation_read import (
+from dracula.core.accessibility.dictation_read import (
     SystemDictation,
     extract_readable_text,
     read_aloud,
 )
-from dracula.dracula.accessibility.overlay import NumberedOverlay, parse_overlay_command
-from dracula.dracula.contract import build_contract
-from dracula.dracula.draft_skills import approve_skill, draft_skill, load_approved_skills
-from dracula.dracula.learning import SRC_ROOT, LearnedStore, protected_hashes
-from dracula.dracula.macros import Macro, MacroStep, macro_risk, run_macro
+from dracula.core.accessibility.overlay import NumberedOverlay, parse_overlay_command
+from dracula.core.contract import build_contract
+from dracula.core.draft_skills import approve_skill, draft_skill, load_approved_skills
+from dracula.core.learning import SRC_ROOT, LearnedStore, protected_hashes
+from dracula.core.macros import Macro, MacroStep, macro_risk, run_macro
 from dracula.policy import Tier
 
 

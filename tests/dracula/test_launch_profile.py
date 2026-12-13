@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from dracula.dracula.browser import launch, profiles
+from dracula.core.browser import launch, profiles
 from dracula.tools import profile_tools
 from dracula.tools.registry import ToolError
 

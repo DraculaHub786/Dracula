@@ -26,11 +26,11 @@ import asyncio
 import pytest
 
 from dracula import tools
-from dracula.dracula.browser import aliases, launch, profiles
-from dracula.dracula.contract import build_contract
-from dracula.dracula.gate import check
-from dracula.dracula.nlu.engine import Engine
-from dracula.dracula.nlu.pack import load_all
+from dracula.core.browser import aliases, launch, profiles
+from dracula.core.contract import build_contract
+from dracula.core.gate import check
+from dracula.core.nlu.engine import Engine
+from dracula.core.nlu.pack import load_all
 from dracula.tools import profile_tools
 from dracula.tools.registry import OFFERED
 from dracula.wake import find_wake

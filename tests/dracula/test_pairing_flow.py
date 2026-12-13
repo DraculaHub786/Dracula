@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from dracula.dracula.browser import pairing
+from dracula.core.browser import pairing
 
 
 def test_a_pairing_page_is_served_for_a_minted_nonce(tmp_path: Path) -> None:

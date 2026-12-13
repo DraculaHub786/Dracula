@@ -20,9 +20,9 @@ from __future__ import annotations
 import pytest
 
 from dracula import tools
-from dracula.dracula import nlu
-from dracula.dracula.nlu import numbers
-from dracula.dracula.nlu.pack import PackError, load_pack
+from dracula.core import nlu
+from dracula.core.nlu import numbers
+from dracula.core.nlu.pack import PackError, load_pack
 
 # -- the golden phrases ---------------------------------------------------------------------------
 # (utterance, expected tool). One entry per accepted way of saying something.

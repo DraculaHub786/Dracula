@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import pytest
 
-from dracula.dracula import build_contract
-from dracula.dracula.gate import Verdict, check
+from dracula.core import build_contract
+from dracula.core.gate import Verdict, check
 from dracula.policy import Tier
 from dracula.tools.registry import REGISTRY, Args, Tool, register_dynamic, unregister_dynamic
 

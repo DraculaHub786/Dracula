@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from dracula.dracula.wake_model import evaluate_false_triggers
+from dracula.core.wake_model import evaluate_false_triggers
 
 
 def evaluate_wav(wav_path: Path, model_path: Path, *, threshold: float = 0.5) -> dict:

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from dracula import host, secrets
-from dracula.dracula.contract import build_contract
-from dracula.dracula.integrations import (
+from dracula.core.contract import build_contract
+from dracula.core.integrations import (
     BrowserUseAdapter,
     SpecialistRequest,
     UFO2Adapter,

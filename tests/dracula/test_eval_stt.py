@@ -24,9 +24,9 @@ from pathlib import Path
 
 import pytest
 
-from dracula.dracula import eval as evals
-from dracula.dracula import languages
-from dracula.dracula.eval import corpus, harness, wer
+from dracula.core import eval as evals
+from dracula.core import languages
+from dracula.core.eval import corpus, harness, wer
 
 # -- word error rate ------------------------------------------------------------------------------
 
@@ -416,7 +416,7 @@ def test_the_indic_default_is_the_model_t74_measured_as_best():
     later moves the default back to a smaller model for speed, this test asks them to say so
     deliberately rather than discover it in a bug report.
     """
-    from dracula.dracula import languages
+    from dracula.core import languages
 
     assert languages.default_model("hi") == "medium"
     assert languages.default_model("mr") == "medium"
