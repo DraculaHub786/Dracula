@@ -2,34 +2,42 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
+import re
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import Field
 
-from ..core.task_supervisor import spawn_tracked
+from ..config import DATA_DIR
 from ..policy import Tier
+from ..timers import TimerManager
 from .registry import Args, ToolError, tool
 
 log = logging.getLogger(__name__)
 
-_timers: dict[str, dict[str, Any]] = {}
-_timer_tasks: dict[str, asyncio.Task[Any]] = {}
-_next_id = 1
+_fallback_manager: TimerManager | None = None
 
 
-def _gen_id() -> str:
-    global _next_id
-    tid = f"timer_{_next_id}"
-    _next_id += 1
-    return tid
+def _manager() -> TimerManager:
+    """Resolve the active Hub TimerManager, falling back to persistent SQLite when headless."""
+    from . import context
+
+    hub = getattr(context, "_hub", None)
+    hub_timers = getattr(hub, "timers", None) if hub is not None else None
+    if hub_timers is not None and not getattr(hub_timers, "closed", False):
+        return hub_timers
+    global _fallback_manager
+    if _fallback_manager is None or _fallback_manager.closed:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _fallback_manager = TimerManager(DATA_DIR / "reminders.db")
+        _fallback_manager.start()
+    return _fallback_manager
 
 
 def _parse_duration(text: str) -> int:
     """Parse '5m', '1h30m', '90s', '2 minutes', etc. into seconds."""
-    import re
     text = text.strip().lower()
     total = 0
     for val, unit in re.findall(r"(\d+)\s*(h(?:ours?)?|m(?:in(?:utes?)?)?|s(?:ec(?:onds?)?)?)?", text):
@@ -44,8 +52,8 @@ def _parse_duration(text: str) -> int:
     if total == 0:
         try:
             total = int(text)
-        except ValueError:
-            raise ToolError(f"Could not parse duration: {text}")
+        except ValueError as exc:
+            raise ToolError(f"Could not parse duration: {text}") from exc
     return total
 
 
@@ -54,51 +62,25 @@ class TimerSetArgs(Args):
     label: str = Field("Timer", max_length=100, description="Optional label for the timer")
 
 
-@tool("timer_set", "Set a countdown timer. Plays a chime when done.",
+@tool("timer_set", "Set a countdown timer. Persisted across restarts; plays a chime when done.",
       TimerSetArgs, Tier.T0, summary=lambda a: f"Timer: {a.duration} ({a.label})")
 async def timer_set(a: TimerSetArgs) -> dict:
     secs = _parse_duration(a.duration)
-    tid = _gen_id()
-    _timers[tid] = {"label": a.label, "duration_s": secs, "started": time.time(), "done": False}
-
-    async def _countdown() -> None:
-        await asyncio.sleep(secs)
-        _timers[tid]["done"] = True
-        try:
-            from . import context
-            hub = context._hub  # type: ignore[attr-defined]
-            await hub.broadcast({"type": "notice", "level": "info",
-                                 "message": f"Timer '{a.label}' is done! ({a.duration})"})
-            from .. import host
-            await asyncio.to_thread(host.beep, 1000, 500)
-        except Exception:
-            log.debug("timer notification failed", exc_info=True)
-
-    _timer_tasks[tid] = spawn_tracked(
-        _countdown(),
-        name=f"timer:{tid}",
-        on_done=lambda _: _timer_tasks.pop(tid, None),
-    )
-    return {"timer_id": tid, "label": a.label, "duration_s": secs,
-            "message": f"Timer set for {a.duration}. I'll notify you when it's done."}
+    entry = _manager().set_timer(secs, a.label)
+    return {
+        **entry,
+        "message": f"Timer set for {a.duration}. I'll notify you when it's done.",
+    }
 
 
 class TimerListArgs(Args):
     pass
 
 
-@tool("timer_list", "List all active timers and their remaining time.",
+@tool("timer_list", "List all active persisted timers and their remaining time.",
       TimerListArgs, Tier.T0, summary=lambda a: "List timers")
 async def timer_list(a: TimerListArgs) -> dict:
-    now = time.time()
-    active = []
-    for tid, t in _timers.items():
-        elapsed = now - t["started"]
-        remaining = max(0, t["duration_s"] - elapsed)
-        active.append({
-            "id": tid, "label": t["label"], "duration_s": t["duration_s"],
-            "remaining_s": round(remaining), "done": t["done"],
-        })
+    active = _manager().list_timers()
     return {"timers": active, "count": len(active)}
 
 
@@ -109,10 +91,9 @@ class TimerCancelArgs(Args):
 @tool("timer_cancel", "Cancel an active timer.",
       TimerCancelArgs, Tier.T0, summary=lambda a: f"Cancel timer {a.timer_id}")
 async def timer_cancel(a: TimerCancelArgs) -> dict:
-    t = _timers.pop(a.timer_id, None)
-    if t is None:
-        raise ToolError(f"No timer with id {a.timer_id}")
-    return {"cancelled": a.timer_id, "label": t["label"]}
+    if _manager().cancel_timer(a.timer_id):
+        return {"cancelled": a.timer_id}
+    raise ToolError(f"No timer with id {a.timer_id}")
 
 
 class StopwatchArgs(Args):
@@ -150,20 +131,17 @@ async def stopwatch(a: StopwatchArgs) -> dict:
 
 # --- Reminders (idea #9 extension) ---
 
-from datetime import UTC, datetime, timedelta
-
 
 class ReminderSetArgs(Args):
-    message: str = Field(..., min_length=1, max_length=500, description="What to remind about")
-    minutes: int = Field(0, ge=0, description="Minutes from now (use this OR time)")
-    time: str = Field("", description="HH:MM for today, or ISO datetime e.g. '2026-11-22T09:00:00Z'")
+    message: str = Field(..., min_length=1, max_length=200, description="What to remind about")
+    minutes: float = Field(0, ge=0, le=10080, description="Minutes from now (alternative to time)")
+    time: str = Field("", max_length=40, description="HH:MM or ISO timestamp when minutes is 0")
 
 
 @tool("reminder_set", "Set a reminder. Specify minutes from now or an absolute time.",
       ReminderSetArgs, Tier.T1, summary=lambda a: f"Remind: {a.message[:40]}")
 async def reminder_set(a: ReminderSetArgs) -> dict:
-    from . import context
-    hub = context._hub  # type: ignore[attr-defined]
+    mgr = _manager()
     if a.minutes > 0:
         remind_at = (datetime.now(UTC) + timedelta(minutes=a.minutes)).isoformat(
             timespec="seconds").replace("+00:00", "Z")
@@ -175,7 +153,7 @@ async def reminder_set(a: ReminderSetArgs) -> dict:
             remind_at = a.time if a.time.endswith("Z") else a.time + "Z"
     else:
         raise ToolError("Specify either 'minutes' or 'time'")
-    return hub.timers.set_reminder(a.message, remind_at)
+    return mgr.set_reminder(a.message, remind_at)
 
 
 class ReminderListArgs(Args):
@@ -185,9 +163,7 @@ class ReminderListArgs(Args):
 @tool("reminder_list", "List upcoming reminders.", ReminderListArgs, Tier.T0,
       summary=lambda a: "List reminders")
 async def reminder_list(a: ReminderListArgs) -> dict:
-    from . import context
-    hub = context._hub  # type: ignore[attr-defined]
-    reminders = hub.timers.list_reminders()
+    reminders = _manager().list_reminders()
     return {"reminders": reminders, "count": len(reminders)}
 
 
@@ -198,8 +174,6 @@ class ReminderCancelArgs(Args):
 @tool("reminder_cancel", "Cancel a pending reminder.", ReminderCancelArgs, Tier.T1,
       summary=lambda a: f"Cancel reminder {a.id}")
 async def reminder_cancel(a: ReminderCancelArgs) -> dict:
-    from . import context
-    hub = context._hub  # type: ignore[attr-defined]
-    if hub.timers.cancel_reminder(a.id):
+    if _manager().cancel_reminder(a.id):
         return {"cancelled": True}
     raise ToolError(f"Reminder {a.id} not found or already fired")

@@ -85,6 +85,7 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
             r"\b(settings?|preferences?|toggle|enable|disable|turn on|turn off|turn it up|turn it down|"
             + r"volume|mute|unmute|silence|louder|quieter|softer|play|pause|unpause|resume|next|previous|skip|"
             + r"last song|go back a track|stop music|stop playback|stop playing|lock|timer|countdown|note|screenshot|capture|"
+            + r"reminder|alarm|calendar|event|schedule|draft|cancel|"
             + r"close|minimize|minimise|maximize|maximise|restore|copy|clipboard)\b"
         ),
         "system_change",
@@ -93,7 +94,8 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
         (
             r"(आवाज|वाल्यूम|वॉल्यूम|म्यूट|अनम्यूट|जोर\s*करो|बढाओ|बढा\s*दो|तेज\s*करो|धीमी\s*करो|"
             + r"कम\s*करो|कम\s*कर\s*दो|बंद\s*करो|बंद\s*कर\s*दो|चलाओ|शुरू\s*करो|रोको|रोक\s*दो|"
-            + r"अगला|पिछला|लाक|लॉक|कापी|कॉपी|क्लिपबोर्ड|टाइमर|नोट|स्क्रीनशॉट|कैप्चर|लगाओ|फोटो\s*लो|band\s*karo)"
+            + r"अगला|पिछला|लाक|लॉक|कापी|कॉपी|क्लिपबोर्ड|टाइमर|नोट|स्क्रीनशॉट|कैप्चर|लगाओ|फोटो\s*लो|"
+            + r"रिमाइंडर|अलार्म|कैलेंडर|ड्राफ्ट|रद्द|band\s*karo)"
         ),
         "system_change",
     ),

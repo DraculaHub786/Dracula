@@ -11,16 +11,21 @@ import email
 import email.policy
 import html
 import imaplib
+import json
 import re
 import smtplib
 import ssl
+import uuid
+from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field
 
 from .. import host, secrets
+from ..config import DATA_DIR
 from ..policy import Tier
 from . import context
 from .registry import Args, ToolError, tool
@@ -157,13 +162,49 @@ class SendArgs(Args):
     cc: list[str] = Field(default_factory=list, max_length=20)
 
 
-def _classify_send(a: SendArgs) -> tuple[Tier, str]:
+def _validate_mail(a: SendArgs) -> None:
     for addr in [*a.to, *a.cc]:
         if not _ADDR.match(parseaddr(addr)[1]):
             raise ToolError(f"“{addr}” is not a valid email address.")
     if any(c in a.subject for c in "\r\n"):
         raise ToolError("The subject must be a single line.")
+
+
+def _classify_send(a: SendArgs) -> tuple[Tier, str]:
+    _validate_mail(a)
     return Tier.T2, f"Sends an email from your account to {', '.join(a.to)}. It cannot be unsent."
+
+
+def _classify_draft(a: SendArgs) -> tuple[Tier, str]:
+    _validate_mail(a)
+    return Tier.T1, ""
+
+
+def save_email_draft(a: SendArgs, *, drafts_dir: Path | None = None) -> dict[str, Any]:
+    """Save an email draft locally without sending over SMTP (Phase C7.4)."""
+    _validate_mail(a)
+    target_dir = drafts_dir or (DATA_DIR / "email_drafts")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    draft_id = f"draft_{uuid.uuid4().hex[:10]}"
+    now = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    path = target_dir / f"{draft_id}.json"
+    payload = {
+        "id": draft_id,
+        "to": list(a.to),
+        "cc": list(a.cc),
+        "subject": a.subject,
+        "body": a.body[:_BODY_CAP],
+        "saved_at": now,
+    }
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"id": draft_id, "path": str(path), "to": list(a.to), "subject": a.subject, "saved": True}
+
+
+@tool("email_draft", "Save an email draft locally without sending it.",
+      SendArgs, Tier.T1, classify=_classify_draft,
+      summary=lambda a: f"Save email draft to {', '.join(a.to)[:80]}: “{a.subject[:60]}”")
+async def email_draft(a: SendArgs) -> dict[str, Any]:
+    return await asyncio.to_thread(save_email_draft, a)
 
 
 def _send(a: SendArgs) -> dict:

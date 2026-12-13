@@ -43,6 +43,18 @@ ADDED_AFTER_APPENDIX_A = frozenset({
     "note_list",
     "weather_get",
     "git_status",
+    "web_search",
+    "web_fetch",
+    "timer_cancel",
+    "reminder_set",
+    "reminder_list",
+    "reminder_cancel",
+    "calendar_list",
+    "calendar_create",
+    "email_list",
+    "email_read",
+    "email_draft",
+    "email_send",
 })
 
 # Appendix A "Keep as the separate-profile fallback only" - 8 tools.

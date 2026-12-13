@@ -123,6 +123,7 @@ _TOOL_CHANNEL: dict[str, Channel] = {
     "browser_read": Channel.PAGE, "browser_snapshot": Channel.PAGE, "browser_tabs": Channel.PAGE,
     "extension_snapshot": Channel.PAGE, "extension_read_field": Channel.PAGE, "extension_find": Channel.PAGE,
     "chrome_get_content": Channel.PAGE, "chrome_run_js": Channel.PAGE, "web_read": Channel.PAGE,
+    "web_search": Channel.PAGE, "web_fetch": Channel.PAGE,
     # files: the contents, and separately the names
     "files_read": Channel.FILE_TEXT, "git_diff": Channel.FILE_TEXT, "document_intake": Channel.FILE_TEXT,
     "files_list": Channel.FILE_NAME, "files_search": Channel.FILE_NAME, "file_search": Channel.FILE_NAME,
@@ -133,6 +134,7 @@ _TOOL_CHANNEL: dict[str, Channel] = {
     "windows_list": Channel.WINDOW_TITLE, "ui_snapshot": Channel.SCREEN, "screen_search": Channel.SCREEN,
     # mail and everything else
     "email_read": Channel.TOOL_OUTPUT, "email_list": Channel.TOOL_OUTPUT,
+    "calendar_list": Channel.TOOL_OUTPUT,
     "case_get": Channel.TOOL_OUTPUT, "case_list": Channel.TOOL_OUTPUT,
     "music_lyrics": Channel.TOOL_OUTPUT, "note_search": Channel.TOOL_OUTPUT,
     "deep_research": Channel.TOOL_OUTPUT, "regulatory_compare": Channel.TOOL_OUTPUT,

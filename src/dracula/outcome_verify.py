@@ -16,6 +16,7 @@ import os
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -152,6 +153,40 @@ async def _verify_specialist(tool: str, args: dict[str, Any], result: Any) -> Ve
     return VerificationResult(False, 0.9, f"{tool} failed specialist evidence verification.")
 
 
+async def _verify_timer(tool: str, args: dict[str, Any], result: Any) -> VerificationResult:
+    if isinstance(result, dict):
+        tid = result.get("id") or result.get("timer_id")
+        when = result.get("remind_at") or result.get("duration_s") or result.get("seconds") or result.get("fires_at")
+        if tid and when is not None:
+            return VerificationResult(True, 0.9, f"Persisted {tool} entry {tid}.")
+    return VerificationResult(False, 0.85, f"{tool} did not return a persisted ID.")
+
+
+async def _verify_draft_or_event(tool: str, args: dict[str, Any], result: Any) -> VerificationResult:
+    if isinstance(result, dict):
+        if tool == "email_draft":
+            draft_path = result.get("path")
+            if draft_path and Path(str(draft_path)).is_file():
+                return VerificationResult(True, 0.95, f"Draft file verified at {draft_path}.")
+            return VerificationResult(False, 0.9, f"Draft file missing on disk: {draft_path}.")
+        if tool == "calendar_create" and result.get("created") and result.get("id"):
+            return VerificationResult(True, 0.9, f"Calendar event {result['id']} created.")
+    return VerificationResult(False, 0.85, f"{tool} failed persistence verification.")
+
+
+async def _verify_web(tool: str, args: dict[str, Any], result: Any) -> VerificationResult:
+    if isinstance(result, dict):
+        if tool == "web_search" and isinstance(result.get("results"), list):
+            return VerificationResult(True, 0.85, f"Returned {len(result['results'])} web search result(s).")
+        if tool == "web_fetch" and result.get("url") and isinstance(result.get("text"), str):
+            return VerificationResult(
+                True,
+                0.85,
+                f"Fetched {result.get('chars', len(result['text']))} char(s) from {result['url']}.",
+            )
+    return VerificationResult(False, 0.8, f"{tool} returned an invalid payload.")
+
+
 _BUILTIN_VERIFIERS: list[tuple[str, Verifier]] = [
     ("file_write", _verify_file_write),
     ("file_append", _verify_file_write),
@@ -167,6 +202,12 @@ _BUILTIN_VERIFIERS: list[tuple[str, Verifier]] = [
     ("app_open", _verify_process_launch),
     ("browser_open", _verify_browser),
     ("browser_navigate", _verify_browser),
+    ("timer_set", _verify_timer),
+    ("reminder_set", _verify_timer),
+    ("email_draft", _verify_draft_or_event),
+    ("calendar_create", _verify_draft_or_event),
+    ("web_search", _verify_web),
+    ("web_fetch", _verify_web),
     ("specialist:*", _verify_specialist),
 ]
 

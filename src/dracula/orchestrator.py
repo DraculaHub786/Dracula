@@ -544,20 +544,25 @@ class Orchestrator:
             if not completion.tool_calls:
                 return
 
-            for call in completion.tool_calls:
+            total_calls = len(completion.tool_calls)
+            for idx, call in enumerate(completion.tool_calls):
                 cap_reason = budget.check(step)
                 if cap_reason:
                     await self._broadcast(msg("notice", level="warn", message=cap_reason))
                     return
-                result = await self._execute(run, call, step=step)
+                result = await self._execute(run, call, step=step, index=idx, total=total_calls)
                 messages.append(result)
                 await self._db(self.store.add_message, run.conversation_id, result)
                 try:
                     parsed_res = json.loads(result.get("content", "{}"))
                 except Exception:
                     parsed_res = {}
-                if isinstance(parsed_res, dict) and parsed_res.get("repair_exhausted"):
-                    explanation = str(parsed_res.get("error") or f"Could not run {call.name}: invalid arguments.")
+                if isinstance(parsed_res, dict) and (
+                    parsed_res.get("repair_exhausted") or parsed_res.get("verification_failed")
+                ):
+                    explanation = str(
+                        parsed_res.get("error") or f"Could not run {call.name}: invalid arguments."
+                    )
                     await self._broadcast(msg("notice", level="warn", message=explanation))
                     reply_msg = {"role": "assistant", "content": explanation}
                     messages.append(reply_msg)
@@ -612,7 +617,9 @@ class Orchestrator:
         return {"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": is_error,
                 "content": json.dumps(payload, default=str, ensure_ascii=False)}
 
-    async def _execute(self, run: Run, call: ToolCall, *, step: int = 0) -> dict[str, Any]:
+    async def _execute(
+        self, run: Run, call: ToolCall, *, step: int = 0, index: int = 0, total: int = 1
+    ) -> dict[str, Any]:
         tool = tools.resolve(call.name, granted=self._granted_tools(run))
         if tool is None:
             return self._tool_message(call, {"error": f"Unknown tool {call.name}."}, is_error=True)
@@ -629,7 +636,8 @@ class Orchestrator:
                            contract_id=contract_id)
             await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name,
                                       tier=int(tool.tier), summary=tool.name, args=dict(call.args or {}),
-                                      contract_id=contract_id, engine="dracula_tools"))
+                                      contract_id=contract_id, engine="dracula_tools",
+                                      index=index, total=total))
             await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0,
                                       error=verdict.reason))
             return self._tool_message(
@@ -671,7 +679,7 @@ class Orchestrator:
                            decided_by="policy", status="refused", error=str(exc))
             await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name, tier=int(tool.tier),
                                       summary=tool.name, args=safe_args, contract_id=contract_id,
-                                      engine="dracula_tools"))
+                                      engine="dracula_tools", index=index, total=total))
             await self._broadcast(msg("tool.end", call_id=call.id, status="refused", duration_ms=0, error=str(exc)))
             return self._tool_message(call, {"error": str(exc), "refused_by_policy": True}, is_error=True)
 
@@ -679,7 +687,7 @@ class Orchestrator:
                           autonomy=run.autonomy, sensitive=tool.sensitive)
         await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name, tier=int(tier),
                                   summary=summary, args=safe_args, contract_id=contract_id,
-                                  engine="dracula_tools"))
+                                  engine="dracula_tools", index=index, total=total))
         decided_by = "policy"
         if decision.action == "ask":
             verdict, remember = "deny", False
@@ -759,13 +767,20 @@ class Orchestrator:
         await self._db(self.store.journal_finish, journal_id, journal_state)
         duration = int((time.perf_counter() - started) * 1000)
 
+        if status == "ok":
+            vr = await self.verifier.verify(tool.name, safe_args, result)
+            if not vr.verified:
+                status = "error"
+                error = f"Verification failed for {tool.name}: {vr.evidence}"
+                run.denied = True
         await self._db(self.store.add_audit, **audit, tier=int(tier), decision="allow", decided_by=decided_by,
                        status=status, duration_ms=duration, error=error)
-        if status == "ok":
-            await self.verifier.verify(tool.name, safe_args, result)
         await self._broadcast(msg("tool.end", call_id=call.id, status=status, duration_ms=duration, error=error))
         if status != "ok":
-            return self._tool_message(call, {"error": error}, is_error=True)
+            payload: dict[str, Any] = {"error": error}
+            if error and error.startswith("Verification failed for "):
+                payload["verification_failed"] = True
+            return self._tool_message(call, payload, is_error=True)
         if tool.taints:
             run.tainted = True
             # T1.7: report an injection attempt without acting on it. This cannot fail the

@@ -16,6 +16,7 @@ from . import (
     background_task_tools,
     browser,
     buffer_tools,
+    calendar_tools,
     case_tools,
     chrome_tools,
     clipboard_manager_tools,
@@ -73,6 +74,7 @@ from . import (
     vision_tools,
     voice_call_tools,
     weather_tools,
+    web_tools,
     workflow_tools,
     youtube_tools,
 )

@@ -54,9 +54,9 @@ def decide(tool_name: str, tier: Tier, reason: str, *, tainted: bool, session_gr
             )
         return Decision("allow", tier, reason, False)
     if tier == Tier.T2:
-        if not tainted and tool_name in session_grants:
+        if not tainted and not sensitive and tool_name in session_grants:
             return Decision("allow", tier, "Allowed for this session.", False)
-        return Decision("ask", tier, reason or "This action changes data or runs code.", not tainted)
+        return Decision("ask", tier, reason or "This action changes data or runs code.", not tainted and not sensitive)
     return Decision("ask", tier, reason or "This action is destructive or system-level.", False)
 
 

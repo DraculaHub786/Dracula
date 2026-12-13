@@ -96,6 +96,11 @@ OFFERED: frozenset[str] = frozenset({
     "note_add", "note_list",
     "weather_get",
     "git_status",
+    # Phase C7 safe capability expansion (read-only search/fetch, unified timers/reminders, calendar, email).
+    "web_search", "web_fetch",
+    "timer_cancel", "reminder_set", "reminder_list", "reminder_cancel",
+    "calendar_list", "calendar_create",
+    "email_list", "email_read", "email_draft", "email_send",
     # Appendix A "Keep as the separate-profile fallback only". Offered, but the
     # tool descriptions say this is Dracula's own profile, not the user's.
     "browser_open", "browser_snapshot", "browser_read", "browser_click",
@@ -278,6 +283,19 @@ _EFFECTS: dict[str, frozenset[str]] = {
     "note_list": _R,
     "weather_get": _R,
     "git_status": _R,
+    # Phase C7 capability expansion: reviewed effects matching Tier, sensitive flag, and Contract rules.
+    "web_search": _R,
+    "web_fetch": _R,
+    "timer_cancel": _S,
+    "reminder_set": _S,
+    "reminder_list": _R,
+    "reminder_cancel": _S,
+    "calendar_list": _R,
+    "calendar_create": _S,
+    "email_list": _R,
+    "email_read": _R,
+    "email_draft": _S,
+    "email_send": frozenset({"read", "send_external"}),
     # Appendix A browser fallback: Dracula's own profile, never the user's
     "browser_open": _N,
     "browser_navigate": _N,

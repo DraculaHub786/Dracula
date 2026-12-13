@@ -5,13 +5,13 @@
 <h1 align="center">Dracula</h1>
 <p align="center">
   <b>Voice-First Safety-Bounded Desktop Assistant for Windows &amp; Linux</b><br/>
-  English &amp; Hindi (+ Marathi/Bhojpuri beta) · 38 allowlisted tools (232 registered) · Task-Contract Gated
+  English &amp; Hindi (+ Marathi/Bhojpuri beta) · 50 allowlisted tools (237 registered) · Task-Contract Gated
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
-  <img src="https://img.shields.io/badge/allowlisted_tools-38-green" alt="38 Allowlisted Tools"/>
+  <img src="https://img.shields.io/badge/allowlisted_tools-50-green" alt="50 Allowlisted Tools"/>
 </p>
 
 ---
@@ -48,8 +48,9 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | C4 | Orb, Per-Pixel Alpha, Cards & Brand Tray Icons | **Verified** (automated; `T4.5` human open) | Supplied `design/` pack + `orb_tokens.json`, `DEC-018` 4× Pillow analytic orb renderer with `#D4142E` ember crescent, `layered.py` Win32 `UpdateLayeredWindow` premultiplied BGRA / 6 px+`Alt` drag handle / OS reduced-motion / live-region accessibility, isolated `dracula orb` child (`/ws`), `tray.py` colour & GNOME-mono PNG state icons (mic-honest), `packaging/icons/`, `dracula.desktop` & AppStream metadata |
 | C5 | Two-Stage VAD/Wake & API-First Speech | **Verified** (automated + live Gemini STT; `T7.2`/`T7.3`/`T2.6` open) | `DEC-019`, `core/vad.py` (`VoiceActivityDetector`), `wake_model.py` SHA-256 verification + bounded 2 s `verify_wake_window` (`wake.py`), <=200 ms `trigger_barge_in()`, `SpeechToText`/`TextToSpeech` (`GeminiSpeechToText` verified live + `OpenAIWhisperSTT` Hinglish code-switch prompt + `DeepgramSTT` + `LocalWhisperSTT`), `TTS_FALLBACK_ORDER` putting official API/local voices ahead of `edge_tts` (`doctor` warning), `scripts/model_sweep.py --backend api` |
 | C6 | Linux Parity, Systemd Unit & AppImage (`DEC-020`) | **Verified** (automated + CI config; real X11/Wayland human open) | Non-mutating `scripts/linux_setup.sh`, `scripts/install_linux.py` (`dracula.service` systemd user unit + XDG autostart + hicolor icons), `shell.py` browser HUD fallback on Linux, `doctor._clipboard()` Xvfb WARN fix, `.github/workflows/ci.yml` 24-bit Xvfb + Linux apt deps, `docs/LINUX.md`, `DEC-020` (AppImage) |
+| C7 | Safe Capabilities, Unified Timers (`D-06`), Verifier Stop & Tool Audit | **Verified** (Windows) | SSRF-guarded `web_search`/`web_fetch`, unified SQLite `TimerManager` (`D-06`) across restarts, confirm-gated `calendar_create`, local `email_draft` vs send-word-gated `email_send`, multi-step `acting n/N` + verifier-failure stop, complete 237-tool safety audit (`docs/TOOLS.md`; 50 offered, 3 restricted) |
 
-**Latest verification:** tracked in [STATUS.md](STATUS.md) — Python `1970 passed, 12 skipped, 12 deselected` (including `tests/chaos/`, `tests/providers/contract/`, `tests/dracula/test_phase_c4.py`, `test_phase_c5.py`, `test_phase_c6.py`), HUD `25 passed` + Vite build clean, Ruff clean, `check_no_jarvis.py --strict` clean, live Gemini v1beta model discovery + tool call + `audio/wav` STT verified, and `uv run --locked dracula --doctor` (`17 passed, 1 warning, 0 failed`; `38` offered tools, `232` registered; Chrome extension not yet loaded locally). Local archive extraction (`scripts/setup_local_specialists.py --extract-only`), `.env.example`/`.env` loader, and `requirements*.txt` manifests are in place; T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host/CI result pending push, 60-min chaos soak, clean VM install, `.venv-browser-use`/`.venv-ufo2` live runs, and human orb/login/2h speech checks remain manual/optional).
+**Latest verification:** tracked in [STATUS.md](STATUS.md) — Python `2011 passed, 13 skipped, 12 deselected` (including `tests/chaos/`, `tests/providers/contract/`, `tests/dracula/test_phase_c4.py`..`test_phase_c7.py`), HUD `25 passed` + Vite build clean, Ruff clean, `check_no_jarvis.py --strict` clean, live Gemini v1beta model discovery + tool call + `audio/wav` STT verified, and `uv run --locked dracula --doctor` (`17 passed, 1 warning, 0 failed`; `50` offered tools, `237` registered; Chrome extension not yet loaded locally). Local archive extraction (`scripts/setup_local_specialists.py --extract-only`), `.env.example`/`.env` loader, and `requirements*.txt` manifests are in place; T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host/CI result pending push, 60-min chaos soak, clean VM install, `.venv-browser-use`/`.venv-ufo2` live runs, and human orb/login/2h speech checks remain manual/optional).
 
 ## Branding & Surface
 
@@ -73,7 +74,7 @@ Rename the assistant to anything you want from Settings or during onboarding. Th
 - **Task-Class Model Ladder**: routes `command`, `chat`, `plan`, `vision`, and `speech` tiers (`fast_local`, `fast_cloud`, `smart`, `premium`) and escalates strictly on measured validation or verifier failures
 - **Streaming responses** with token-by-token output and model attribution
 
-### Computer Control (38 Allowlisted / 232 Registered Tools across 64 modules)
+### Computer Control (50 Allowlisted / 237 Registered Tools across 66 modules)
 
 **Desktop and Windows**
 - Search and launch installed applications
