@@ -77,7 +77,7 @@ def _check_one(w: dict[str, Any]) -> dict[str, Any]:
                 w["_last_hash"] = current
     elif cond == "url_reachable":
         try:
-            req = urllib.request.Request(target, method="HEAD", headers={"User-Agent": "Jarvis/1.0"})
+            req = urllib.request.Request(target, method="HEAD", headers={"User-Agent": "Dracula/1.0"})
             with urllib.request.urlopen(req, timeout=5) as resp:
                 value = resp.status
                 triggered = 200 <= resp.status < 400

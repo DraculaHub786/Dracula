@@ -2,11 +2,11 @@
 
 Three layers, from safe to careful:
 
-1. **Fault log.** Every error logged anywhere in Jarvis (and every crash of the display) is captured, with
+1. **Fault log.** Every error logged anywhere in Dracula (and every crash of the display) is captured, with
    secrets redacted, grouped by where it happened, and kept in data/selfheal/faults.json.
 2. **Recovery.** Known failures with known remedies are fixed automatically and reported: today, a wake
    listener that stopped is restarted (with back-off).
-3. **Repair.** For a fault in Jarvis's own code, a model is shown the traceback and the source and asked for
+3. **Repair.** For a fault in Dracula's own code, a model is shown the traceback and the source and asked for
    a small patch. The patch is applied to a *copy* of the code and checked there (it must compile, import
    and pass the test-suite). Only then is it offered to the user as a diff.
 
@@ -51,7 +51,7 @@ MAX_EDITS, MAX_CHANGED_LINES = 4, 80
 VERIFY_TIMEOUT_S = 420
 RECOVER_BACKOFF_S = (5.0, 30.0, 120.0)  # waits before the 1st, 2nd and 3rd restart of a failed service
 
-SYSTEM_PROMPT = """You repair bugs in a Python desktop application called Jarvis.
+SYSTEM_PROMPT = """You repair bugs in a Python desktop application called Dracula.
 You are given one fault (exception type, message, traceback) and the source file it happened in.
 Reply with ONLY a JSON object, no prose around it:
 {"diagnosis": "<one or two plain sentences: the root cause>",
@@ -77,7 +77,7 @@ def _clip(text: str, limit: int) -> str:
 
 
 def locate(tb_text: str) -> tuple[str, int]:
-    """The innermost frame of the traceback that is in Jarvis's own code: (path relative to the package, line)."""
+    """The innermost frame of the traceback that is in Dracula's own code: (path relative to the package, line)."""
     found = ("", 0)
     for match in re.finditer(r'File "([^"]+)", line (\d+)', tb_text):
         path = Path(match.group(1))
@@ -203,10 +203,10 @@ def check_edits(edits: Any, root: Path | None = None) -> list[dict[str, str]]:
     for edit in edits:
         if not (isinstance(edit, dict) and all(isinstance(edit.get(k), str) for k in ("file", "search", "replace"))):
             raise ValueError("an edit is malformed")
-        rel = edit["file"].replace("\\", "/").removeprefix("src/dracula/").removeprefix("dracula/").removeprefix("src/jarvis/").removeprefix("jarvis/")
+        rel = edit["file"].replace("\\", "/").removeprefix("src/dracula/").removeprefix("dracula/").removeprefix("src/jarvis/").removeprefix("jarvis/")  # legacy-migration-shim
         target = (root / rel).resolve()
         if not rel.endswith(".py") or root.resolve() not in target.parents:
-            raise ValueError(f"{rel}: only Python files inside Jarvis can be repaired")
+            raise ValueError(f"{rel}: only Python files inside Dracula can be repaired")
         if rel in PROTECTED:
             raise ValueError(f"{rel} enforces safety rules and cannot be changed by a repair")
         if not target.is_file():
@@ -309,7 +309,7 @@ class Healer:
         if fault is None or fault_id in self._busy:
             return fault
         if fault["source"] != "core" or not fault["file"]:
-            return self.faults.update(fault_id, status="open", note="This fault did not happen in Jarvis's own Python "
+            return self.faults.update(fault_id, status="open", note="This fault did not happen in Dracula's own Python "
                                       "code, so there is nothing for a repair to change.")
         if fault["file"] in PROTECTED:
             return self.faults.update(fault_id, note=f"{fault['file']} enforces safety rules; repairs to it are not "
@@ -363,7 +363,7 @@ class Healer:
             return self.faults.update(fault_id, note=f"The repair could not be applied: {_clip(str(exc), 300)}")
         log.warning("self-repair applied for fault %s to %s", fault_id, ", ".join(e["file"] for e in edits))
         return self.faults.update(fault_id, status="applied", applied_at=_now(),
-                                  note="Applied. Restart Jarvis for the repair to take effect.")
+                                  note="Applied. Restart Dracula for the repair to take effect.")
 
     def rollback(self, fault_id: str) -> dict[str, Any] | None:
         fault = self.faults.faults.get(fault_id)
@@ -375,7 +375,7 @@ class Healer:
         shutil.rmtree(backup, ignore_errors=True)
         log.warning("self-repair rolled back for fault %s", fault_id)
         return self.faults.update(fault_id, status="rolled_back", edits=[],
-                                  note="Rolled back to the original code. Restart Jarvis to load it.")
+                                  note="Rolled back to the original code. Restart Dracula to load it.")
 
     def dismiss(self, fault_id: str) -> dict[str, Any] | None:
         fault = self.faults.faults.get(fault_id)

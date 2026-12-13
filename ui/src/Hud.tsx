@@ -430,7 +430,7 @@ export function Markdown({ text }: { text: string }) {
   return <div className="md">{blocks}</div>;
 }
 
-// ---- Listening display: appears with the sphere while Jarvis takes a spoken request ----------------------------
+// ---- Listening display: appears with the sphere while Dracula takes a spoken request ---------------------------
 
 export function VoiceOverlay() {
   const voice = useHud((s) => s.voice);

@@ -1,7 +1,7 @@
 """Which words wake the assistant, across scripts (T2.1).
 
-The inherited matcher knew one name in one script: a frozenset of Latin misspellings plus a
-sound-alike regex, both centred on "jarvis". A Devanagari transcript produced no wake at all —
+The legacy matcher knew one name in one script: a frozenset of Latin misspellings plus a
+sound-alike regex (legacy wake compat). A Devanagari transcript produced no wake at all —
 not because the name was wrong, but because the tokeniser had already split the word into
 single letters before the matcher saw it.
 
@@ -13,9 +13,7 @@ A name is a *sound*, so matching is by sound in both scripts:
   ड-र-क-ल; "ड्रॅक्युला" gains a य from its conjunct, so skeletons are compared with a small
   tolerance rather than for equality.
 
-The assistant's name is configurable and contributes its own spelling. Both built-in names stay
-acceptable at all times: someone who switches the name to "Dracula" does not want "Jarvis" to
-stop working while they are still saying it out of habit.
+The assistant's name is configurable and contributes its own spelling. Both built-in names ("Dracula" and legacy wake compat)  # legacy-wake-compat stay acceptable at all times.
 """
 
 from __future__ import annotations
@@ -30,9 +28,9 @@ from .text import is_devanagari, skeleton
 # Sound-alike Latin spellings per built-in name. These came from measurement against the speech
 # model, so they are data rather than something derived at import time.
 _LATIN_SPELLINGS: dict[str, frozenset[str]] = {
-    "jarvis": frozenset({
-        "jarvis", "jervis", "jarvus", "jarves", "jarvas", "jarviss", "jarvish", "jarviz", "jarwis", "javis",
-        "jarvice", "jarvys", "jarvies", "jarbis", "jarfis", "jorvis", "jurvis", "charvis", "djarvis", "zarvis",
+    "jarvis": frozenset({  # legacy-wake-compat
+        "jarvis", "jervis", "jarvus", "jarves", "jarvas", "jarviss", "jarvish", "jarviz", "jarwis", "javis",  # legacy-wake-compat
+        "jarvice", "jarvys", "jarvies", "jarbis", "jarfis", "jorvis", "jurvis", "charvis", "djarvis", "zarvis",  # legacy-wake-compat
     }),
     "dracula": frozenset({
         "dracula", "drakula", "draculla", "drakulla", "dracola", "dracura", "dracala", "drakala",
@@ -47,7 +45,7 @@ _DEVANAGARI_SPELLINGS: dict[str, tuple[str, ...]] = {
         "ड्रैकुला", "ड्राकुला", "ड्रेकुला", "ड्रॅक्युला", "ड्राक्युला", "ड्रैक्युला",
         "डराकुला", "ड्रेक्युला", "ड्राकुला", "ड्राकूला",
     ),
-    "jarvis": (
+    "jarvis": (  # legacy-wake-compat
         "जार्विस", "जर्विस", "जारविस", "जर्वीस", "जार्वीस", "जारवीस",
     ),
 }
@@ -74,9 +72,8 @@ _GREETINGS = frozenset({"hey", "hi", "hello", "ok", "okay", "yo", "hay", "a", "e
 # command handed to the orchestrator.
 _DEVANAGARI_GREETINGS = frozenset({"अरे", "अरै", "ओए", "हे", "हैलो", "ओ", "अजी", "सुनो"})
 
-# The sound of "jarvis" rather than its spelling, kept from the measured matcher: j/ch, an open
-# vowel, an optional r/n/l, v/b/f, a vowel, s.
-_JARVIS_SOUND = re.compile(r"^(?:j|dj|zh|ch)[aeou]+h?[rnl]{0,2}[vbf]+[aeiouy]+(?:s|ss|z|sh|ce|se|x)$")
+# Sound-alike regex for legacy wake compat: j/ch, an open vowel, r/n/l, v/b/f, vowel, s.
+_JARVIS_SOUND = re.compile(r"^(?:j|dj|zh|ch)[aeou]+h?[rnl]{0,2}[vbf]+[aeiouy]+(?:s|ss|z|sh|ce|se|x)$")  # legacy-wake-compat
 
 _SKELETON_SIMILARITY = 0.8
 
@@ -127,8 +124,8 @@ def _is_latin_name(word: str, name: str) -> bool:
         return lowered == name or (len(lowered) >= 4 and _within_one_edit(lowered, name))
     if len(lowered) >= 5 and lowered[0] in "jgc" and _within_one_edit(lowered, name):
         return True
-    # The sound-alike regex only describes "jarvis".
-    return name == "jarvis" and 5 <= len(lowered) <= 9 and _JARVIS_SOUND.match(lowered) is not None
+    # The sound-alike regex only describes the legacy wake name.  # legacy-wake-compat
+    return name == "jarvis" and 5 <= len(lowered) <= 9 and _JARVIS_SOUND.match(lowered) is not None  # legacy-wake-compat
 
 
 def _is_devanagari_name(word: str, name: str) -> bool:
@@ -156,12 +153,11 @@ class WakeNames:
     def from_setting(cls, configured: str = "") -> WakeNames:
         """Build from the configured assistant name.
 
-        A configured name ("Dracula", "J.A.R.V.I.S", "Nova") contributes its own letter form
-        alongside the built-ins that are always accepted. Dots and spaces are removed first, so
-        the default "J.A.R.V.I.S" yields the joinable word "jarvis" rather than three tokens.
+        A configured name ("Dracula", "Nova") contributes its own letter form
+        alongside the built-in names (including legacy wake alias).
         """
         cleaned = re.sub(r"[^a-z\u0900-\u097f]", "", (configured or "").casefold())
-        names = ["jarvis", "dracula"]
+        names = ["jarvis", "dracula"]  # legacy-wake-compat
         if cleaned and cleaned not in names:
             names.append(cleaned)
         return cls(tuple(names))

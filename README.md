@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="JARVIS Logo" width="200"/>
+  <img src="assets/logo.svg" alt="Dracula Logo" width="200"/>
 </p>
 
 <h1 align="center">Dracula</h1>
@@ -33,7 +33,7 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | 5 | T5.7 Login handoff state machine | **Verified** (mock site) | `LoginHandoff` state machine (`OPENED -> ASK_METHOD -> CLICK_METHOD -> ACCOUNT_CHOOSER -> CONSENT -> HANDOFF -> READY`), password/OTP/CAPTCHA/passkey handoffs, privacy email masking, mock-site Chromium E2E |
 | 5 | T5.8 Prompt dictation | **Verified** (mock site) | `PromptDictation` verbatim dictation in spoken language, edit commands (`change X to Y`, `again`, `cancel`), `read_field` verification, submit only with explicit send word |
 | 5 | T5.9 Live Kimi/Google verification | **Manual check open** | Needs a real Chrome session and a person entering credentials |
-| 6 | T6.1–T6.6 Linux adapter, AT-SPI & Wayland CLI | **Unit-tested** (Windows host) | `host/_linux.py` (X11/Wayland session detection, `.desktop` apps, `wpctl`/`playerctl`/`wmctrl`/`brightnessctl`/`grim`), AT-SPI `ui_*` backend (password skip), X11 hotkeys, Wayland CLI triggers (`jarvis push-to-talk start|stop`, `jarvis kill`); live Linux verification pending |
+| 6 | T6.1–T6.6 Linux adapter, AT-SPI & Wayland CLI | **Unit-tested** (Windows host) | `host/_linux.py` (X11/Wayland session detection, `.desktop` apps, `wpctl`/`playerctl`/`wmctrl`/`brightnessctl`/`grim`), AT-SPI `ui_*` backend (password skip), X11 hotkeys, Wayland CLI triggers (`dracula push-to-talk start|stop`, `dracula kill`); live Linux verification pending |
 | 7 | T7.1–T7.4 PTT, corpus, wake gate, STT sweep | **Tooling verified** | Hold-to-talk `ptt.py`, encrypted `eval/` corpus + consent gate, `wake_model.py` `<1/2h` false-trigger gate (`eval_wake_gate.py`), `en`/`hi` model sweep; real human/2h recordings open |
 | 8 | T8.1–T8.5 Learning, macros & accessibility | **Verified** | `learning.py` (approval states + `src/` hash guard), `macros.py` (max inherited risk), `overlay.py`, `dictation_read.py` (Devanagari clipboard restore + password-safe `read_aloud`), `draft_skills.py` |
 | 9 | T9.1–T9.4 LLM path hardening | **Verified** | Code-built `TaskContract` isolation, `caps.py` constitution & token/step/wall-time caps (`RunBudget`), extension DOM snapshot injection scanning (`scan_extension_snapshot`), LLM-off rule-command parity across English & Hindi golden packs |
@@ -41,14 +41,14 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | Int-0 | Integration plan baseline & audit | **Verified** | `AGENT_INTEGRATION_PLAN.md` Stage 0 audit in `STATUS.md`: capability matrix for ULTRON, Browser Use `1.0.12`, UFO², and 01 `0.0.14` |
 | Int-1 | Deterministic tool routing & contracts | **Verified** | `dracula/integrations/{models,router}.py`, `contract_id` + `engine` on tool dispatch, ULTRON schema metadata stripping & URL cleanup |
 | Int-2–7 | Specialist Orchestrator/UI/Audit & 01 eval | **Verified** (isolated venvs optional/unit-tested) | End-to-end `Orchestrator` routing + kill-switch `cancel()`, `OutcomeVerifier` `specialist:*`, Audit DB `engine`/`contract_id` columns, HUD Activity/Audit/Settings sync, `DEC-012`..`DEC-015`, `docs/INSTALL.md` setup guide; core runs cleanly without `.venv-browser-use`/`.venv-ufo2` |
+| C0 | Stabilization & Hygiene Baseline | **Verified** | Completion docs (`docs/plan/completion/`), `pyproject.toml` extras + `uv.lock`, `scripts/gen_requirements.py --check`, version `0.8.0`, JSON logging, X11 hotkey validation, specialist PID isolation, removed `placefiles.py` |
+| C1 | Rebrand, Package Flatten & Data Migration | **Verified** (Windows local) | Flattened `src/dracula/core/`, `DRACULA_*` env vars & `dracula.db`/keyring migration shims, Obsidian/Crimson HUD theme + Dracula SVG/ICO/PNG assets, `check_no_jarvis.py --strict` clean (`0` non-shim hits), doc consolidation (`docs/archive/`, `docs/ledger/`) |
 
-**Latest verification:** full suite **1877 passed, 24 skipped**; HUD tests **24 passed** + Vite build clean; Ruff clean; `uv run dracula --doctor` **16 passed, 1 warning** (`38` offered tools, `232` registered; extension not yet loaded in local Chrome). Local archive extraction (`scripts/setup_local_specialists.py --extract-only`), `.env.example`/`.env` loader, and `requirements*.txt` manifests are in place; T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host, clean VM install, `.venv-browser-use`/`.venv-ufo2` live runs, and human orb/login/2h speech checks remain manual/optional).
+**Latest verification:** tracked in [STATUS.md](STATUS.md) — Python `1895 passed, 12 skipped, 12 deselected`, HUD `25 passed` + Vite build clean, Ruff clean, `check_no_jarvis.py --strict` clean, and `uv run --locked dracula --doctor` (`16 passed, 1 warning, 0 failed`; `38` offered tools, `232` registered; Chrome extension not yet loaded locally). Local archive extraction (`scripts/setup_local_specialists.py --extract-only`), `.env.example`/`.env` loader, and `requirements*.txt` manifests are in place; T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host, Linux CI failures set aside until C6, clean VM install, `.venv-browser-use`/`.venv-ufo2` live runs, and human orb/login/2h speech checks remain manual/optional).
 
-## Screenshots
+## Branding & Surface
 
-| Console | Audit | Repair | Settings |
-|---------|-------|--------|----------|
-| ![Console](screenshots/jarvis-hud-console.png) | ![Audit](screenshots/jarvis-hud-audit.png) | ![Repair](screenshots/jarvis-hud-repair.png) | ![Settings](screenshots/jarvis-hud-settings.png) |
+Dracula uses an Obsidian & Crimson HUD theme (`#050505` obsidian void, `#EDEDED` primary text, `#D4142E` crimson accent) with status orb states driven by live runtime precedence (`assets/logo.svg`, `assets/brand/*`).
 
 ## Key Features
 
@@ -58,7 +58,7 @@ New installs launch a 6-step guided wizard: welcome screen with animated core vi
 
 ### Configurable Assistant Name
 
-Rename the assistant to anything you want from Settings or during onboarding. The name propagates everywhere: title bar, taskbar, wake word, console messages, voice prompts, and the LLM system prompt. The wake word system auto-registers the custom name as a voice alias alongside the built-in "Hey Jarvis" detector.
+Rename the assistant to anything you want from Settings or during onboarding. The name propagates everywhere: title bar, taskbar, wake word, console messages, voice prompts, and the LLM system prompt. The wake word system auto-registers the custom name alongside the built-in wake names (`Dracula` and legacy compatibility).
 
 ### AI and Language Models
 - **8 LLM providers** out of the box: LM Studio, Ollama, NVIDIA NIM, Anthropic, OpenAI, Google Gemini, OpenRouter, and Groq
@@ -68,7 +68,7 @@ Rename the assistant to anything you want from Settings or during onboarding. Th
 - **Model Ladder**: auto-escalation across 4 tiers (fast local, fast cloud, smart, premium) based on task complexity
 - **Streaming responses** with token-by-token output and model attribution
 
-### Computer Control (231 Tools across 64 modules)
+### Computer Control (38 Allowlisted / 232 Registered Tools across 64 modules)
 
 **Desktop and Windows**
 - Search and launch installed applications
@@ -93,16 +93,16 @@ Rename the assistant to anything you want from Settings or during onboarding. Th
 **Communication**
 - Email: list, read, and send via IMAP/SMTP (Gmail, Outlook, Yahoo, iCloud presets)
 - Phone calls via Windows Phone Link
-- Voice calls via Twilio with TTS: Jarvis speaks a message and gathers DTMF approval (press 1/2)
+- Voice calls via Twilio with TTS: Dracula speaks a message and gathers DTMF approval (press 1/2)
 - Telegram bot integration for remote messaging
 - Buffer integration for social media posting, scheduling, and analytics
 
 **Voice and Speech**
 - Global hotkey (Ctrl+Alt+J) summons and focuses the command bar
-- Windows: closing the window keeps JARVIS running in the notification area, so the wake word and hotkey still bring it back; right-click the icon to quit. Optional start at sign-in
+- Windows: closing the window keeps Dracula running in the notification area, so the wake word and hotkey still bring it back; right-click the icon to quit. Optional start at sign-in
 - Wispr Flow dictation integration with auto-send after quiet period
 - Text-to-speech for spoken replies (toggle on/off)
-- Wake word detection ("Jarvis")
+- Wake word detection ("Dracula")
 - Built-in STT fallback via faster-whisper
 - NVIDIA Parakeet speech-to-text over gRPC (uses your saved NVIDIA key)
 - VoiceStudio integration: fully local STT and TTS in 646 languages (install [VoiceStudio](https://github.com/debpalash/VoiceStudio) separately)
@@ -246,7 +246,7 @@ The HUD is built with React 19, TypeScript, and Zustand, rendered in a pywebview
 
 ### Android Companion App
 
-A Kotlin + Jetpack Compose mobile app that connects to your JARVIS instance over WebSocket.
+A Kotlin + Jetpack Compose mobile app that connects to your Dracula instance over WebSocket.
 
 - Auto-reconnect with exponential backoff
 - Send commands and receive responses
@@ -264,7 +264,7 @@ Every tool has a risk tier:
 | T2 | Modify | Requires your approval before execution |
 | T3 | Destructive | Requires explicit click every time |
 
-Once a run reads untrusted content (a file, the clipboard, command output), every further action in that run needs approval regardless of tier. JARVIS never elevates privileges, never reads credential stores, and listens on loopback only.
+Once a run reads untrusted content (a file, the clipboard, command output), every further action in that run needs approval regardless of tier. Dracula never elevates privileges, never reads credential stores, and listens on loopback only.
 
 **Kill switch**: Ctrl+Alt+Backspace cancels every run and denies all pending approvals instantly.
 
@@ -285,7 +285,7 @@ Destructive actions get auto-inferred reverse operations. The undo stack holds t
 ## Architecture
 
 ```
-JARVIS
+Dracula
 |
 |-- Python 3.12 Backend (FastAPI + uvicorn)
 |   |-- WebSocket Gateway (loopback only, port 47821)
@@ -293,7 +293,7 @@ JARVIS
 |   |-- Provider Router (8 providers, health tracking, fallback)
 |   |-- Policy Engine (tier enforcement, taint tracking)
 |   |-- Fast-Path Intent Matcher (instant commands)
-|   |-- Tool Registry (231 tools across 64 modules, pydantic validation)
+|   |-- Tool Registry (38 allowlisted / 232 registered tools across 64 modules, pydantic validation)
 |   |-- Background Task Engine (SQLite, checkpointing)
 |   |-- Deep Research Pipeline (5-stage with verification)
 |   |-- Routine Engine (scheduled proactive tasks)
@@ -374,7 +374,7 @@ Checks every platform feature (key store, shell, clipboard, windows, audio, scre
 
 | Windows | macOS | Action |
 |---------|-------|--------|
-| Ctrl+Alt+J | Ctrl+Option+J | Summon JARVIS and focus the command bar |
+| Ctrl+Alt+J | Ctrl+Option+J | Summon Dracula and focus the command bar |
 | Ctrl+Alt+Backspace | Ctrl+Option+Delete | Kill switch: cancel all runs, deny pending approvals |
 
 ### Run Center and document review
@@ -384,12 +384,12 @@ Select **Build Excel report** to download every break after the run finishes. Op
 column such as RWA to include the variance waterfall. Saved workflows can be revised and scheduled from Runs.
 Excel input and output use openpyxl (`uv pip install openpyxl` if missing).
 
-In the Console, ask Jarvis to compare two local numbered document revisions or trace requirements to UAT
+In the Console, ask Dracula to compare two local numbered document revisions or trace requirements to UAT
 evidence. The regulation comparison accepts Markdown, text, DOCX and text-based PDF, with an optional
 `clause,control,owner,policy` CSV. The UAT workflow accepts CSV or XLSX registers with
 `requirement_id,requirement` and `test_id,requirement_id,result,evidence` columns. Results are
 `pass`, `fail`, `blocked`, or `not run`. Provide a prior requirements register to identify tests for revised requirements.
-Ask Jarvis to create or list a case file to track deadlines, evidence references, correspondence drafts, and next actions.
+Ask Dracula to create or list a case file to track deadlines, evidence references, correspondence drafts, and next actions.
 
 ## Development
 
@@ -436,8 +436,8 @@ cd android
 
 ```
 Dracula/
-|-- src/dracula/          # Python backend (renamed from src/jarvis at T10.6)
-|   |-- dracula/          # Task Contract, NLU, Orb, Browser Bridge, Integrations, Sandbox
+|-- src/dracula/          # Python backend
+|   |-- core/             # Task Contract, NLU, Orb, Browser Bridge, Integrations, Sandbox
 |   |-- gateway.py        # Hub class, WebSocket server, lifecycle
 |   |-- orchestrator.py   # Agent loop, specialist routing, contract gate, kill switch
 |   |-- providers/        # LLM provider implementations
@@ -466,9 +466,9 @@ Dracula/
 |-- extension/            # Chrome MV3 extension + field guard + site scope
 |-- packs/ & skills/      # Multilingual YAML NLU packs & §7.2 skill manifests
 |-- packaging/            # Windows & Linux PyInstaller specs + signing helpers
+|-- assets/               # Dracula SVG/ICO/PNG logos and brand marks
 |-- android/              # Companion app
-|-- tests/                # Test suite
-+-- screenshots/          # HUD screenshots
++-- tests/                # Test suite
 ```
 
 ## Contributing

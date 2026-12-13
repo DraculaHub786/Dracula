@@ -1,11 +1,11 @@
 """Starting the user's own Chrome on a chosen profile (T3.2).
 
-This is not `tools/browser.py`. That runs Playwright against a profile Jarvis owns under
+This is not `tools/browser.py`. That runs Playwright against a profile Dracula owns under
 `data/browser`, and its whole point is that the everyday browser is never touched. Here the user
 has asked for *their* Chrome - their sign-ins, their extensions, their history - and the only
 correct thing to do is start the real application and get out of the way.
 
-**No debugging port.** `--remote-debugging-port` is what would let Jarvis drive the window, and it
+**No debugging port.** `--remote-debugging-port` is what would let Dracula drive the window, and it
 is refused for two reasons: Chrome 136 and later ignore it on the default data directory anyway
 (so it would silently do nothing), and attaching a debugger to the browser holding all of someone's
 sessions is a capability the work order does not grant. The contract for this task is "launch and

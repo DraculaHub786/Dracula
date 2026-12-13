@@ -1,6 +1,6 @@
 """Web browser control (FR-T13) through Playwright driving the installed Microsoft Edge (or Chrome).
 
-Jarvis uses its own browser window with its own profile under data/browser, so sign-ins persist between
+Dracula uses its own browser window with its own profile under data/browser, so sign-ins persist between
 sessions and the user's everyday browser profile is never touched. Pages are read as a list of interactive
 elements with refs, the same way the desktop is.
 """
@@ -62,7 +62,7 @@ _SNAPSHOT_JS = r"""
 }
 """
 
-# SEC-11: fields Jarvis refuses to fill.
+# SEC-11: fields Dracula refuses to fill.
 #
 # **One classifier, not two.** `extension/field_guard.js` is the canonical description of what a
 # field *is*, and the browser extension injects that same file. Keeping a second regex table here
@@ -196,7 +196,7 @@ def _classify_open(a: OpenArgs) -> tuple[Tier, str]:
     return Tier.T1, ""
 
 
-@tool("browser_open", "Open a web page in Jarvis's browser window. Follow with browser_snapshot to see it.",
+@tool("browser_open", "Open a web page in Dracula's browser window. Follow with browser_snapshot to see it.",
       OpenArgs, Tier.T1, summary=lambda a: f"Browse to {a.url}", classify=_classify_open)
 async def browser_open(a: OpenArgs) -> dict:
     global _page
@@ -280,7 +280,7 @@ async def browser_type(a: TypeArgs) -> dict:
             # NeedsUser, not ToolError: this is a handover, not a failure (T4.1). The orchestrator
             # shows it as `handoff` ("your turn"), which stays until the person acts, because the
             # step genuinely cannot proceed without them.
-            raise NeedsUser(f"That is a {kind} field. Jarvis does not enter credentials, codes or payment details — "
+            raise NeedsUser(f"That is a {kind} field. Dracula does not enter credentials, codes or payment details — "
                             "fill it in yourself in the browser window.")
         await _guard(target.fill(a.text, timeout=8000), "Typing")
         if a.submit:
@@ -325,7 +325,7 @@ async def browser_navigate(a: NavArgs) -> dict:
         return {"url": page.url, "title": await page.title()}
 
 
-@tool("browser_tabs", "List the tabs open in Jarvis's browser window.", NoArgs, Tier.T0, taints=True,
+@tool("browser_tabs", "List the tabs open in Dracula's browser window.", NoArgs, Tier.T0, taints=True,
       summary=lambda a: "List browser tabs")
 async def browser_tabs(_: NoArgs) -> dict:
     async with _lock:

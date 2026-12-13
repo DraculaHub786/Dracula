@@ -243,7 +243,7 @@ class Orchestrator:
             await self._fault(str(exc))
         except Exception:
             log.exception("run %s crashed", run.id)
-            await self._broadcast(msg("error", message="Something went wrong inside Jarvis. Details are in the log.",
+            await self._broadcast(msg("error", message="Something went wrong inside Dracula. Details are in the log.",
                                       code="internal", run_id=run.id))
             await self._fault("internal error")
 
@@ -262,7 +262,7 @@ class Orchestrator:
         now = datetime.now().astimezone()
         ctx = (f"Local time {now.strftime('%A %d %B %Y, %H:%M %Z')}. "
                f"OS {platform.system()} {platform.release()}. User home is ~ (use ~ in paths).")
-        name = "Jarvis"
+        name = "Dracula"
         # T2.4: the reply language is decided from the utterance, so the model writes the
         # answer in the language that was spoken and the voice that reads it agrees. `instruction`
         # returns "" for English, so an English session's prompt is unchanged.
@@ -288,7 +288,7 @@ class Orchestrator:
                 if skill_ctx:
                     ctx += f"\n\n{skill_ctx}"
                 settings = hub.store.get_settings()
-                name = (settings.get("assistant_name") or "J.A.R.V.I.S").replace(".", "")
+                name = (settings.get("assistant_name") or "Dracula").replace(".", "")
                 style = settings.get("response_style", {})
                 if style.get("instruction"):
                     ctx += f"\n\nResponse style: {style['instruction']}"

@@ -24,16 +24,16 @@ from typing import Any
 from ..errors import ToolError
 
 ACCESSIBILITY_HELP = (
-    "macOS has not allowed Jarvis to control other apps. Open System Settings → Privacy & Security → "
-    "Accessibility, switch on the app you start Jarvis from (Terminal, iTerm, …), then try again."
+    "macOS has not allowed Dracula to control other apps. Open System Settings → Privacy & Security → "
+    "Accessibility, switch on the app you start Dracula from (Terminal, iTerm, …), then try again."
 )
 AUTOMATION_HELP = (
-    "macOS blocked Jarvis from sending commands to another app. Open System Settings → Privacy & Security → "
-    "Automation and allow the app you start Jarvis from to control “System Events”, then try again."
+    "macOS blocked Dracula from sending commands to another app. Open System Settings → Privacy & Security → "
+    "Automation and allow the app you start Dracula from to control “System Events”, then try again."
 )
 SCREEN_HELP = (
-    "macOS has not allowed Jarvis to see the screen. Open System Settings → Privacy & Security → "
-    "Screen & System Audio Recording, switch on the app you start Jarvis from, then restart Jarvis."
+    "macOS has not allowed Dracula to see the screen. Open System Settings → Privacy & Security → "
+    "Screen & System Audio Recording, switch on the app you start Dracula from, then restart Dracula."
 )
 
 
@@ -474,7 +474,7 @@ def type_text(text: str, *, clear: bool = False, enter: bool = False) -> str:
             except ToolError:
                 pass
     if result == "SECURE":
-        raise ToolError("That is a password field. Jarvis does not type passwords — enter it yourself.")
+        raise ToolError("That is a password field. Dracula does not type passwords — enter it yourself.")
     return result
 
 

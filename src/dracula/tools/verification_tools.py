@@ -22,7 +22,7 @@ class VerifyLastArgs(Args):
 async def verify_last_action(args: VerifyLastArgs) -> dict[str, Any]:
     from ..tools.context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     verifier = getattr(_hub, "verifier", None)
     if verifier is None:
         raise ToolError("Outcome verifier not initialised.")
@@ -51,7 +51,7 @@ class ModelStatsArgs(Args):
 async def model_stats(args: ModelStatsArgs) -> dict[str, Any]:
     from ..tools.context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     ladder = getattr(_hub, "ladder", None)
     if ladder is None:
         raise ToolError("Model ladder not initialised.")

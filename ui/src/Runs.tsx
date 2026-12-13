@@ -52,7 +52,7 @@ export function RunsView() {
   return (
     <main className="run-center">
       <h1>Run Center</h1>
-      {!online && <p>Jarvis core is offline.</p>}
+      {!online && <p>Dracula core is offline.</p>}
       {!!approvals.length && <button onClick={() => setView('console')}>Review {approvals.length} pending approvals</button>}
       {page?.error && <p role="alert">{page.error}</p>}
       <section aria-labelledby="reconcile-heading">

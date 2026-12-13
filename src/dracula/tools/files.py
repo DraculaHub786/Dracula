@@ -24,7 +24,7 @@ _SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", "$recycle.
 def _guard(raw: str) -> Path:
     path = canonical(raw)
     if is_sensitive_path(path):
-        raise ToolError("That location holds credentials or private keys and is off limits to Jarvis.")
+        raise ToolError("That location holds credentials or private keys and is off limits to Dracula.")
     return path
 
 
@@ -148,7 +148,7 @@ class WriteArgs(Args):
 def _classify_write(a: WriteArgs) -> tuple[Tier, str]:
     path = _guard(a.path)
     if is_system_path(path):
-        raise ToolError("Jarvis does not write inside the operating system or installed applications.")
+        raise ToolError("Dracula does not write inside the operating system or installed applications.")
     if path.exists():
         if not a.overwrite:
             raise ToolError(f"{path} already exists. Set overwrite to true to replace it.")

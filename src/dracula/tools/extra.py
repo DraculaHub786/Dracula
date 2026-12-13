@@ -17,9 +17,9 @@ from .registry import Args, ToolError, tool
 def _guard(raw: str, *, write: bool = False) -> Path:
     path = canonical(raw)
     if is_sensitive_path(path):
-        raise ToolError("That location holds credentials or private keys and is off limits to Jarvis.")
+        raise ToolError("That location holds credentials or private keys and is off limits to Dracula.")
     if write and is_system_path(path):
-        raise ToolError("Jarvis does not change files inside the operating system or installed applications.")
+        raise ToolError("Dracula does not change files inside the operating system or installed applications.")
     return path
 
 
@@ -89,9 +89,9 @@ def _classify_delete(a: DeleteArgs) -> tuple[Tier, str]:
     path = _guard(a.path, write=True)
     mounted_volume = not host.IS_WINDOWS and len(path.parts) == 3 and path.parts[1] == "Volumes"
     if len(path.parts) <= 2 or mounted_volume:
-        raise ToolError("Jarvis will not delete a drive or a top-level folder.")
+        raise ToolError("Dracula will not delete a drive or a top-level folder.")
     if path == Path.home():
-        raise ToolError("Jarvis will not delete your home folder.")
+        raise ToolError("Dracula will not delete your home folder.")
     kind = "folder and everything in it" if path.is_dir() else "file"
     return Tier.T3, f"Sends the {kind} {path} to the {host.TRASH_NAME}."
 
@@ -148,8 +148,8 @@ async def power_action(a: PowerArgs) -> dict:
         raise host.unsupported("Power control")
     commands = {
         "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
-        "restart": ["shutdown.exe", "/r", "/t", "30", "/c", "Jarvis: restarting in 30 seconds"],
-        "shutdown": ["shutdown.exe", "/s", "/t", "30", "/c", "Jarvis: shutting down in 30 seconds"],
+        "restart": ["shutdown.exe", "/r", "/t", "30", "/c", "Dracula: restarting in 30 seconds"],
+        "shutdown": ["shutdown.exe", "/s", "/t", "30", "/c", "Dracula: shutting down in 30 seconds"],
         "sign_out": ["shutdown.exe", "/l"],
         "cancel": ["shutdown.exe", "/a"],
     }

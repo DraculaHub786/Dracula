@@ -76,7 +76,7 @@ export interface HudState {
   calibration: { state: 'idle' | 'listening' | 'done' | 'unavailable'; items: CalibrationItem[] };
   selfheal: { faults: Fault[]; repairs: Recovery[] };
   training: VoiceTraining | null;
-  // A spoken request in progress: Jarvis heard its name and is listening until the user finishes.
+  // A spoken request in progress: Dracula heard its name and is listening until the user finishes.
   voice: { active: boolean; text: string; level: number; levels: number[]; startedAt: number; windowS: number };
   // The assistant's own voice while it speaks. A separate channel from `voice` on purpose: one is
   // the microphone, the other is the speaker, and they are never active at the same time.
@@ -296,7 +296,7 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
         pulse: m.reason === 'wake' ? s.pulse + 1 : s.pulse, // the Core answers the wake word with a shockwave
         voiceCommand: spoken ? { id: (s.voiceCommand?.id ?? 0) + 1, text: spoken } : s.voiceCommand,
         events: log(s, m.reason === 'wake' ? 'ok' : 'info',
-          m.reason === 'wake' ? (spoken ? 'wake word heard · command received' : 'wake word heard · "Jarvis"') : 'summoned by hotkey'),
+          m.reason === 'wake' ? (spoken ? 'wake word heard · command received' : 'wake word heard · "Dracula"') : 'summoned by hotkey'),
       };
     }
     case 'notice':

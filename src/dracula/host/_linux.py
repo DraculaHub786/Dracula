@@ -660,7 +660,7 @@ def atspi_type(target: dict[str, Any] | None, text: str, *, clear: bool = False,
     if target is not None:
         self_target.assert_not_self(str(target.get("_window") or target.get("name") or ""), target.get("_pid"))
         if target.get("password_field") or (target.get("_acc") is not None and _atspi_is_password(target["_acc"])):
-            raise ToolError("That is a password field. Jarvis does not type passwords — enter it yourself.")
+            raise ToolError("That is a password field. Dracula does not type passwords — enter it yourself.")
         acc = target.get("_acc")
         if acc is not None:
             try:

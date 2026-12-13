@@ -47,7 +47,7 @@ from .spec import OrbState, scaled_size
 # imported inside the two methods that use them instead, which is the same pattern
 # `OrbWindow.render_card` already needed.
 
-log = logging.getLogger("jarvis.orb")
+log = logging.getLogger("dracula.orb")
 
 # How often the orb repaints while it is on screen. The plan asks for 60 fps; 16 ms is that.
 FRAME_INTERVAL_S = 1 / 60

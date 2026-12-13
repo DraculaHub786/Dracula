@@ -187,4 +187,9 @@ describe('store reducer', () => {
     const s = run(Array.from({ length: 70 }, () => t));
     expect(s.series.cpu).toHaveLength(60);
   });
+
+  it('logs Dracula wake focus without legacy assistant naming', () => {
+    const s = run([{ type: 'ui.focus', reason: 'wake' }]);
+    expect(s.events[s.events.length - 1]?.text).toContain('Dracula');
+  });
 });

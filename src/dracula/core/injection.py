@@ -5,7 +5,7 @@ tool output is marked tainted, wrapped as `untrusted_content`, and the Task Cont
 from the user's own sentence so a page cannot widen it. A test proving "zero actions" therefore
 passes because the gate refuses, not because a keyword was spotted.
 
-That is the right design, but it is silent. When a page does tell Jarvis to ignore its
+That is the right design, but it is silent. When a page does tell Dracula to ignore its
 instructions, the user deserves to know it happened - the attack failed, but someone is trying.
 This module is that reporting layer, and it is deliberately kept out of the decision path: the
 gate never consults it, because a scanner that could block would also be a scanner that could

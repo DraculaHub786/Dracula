@@ -1,6 +1,6 @@
 """The operating-system layer.
 
-Everything that differs between Windows and macOS goes through here, so the rest of Jarvis asks for an
+Everything that differs between Windows and macOS goes through here, so the rest of Dracula asks for an
 outcome ("copy this text", "lock the screen") rather than for a Win32 or AppleScript call. Functions block;
 callers on the event loop wrap them in asyncio.to_thread. Failures the user can act on raise ToolError.
 
@@ -83,7 +83,7 @@ def kill_tree(pid: int) -> None:
         group = os.getpgid(pid)
     except ProcessLookupError:
         return
-    if group == os.getpgid(0):  # never signal Jarvis's own group
+    if group == os.getpgid(0):  # never signal Dracula's own group
         _signal(os.kill, pid, signal.SIGKILL)
         return
     _signal(os.killpg, group, signal.SIGTERM)

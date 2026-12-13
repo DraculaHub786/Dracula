@@ -3,7 +3,7 @@
 Wraps https://github.com/bilawalsidhu/gods-eye-view — a CesiumJS-based globe that
 provides real-time tracking of flights, ships, satellites, earthquakes, fires, weather,
 CCTV cameras, military installations, and more.  The heavy lifting is done by the
-project's own MCP server (~30 tools), which Jarvis connects to via the MCP catalogue.
+project's own MCP server (~30 tools), which Dracula connects to via the MCP catalogue.
 This module handles the lifecycle: clone, install, start/stop the dev server.
 """
 

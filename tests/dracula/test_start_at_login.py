@@ -95,8 +95,8 @@ def test_enabling_writes_the_background_command_under_a_named_value(monkeypatch)
     store: dict = {}
     _with_fake_registry(store, monkeypatch)
     tray.set_start_at_login(True)
-    assert list(store) == ["Jarvis"], "one named value, so disabling can find it again"
-    assert store["Jarvis"] == tray.login_command()
+    assert list(store) == ["Dracula"], "one named value, so disabling can find it again"
+    assert store["Dracula"] == tray.login_command()
 
 
 def test_disabling_removes_it(monkeypatch):

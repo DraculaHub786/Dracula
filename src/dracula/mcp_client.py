@@ -1,7 +1,7 @@
-"""Model Context Protocol client: connect to MCP servers and expose their tools to Jarvis.
+"""Model Context Protocol client: connect to MCP servers and expose their tools to Dracula.
 
 Each configured server gets one long-lived task that owns its transport and session. Its tools are
-registered as `mcp__<server>__<tool>`. Because Jarvis cannot know what an external tool does:
+registered as `mcp__<server>__<tool>`. Because Dracula cannot know what an external tool does:
   - every MCP result is treated as untrusted content (taints the run);
   - a tool is auto-run only when the server marks it read-only; everything else is `sensitive`
     and asks for approval in every autonomy mode.

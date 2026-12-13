@@ -1,8 +1,8 @@
-// WebSocket wire protocol (v1). Mirror of src/jarvis/protocol.py — change both together.
+// WebSocket wire protocol (v1). Mirror of src/dracula/protocol.py — change both together.
 // A pytest (test_protocol_parity_with_typescript) asserts the `type: '…'` literals here match the core.
 
 // B10: `listening` and `speaking` describe the microphone and the voice; `handoff` is a step only a
-// person can take (a login, a one-time code). Mirrors AgentState in src/jarvis/protocol.py.
+// person can take (a login, a one-time code). Mirrors AgentState in src/dracula/protocol.py.
 export type AgentState = 'idle' | 'thinking' | 'acting' | 'awaiting_approval' | 'error'
   | 'listening' | 'speaking' | 'handoff';
 
@@ -11,7 +11,7 @@ export const RUN_STATES: ReadonlySet<AgentState> = new Set<AgentState>(['thinkin
 export type PrivacyMode = 'local' | 'hybrid' | 'cloud';
 export type Tier = 0 | 1 | 2 | 3;
 
-export type ThemeId = 'ion' | 'holographic' | 'sovereign';
+export type ThemeId = 'dracula' | 'holographic' | 'sovereign' | 'ion';
 
 export interface Settings {
   onboarding_complete: boolean;
@@ -97,7 +97,7 @@ export interface ProviderStatus {
   models: string[];
   model: string | null; // used for demanding requests
   fast_model: string | null; // used for short, simple requests
-  auto: boolean; // chosen by Jarvis from live tests
+  auto: boolean; // chosen by Dracula from live tests
   alternates: string[]; // fallback models, best first
   bench: ModelBench[];
   bench_at: number | null;

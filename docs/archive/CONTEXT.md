@@ -1,3 +1,5 @@
+> **Archived historical document.** Moved from repo root in Phase C1 (C1.6); active build truth lives in `AGENTS.md`, `docs/plan/completion/`, and `STATUS.md`.
+
 # JARVIS — Engineering Context
 
 Living state of the project: what the machine is, what was decided and why, how to run it, and what is done. Read this first in any new session; update it at the end of every session. Product intent lives in [PRD.md](PRD.md).

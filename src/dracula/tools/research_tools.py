@@ -24,7 +24,7 @@ def _get_researcher() -> Any:
     try:
         from ..tools.context import _hub
         if _hub is None:
-            raise ToolError("Jarvis core not initialised yet.")
+            raise ToolError("Dracula core not initialised yet.")
         from ..deep_research import DeepResearcher
         _researcher = DeepResearcher(_hub.router, _hub.store)
         return _researcher

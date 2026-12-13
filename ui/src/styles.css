@@ -1,6 +1,39 @@
-/* "Ion" design system v2 — PRD §9. A dark instrument room: full-bleed navy, electric azure light,
-   no boxed panels. Components use tokens only; no raw hex below :root. */
+/* "Dracula" design system — dark glass sphere (#050505), crisp neutral text (#EDEDED),
+   ember crimson accent (#D4142E). Components use tokens only; no raw hex below :root. */
 :root {
+  --void: #050505;
+  --deep: #0b0b0e;
+  --panel: rgba(14, 14, 18, 0.78);
+  --panel-raised: rgba(24, 24, 30, 0.86);
+  --panel-solid: #111115;
+  --line: #27272e;
+  --line-strong: #40404a;
+  --grid: rgba(212, 20, 46, 0.16);
+  --text: #ededed;
+  --text-dim: #b6b6c2;
+  --text-faint: #7f7f8c;
+  --ion: #d4142e;
+  --ion-bright: #ededed;
+  --ion-deep: #8a0c1d;
+  --ion-wash: rgba(212, 20, 46, 0.12);
+  --amber: #ffb547;
+  --amber-wash: rgba(255, 181, 71, 0.12);
+  --danger: #ff5c6c;
+  --danger-wash: rgba(255, 92, 108, 0.13);
+  --ok: #4fe3a1;
+  --font-display: 'Chakra Petch', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, monospace;
+  --font-prose: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --fast: 120ms; --base: 220ms; --slow: 420ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --glow: 0 0 12px rgba(212, 20, 46, 0.55);
+  --z-backdrop: 0; --z-content: 1; --z-frame: 2; --z-banner: 20; --z-skip: 100;
+  color-scheme: dark;
+}
+
+/* "Ion" — legacy electric azure / deep navy look */
+[data-theme="ion"] {
   --void: #020611;
   --deep: #04101f;
   --panel: rgba(6, 20, 40, 0.72);
@@ -16,20 +49,7 @@
   --ion-bright: #a8e2ff;
   --ion-deep: #0f5c9c;
   --ion-wash: rgba(56, 182, 255, 0.1);
-  --amber: #ffb547;
-  --amber-wash: rgba(255, 181, 71, 0.12);
-  --danger: #ff5c6c;
-  --danger-wash: rgba(255, 92, 108, 0.13);
-  --ok: #4fe3a1;
-  --font-display: 'Chakra Petch', 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', Consolas, monospace;
-  --font-prose: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --fast: 120ms; --base: 220ms; --slow: 420ms;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --glow: 0 0 12px rgba(56, 182, 255, 0.55);
-  --z-backdrop: 0; --z-content: 1; --z-frame: 2; --z-banner: 20; --z-skip: 100;
-  color-scheme: dark;
 }
 
 /* "Holographic OS" — Stitch Synthetic Intelligence: electric cyan / cobalt glassmorphism */
@@ -536,7 +556,7 @@ input:disabled { opacity: 0.5; }
 .audit--error td:nth-child(5) { color: var(--danger); }
 .table__more { justify-self: center; }
 
-/* state tint: the whole room shifts when Jarvis needs you or faults */
+/* state tint: the whole room shifts when Dracula needs you or faults */
 .app--awaiting_approval::before { background: radial-gradient(ellipse 46% 52% at 50% 36%, rgba(200, 130, 30, 0.2), transparent 70%), linear-gradient(180deg, var(--void), var(--deep)); }
 .app--error::before { background: radial-gradient(ellipse 46% 52% at 50% 36%, rgba(200, 50, 70, 0.2), transparent 70%), linear-gradient(180deg, var(--void), var(--deep)); }
 .app--awaiting_approval .frame i { border-color: var(--amber); }
@@ -721,6 +741,9 @@ input:disabled { opacity: 0.5; }
 .ob-theme-bar { height: 8px; }
 .ob-theme-body { flex: 1; display: grid; place-items: center; }
 .ob-theme-ring { width: 20px; height: 20px; border-radius: 50%; border: 2px solid; }
+.ob-theme-preview--dracula { background: #050505; }
+.ob-theme-preview--dracula .ob-theme-bar { background: #d4142e; }
+.ob-theme-preview--dracula .ob-theme-ring { border-color: #ededed; box-shadow: inset -3px -3px 0 #d4142e; }
 .ob-theme-preview--ion { background: #04101f; }
 .ob-theme-preview--ion .ob-theme-bar { background: #38b6ff; }
 .ob-theme-preview--ion .ob-theme-ring { border-color: #38b6ff; }

@@ -5,7 +5,7 @@ plausibly mean. The Task Contract (T1.1) is built from effects, never from tool 
 that way "open Chrome and search Kimi" grants *navigate* and cannot be stretched to
 cover a send, a delete or an install.
 
-`ALWAYS_CONFIRM` matches JARVIS's existing `sensitive=True` flag; the tool table in
+`ALWAYS_CONFIRM` matches the legacy `sensitive=True` flag; the tool table in
 `tools/registry.py` maps one to the other.
 """
 

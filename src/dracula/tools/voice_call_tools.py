@@ -1,4 +1,4 @@
-"""Voice call tools: Jarvis can call the user's phone to request approval or deliver urgent messages.
+"""Voice call tools: Dracula can call the user's phone to request approval or deliver urgent messages.
 
 Supports two backends:
   1. Twilio (recommended) — cloud telephony with built-in TTS, DTMF input gathering, and
@@ -58,7 +58,7 @@ class VoiceCallArgs(Args):
 @tool(
     "voice_call",
     "Call the user's phone and speak a message using text-to-speech (Twilio). "
-    "Use when Jarvis needs urgent approval or the user is away from the PC. "
+    "Use when Dracula needs urgent approval or the user is away from the PC. "
     "Falls back to Windows Phone Link if Twilio is not configured.",
     VoiceCallArgs, Tier.T2, sensitive=True,
     summary=lambda a: f"Call {a.phone}: {a.message[:50]}",

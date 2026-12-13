@@ -1,4 +1,4 @@
-"""`jarvis --doctor`: check what works on this computer and print a report to paste into a bug report.
+"""`dracula --doctor`: check what works on this computer and print a report to paste into a bug report.
 
 Every check is read-only or puts things back as it found them (the clipboard test restores the clipboard,
 the key-store test deletes its probe entry). Nothing is sent anywhere.
@@ -120,9 +120,9 @@ def _clipboard() -> Result:
 
 
 def _shell() -> Result:
-    done = subprocess.run(host.shell_argv("echo jarvis-ok"), capture_output=True, text=True, timeout=30, check=False,
+    done = subprocess.run(host.shell_argv("echo dracula-ok"), capture_output=True, text=True, timeout=30, check=False,
                           creationflags=host.NO_WINDOW)
-    if "jarvis-ok" not in done.stdout:
+    if "dracula-ok" not in done.stdout:
         return FAIL, f"{host.SHELL_NAME} returned {done.returncode}: {(done.stderr or done.stdout).strip()[:120]}"
     return OK, f"{host.SHELL_NAME} runs commands"
 
@@ -222,7 +222,7 @@ def _accessibility() -> Result:
     if granted is None:
         return WARN, "could not be determined"
     return WARN, ("off - window control, typing, shortcuts and media keys are unavailable until you enable the app "
-                  "you start Jarvis from under System Settings > Privacy & Security > Accessibility")
+                  "you start Dracula from under System Settings > Privacy & Security > Accessibility")
 
 
 def _hotkeys() -> Result:
@@ -332,9 +332,9 @@ def main(as_json: bool = False) -> int:
     """Print the report. Exit code 1 when any check failed (warnings do not fail)."""
     results = run()
     if as_json:
-        print(json.dumps({"jarvis": __version__, "os": host.NAME, "checks": results}, indent=2, ensure_ascii=False))
+        print(json.dumps({"dracula": __version__, "os": host.NAME, "checks": results}, indent=2, ensure_ascii=False))
     else:
-        out = [f"Jarvis {__version__} doctor - {host.NAME}", ""]
+        out = [f"Dracula {__version__} doctor - {host.NAME}", ""]
         out += [f"[{_MARK[r['status']]}] {r['check']:<15} {r['detail']}" for r in results]
         counts = {s: sum(r["status"] == s for r in results) for s in (OK, WARN, FAIL)}
         out += ["", f"{counts[OK]} passed, {counts[WARN]} warnings, {counts[FAIL]} failed."]

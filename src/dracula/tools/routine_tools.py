@@ -26,7 +26,7 @@ class RoutineCreateArgs(Args):
 async def routine_create(args: RoutineCreateArgs) -> dict[str, Any]:
     from ..tools.context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     engine = getattr(_hub, "routines", None)
     if engine is None:
         raise ToolError("Routine engine not initialized.")
@@ -50,7 +50,7 @@ class RoutineListArgs(Args):
 async def routine_list(args: RoutineListArgs) -> dict[str, Any]:
     from ..tools.context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     engine = getattr(_hub, "routines", None)
     if engine is None:
         raise ToolError("Routine engine not initialized.")
@@ -71,7 +71,7 @@ class RoutineDeleteArgs(Args):
 async def routine_delete(args: RoutineDeleteArgs) -> dict[str, Any]:
     from ..tools.context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     engine = getattr(_hub, "routines", None)
     if engine is None:
         raise ToolError("Routine engine not initialized.")
@@ -94,7 +94,7 @@ class UndoLastArgs(Args):
 async def undo_last(args: UndoLastArgs) -> dict[str, Any]:
     from ..tools.context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     undo = getattr(_hub, "undo_stack", None)
     if undo is None:
         raise ToolError("Undo stack not initialized.")
@@ -136,7 +136,7 @@ class UndoListArgs(Args):
 async def undo_list(args: UndoListArgs) -> dict[str, Any]:
     from ..tools.context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     undo = getattr(_hub, "undo_stack", None)
     if undo is None:
         raise ToolError("Undo stack not initialized.")

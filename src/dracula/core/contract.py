@@ -28,7 +28,7 @@ ALWAYS_ALLOWED: frozenset[str] = frozenset({"system_status", "ui_snapshot", "win
 # Appendix A's Restricted set, duplicated here on purpose: this module must not import the
 # tool layer. The contract sits above tools, and importing registry from here would make the
 # gate importable only after every tool module had loaded. A test asserts this copy matches
-# jarvis.tools.registry.RESTRICTED.
+# dracula.tools.registry.RESTRICTED.
 RESTRICTED_TOOLS: frozenset[str] = frozenset({"files_write", "shell_run", "process_kill"})
 
 

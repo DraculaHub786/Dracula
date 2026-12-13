@@ -1,3 +1,5 @@
+> **Archived historical document.** Moved from repo root in Phase C1 (C1.6); active build truth lives in `AGENTS.md`, `docs/plan/completion/`, and `STATUS.md`.
+
 # Inherited JARVIS feature ideas (not Dracula's roadmap)
 
 > **Status as of 2026-12-09.** This backlog was researched for JARVIS on 2026-11-20. It is not

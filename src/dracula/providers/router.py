@@ -39,7 +39,7 @@ class ProviderStatus:
     models: list[str] = field(default_factory=list)
     model: str | None = None  # model used for demanding requests
     fast_model: str | None = None  # model used for short, simple requests
-    auto: bool = False  # True when Jarvis chose the models from live tests
+    auto: bool = False  # True when Dracula chose the models from live tests
     alternates: list[str] = field(default_factory=list)  # other tested models, best first (fallbacks)
     bench: list[dict[str, Any]] = field(default_factory=list)
     bench_at: float | None = None  # unix seconds of the last model test

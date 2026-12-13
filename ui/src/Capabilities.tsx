@@ -21,17 +21,17 @@ export function AutonomySection({ settings }: { settings: SettingsT }) {
       <div className="segmented segmented--2" role="radiogroup" aria-labelledby="s-auto">
         <button role="radio" aria-checked={!trusted} className={!trusted ? 'is-on' : ''} onClick={() => patch({ autonomy: 'guarded' })}>
           <strong>Guarded</strong>
-          <span>Jarvis asks before each click, keystroke or page action once it has read a screen, page, file or email. Safest.</span>
+          <span>Dracula asks before each click, keystroke or page action once it has read a screen, page, file or email. Safest.</span>
         </button>
         <button role="radio" aria-checked={trusted} className={trusted ? 'is-on is-warn' : ''}
-          onClick={() => { if (trusted || window.confirm('In Trusted mode Jarvis clicks, types and browses without asking, including after reading web pages and emails that could contain misleading instructions.\n\nSending email, calls, shell commands, file writes, deletions, power actions and external servers will still ask.\n\nTurn on Trusted mode?')) patch({ autonomy: 'trusted' }); }}>
+          onClick={() => { if (trusted || window.confirm('In Trusted mode Dracula clicks, types and browses without asking, including after reading web pages and emails that could contain misleading instructions.\n\nSending email, calls, shell commands, file writes, deletions, power actions and external servers will still ask.\n\nTurn on Trusted mode?')) patch({ autonomy: 'trusted' }); }}>
           <strong>Trusted</strong>
-          <span>Jarvis operates apps and websites hands-off. It still asks before sending email, calling, running shell commands, writing or deleting files, and power actions.</span>
+          <span>Dracula operates apps and websites hands-off. It still asks before sending email, calling, running shell commands, writing or deleting files, and power actions.</span>
         </button>
       </div>
       {trusted && (
         <p className="callout callout--warn"><TriangleAlert size={14} aria-hidden="true" />
-          Trusted mode is on. A web page or email could contain text that tries to steer Jarvis; with no approval step for clicks and typing, watch what it does and use the kill switch if it goes wrong.</p>
+          Trusted mode is on. A web page or email could contain text that tries to steer Dracula; with no approval step for clicks and typing, watch what it does and use the kill switch if it goes wrong.</p>
       )}
     </section>
   );
@@ -68,7 +68,7 @@ export function EmailSection({ settings }: { settings: SettingsT }) {
         <h2 id="s-email">Email</h2>
         <span className={`pcard__state ${ready ? 'pcard__state--ok' : ''}`}>{ready ? <><Check size={14} aria-hidden="true" />Ready to read and send</> : 'Not set up'}</span>
       </div>
-      <p className="muted">Lets Jarvis list, read and send mail from your account. Sending always asks for your approval first.</p>
+      <p className="muted">Lets Dracula list, read and send mail from your account. Sending always asks for your approval first.</p>
       <div className="presets">
         {PRESETS.map((p) => (
           <button key={p.name} className="chip" type="button"
@@ -111,7 +111,7 @@ export function EmailSection({ settings }: { settings: SettingsT }) {
             </button>
           )}
         </div>
-        <p className="field__help">Use an app password, not your normal password. Jarvis never shows it again.</p>
+        <p className="field__help">Use an app password, not your normal password. Dracula never shows it again.</p>
       </form>
     </section>
   );
@@ -141,7 +141,7 @@ export function McpSection({ settings }: { settings: SettingsT }) {
     else {
       const [command, ...args] = splitCommand(t);
       if (!command) { setError('Enter a URL or a command.'); return; }
-      if (!window.confirm(`Jarvis will run this program on your computer every time it starts:\n\n${t}\n\nOnly add servers you trust. Continue?`)) return;
+      if (!window.confirm(`Dracula will run this program on your computer every time it starts:\n\n${t}\n\nOnly add servers you trust. Continue?`)) return;
       cfg = hasPairs ? { command, args, env: pairs } : { command, args };
     }
     setError('');
@@ -150,7 +150,7 @@ export function McpSection({ settings }: { settings: SettingsT }) {
   return (
     <section className="card" aria-labelledby="s-mcp">
       <h2 id="s-mcp">Connected tool servers (MCP)</h2>
-      <p className="muted">Connect any Model Context Protocol server to give Jarvis more abilities — calendars, chat, databases, smart-home, anything with an MCP server. Its tools ask for approval unless the server marks them read-only. For a connector that gives you a connection URL and asks you to approve in the browser (Wispr Flow Notetaker, Notion, Linear…), paste the URL and leave the keys box empty: Jarvis opens the sign-in page for you and keeps the sign-in encrypted on this computer.</p>
+      <p className="muted">Connect any Model Context Protocol server to give Dracula more abilities — calendars, chat, databases, smart-home, anything with an MCP server. Its tools ask for approval unless the server marks them read-only. For a connector that gives you a connection URL and asks you to approve in the browser (Wispr Flow Notetaker, Notion, Linear…), paste the URL and leave the keys box empty: Dracula opens the sign-in page for you and keeps the sign-in encrypted on this computer.</p>
       {servers.length === 0 ? <p className="muted">No servers connected yet.</p> : (
         <ul className="pcards">
           {servers.map(([n, cfg]) => {

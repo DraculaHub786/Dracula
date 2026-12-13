@@ -23,7 +23,7 @@ VK_J, VK_BACK = 0x4A, 0x08
 
 class _WindowsHotkeys(threading.Thread):
     def __init__(self, on_summon: Callable[[], None], on_kill: Callable[[], None]) -> None:
-        super().__init__(name="jarvis-hotkeys", daemon=True)
+        super().__init__(name="dracula-hotkeys", daemon=True)
         self._handlers = {1: on_summon, 2: on_kill}
         self._thread_id: int | None = None
         self.registered: dict[str, bool] = {}
@@ -141,7 +141,7 @@ class _MacHotkeys:
             handler = self._handlers.get(int(hotkey.id)) if status == 0 and hotkey.signature == _SIGNATURE else None
             if handler:
                 # Off the main thread: the handlers talk to the window, which must not wait on its own loop.
-                threading.Thread(target=self._guarded, args=(handler,), name="jarvis-hotkey", daemon=True).start()
+                threading.Thread(target=self._guarded, args=(handler,), name="dracula-hotkey", daemon=True).start()
         except Exception:
             log.exception("hotkey event failed")
         return 0
@@ -172,7 +172,7 @@ class _LinuxX11Hotkeys(threading.Thread):
     """
 
     def __init__(self, on_summon: Callable[[], None], on_kill: Callable[[], None]) -> None:
-        super().__init__(name="jarvis-x11-hotkeys", daemon=True)
+        super().__init__(name="dracula-x11-hotkeys", daemon=True)
         self._handlers = {1: on_summon, 2: on_kill}
         self.registered: dict[str, bool] = {"summon": False, "kill": False}
         self._stop_event = threading.Event()

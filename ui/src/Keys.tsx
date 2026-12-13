@@ -58,7 +58,7 @@ export function KeysSection({ settings }: { settings: SettingsT }) {
   return (
     <section className="card" aria-labelledby="s-keys">
       <h2 id="s-keys">API keys</h2>
-      <p className="muted">Every key is stored in {KEY_STORE}. Jarvis never shows a stored key again, never sends it to a model, and masks it in logs and the audit trail.</p>
+      <p className="muted">Every key is stored in {KEY_STORE}. Dracula never shows a stored key again, never sends it to a model, and masks it in logs and the audit trail.</p>
 
       <h3 className="card__sub">Language models</h3>
       <ul className="keycats">
@@ -74,11 +74,11 @@ export function KeysSection({ settings }: { settings: SettingsT }) {
           <button className="btn btn--primary" type="submit" disabled={!quick.trim()}><KeyRound size={14} aria-hidden="true" /> {guess ? `Save for ${label(guess)}` : 'Save'}</button>
         </div>
         {quickMsg ? <p className={quickMsg.ok ? 'field__help ok' : 'field__error'} role="status">{quickMsg.text}</p>
-          : <p className="field__help">Jarvis recognises the provider from the key's prefix{guess ? <> — this looks like <strong>{label(guess)}</strong></> : ''}. Its best model is then chosen automatically.</p>}
+          : <p className="field__help">Dracula recognises the provider from the key's prefix{guess ? <> — this looks like <strong>{label(guess)}</strong></> : ''}. Its best model is then chosen automatically.</p>}
       </form>
 
       <h3 className="card__sub">Speech services</h3>
-      <p className="muted">For understanding requests and for Jarvis's voice (chosen under Voice → Speech engines). Groq and OpenAI reuse their model keys above. Wispr Flow needs no key. NVIDIA speech is not available over this API yet.</p>
+      <p className="muted">For understanding requests and for Dracula's voice (chosen under Voice → Speech engines). Groq and OpenAI reuse their model keys above. Wispr Flow needs no key. NVIDIA speech is not available over this API yet.</p>
       <ul className="keycats">
         {SPEECH_KEYS.map((k) => {
           const saved = vault?.includes(k.id) ?? false;

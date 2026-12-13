@@ -11,9 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SCAN_DIRS = ("src", "ui/src", "scripts")
 EXTENSIONS = {".py", ".ts", ".tsx", ".css", ".html", ".json"}
 PATTERN = re.compile(r"\bjarvis\b", re.IGNORECASE)
+SHIM_MARKERS = ("legacy-migration-shim", "legacy-wake-compat")
 
 
-def find_hits(root: Path = ROOT) -> list[tuple[str, int, str]]:
+def find_hits(root: Path = ROOT, *, include_shims: bool = False) -> list[tuple[str, int, str]]:
     hits: list[tuple[str, int, str]] = []
     for rel_dir in SCAN_DIRS:
         base = root / rel_dir
@@ -26,16 +27,20 @@ def find_hits(root: Path = ROOT) -> list[tuple[str, int, str]]:
                 continue
             for idx, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if PATTERN.search(line):
+                    if not include_shims and any(marker in line for marker in SHIM_MARKERS):
+                        continue
                     hits.append((path.relative_to(root).as_posix(), idx, line.strip()[:120]))
     return hits
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check remaining jarvis identifiers")
-    parser.add_argument("--strict", action="store_true", help="Exit 1 if any matches remain")
+    parser.add_argument("--strict", action="store_true", help="Exit 1 if any non-shim matches remain")
     args = parser.parse_args(argv)
-    hits = find_hits()
-    print(f"check_no_jarvis: {len(hits)} occurrences across {len({h[0] for h in hits})} files")
+    all_hits = find_hits(include_shims=True)
+    hits = find_hits(include_shims=False)
+    shim_count = len(all_hits) - len(hits)
+    print(f"check_no_jarvis: {len(hits)} non-shim occurrences across {len({h[0] for h in hits})} files ({shim_count} explicit migration shims)")
     for rel, line_no, text in hits[:25]:
         print(f"  {rel}:{line_no}: {text}")
     if len(hits) > 25:

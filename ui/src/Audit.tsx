@@ -30,7 +30,7 @@ export function AuditView() {
     <div className="view audit">
       <header className="view__head">
         <h1>Audit</h1>
-        <p className="muted">Every action Jarvis attempted, who decided, and what happened. Entries cannot be edited or removed.</p>
+        <p className="muted">Every action Dracula attempted, who decided, and what happened. Entries cannot be edited or removed.</p>
       </header>
       <div className="filters">
         <div className="field field--inline">

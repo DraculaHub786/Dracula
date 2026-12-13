@@ -5,11 +5,11 @@ import { useHud } from './store';
 function readToken(): string | null {
   const m = /[#&]t=([A-Za-z0-9_-]{16,128})/.exec(window.location.hash);
   if (m) {
-    try { sessionStorage.setItem('jarvis.t', m[1]); } catch { /* storage may be unavailable */ }
+    try { sessionStorage.setItem('dracula.t', m[1]); } catch { /* storage may be unavailable */ }
     history.replaceState(null, '', window.location.pathname);
     return m[1];
   }
-  try { return sessionStorage.getItem('jarvis.t'); } catch { return null; }
+  try { return sessionStorage.getItem('dracula.t') || sessionStorage.getItem('jarvis.t'); } catch { return null; } // legacy-migration-shim
 }
 
 const CORE_PORT = import.meta.env.VITE_CORE_PORT ?? '47821';

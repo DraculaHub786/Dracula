@@ -34,7 +34,10 @@ function groupProviders(providers: ProviderStatus[]) {
   }).filter((g) => g.items.length > 0);
 }
 function initialTab(): Tab {
-  try { const t = window.localStorage.getItem('jarvis.settings.tab'); if (TABS.some((x) => x.id === t)) return t as Tab; } catch { /* storage unavailable */ }
+  try {
+    const t = window.localStorage.getItem('dracula.settings.tab') || window.localStorage.getItem('jarvis.settings.tab'); // legacy-migration-shim
+    if (TABS.some((x) => x.id === t)) return t as Tab;
+  } catch { /* storage unavailable */ }
   return 'general';
 }
 
@@ -44,9 +47,10 @@ const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
   { id: 'cloud', name: 'Cloud', help: 'Cloud providers only. Best quality for multi-step tasks.' },
 ];
 const THEMES: { id: ThemeId; name: string; help: string }[] = [
-  { id: 'ion', name: 'Ion', help: 'Electric azure on deep navy. The original Jarvis look.' },
+  { id: 'dracula', name: 'Dracula', help: 'Dark glass obsidian and ember crimson. Default look.' },
   { id: 'holographic', name: 'Holographic OS', help: 'Cyan and cobalt glassmorphism. Tactical cybernetic HUD.' },
   { id: 'sovereign', name: 'Sovereign Executive', help: 'Champagne gold on obsidian. Luxury editorial aesthetic.' },
+  { id: 'ion', name: 'Ion', help: 'Electric azure on deep navy. Classic theme.' },
 ];
 
 const STATE_TEXT: Record<ProviderStatus['state'], string> = {
@@ -83,7 +87,7 @@ function ProviderCard({ p, chosen }: { p: ProviderStatus; chosen: string | null 
               </button>
             )}
           </div>
-          <p className="field__help">{p.key_help}. Jarvis never shows a stored key again.</p>
+          <p className="field__help">{p.key_help}. Dracula never shows a stored key again.</p>
         </form>
       )}
       {p.models.length > 0 && (
@@ -145,12 +149,12 @@ function SpeechEngines({ settings }: { settings: SettingsT }) {
   return (
     <section className="card" aria-labelledby="s-speech">
       <h2 id="s-speech">Speech engines</h2>
-      <p className="field__help">Your name for Jarvis is always recognised on this computer. These choices apply after that: who writes down your request, and whose voice answers. Cloud engines send that audio or text to the service you pick; “Local only” privacy mode turns them off.</p>
+      <p className="field__help">Your name for Dracula is always recognised on this computer. These choices apply after that: who writes down your request, and whose voice answers. Cloud engines send that audio or text to the service you pick; “Local only” privacy mode turns them off.</p>
       <div className="field field--inline">
         <label htmlFor="stt-engine">Understand my request with</label>
         <select id="stt-engine" value={v.stt_engine} onChange={(e) => patch({ voice: { stt_engine: e.target.value, stt_cloud_model: '' } })}>{speech.stt.map(option)}</select>
       </div>
-      {stt && <p className={`field__help${stt.ready ? '' : ' warn'}`}>{stt.ready ? stt.note : `Add a key named “${stt.id}” under Keys first. Until then Jarvis uses the local model.`}{v.wake_keys ? ' Wispr Flow is on above, so it takes requests first.' : ''}</p>}
+      {stt && <p className={`field__help${stt.ready ? '' : ' warn'}`}>{stt.ready ? stt.note : `Add a key named “${stt.id}” under Keys first. Until then Dracula uses the local model.`}{v.wake_keys ? ' Wispr Flow is on above, so it takes requests first.' : ''}</p>}
       <div className="field field--inline">
         <label htmlFor="tts-engine">Answer in</label>
         <div className="field__row">
@@ -158,7 +162,7 @@ function SpeechEngines({ settings }: { settings: SettingsT }) {
           <button className="btn" type="button" onClick={() => send({ type: 'voice.preview', voice: '' })}>Hear it</button>
         </div>
       </div>
-      {tts && <p className={`field__help${tts.ready ? '' : ' warn'}`}>{tts.ready ? tts.note || `Voice: ${v.tts_cloud_voice || tts.voice || 'default'}` : `Add a key named “${tts.id}” under Keys first. Until then Jarvis uses the ${OS_NAME} voice.`}</p>}
+      {tts && <p className={`field__help${tts.ready ? '' : ' warn'}`}>{tts.ready ? tts.note || `Voice: ${v.tts_cloud_voice || tts.voice || 'default'}` : `Add a key named “${tts.id}” under Keys first. Until then Dracula uses the ${OS_NAME} voice.`}</p>}
       {v.tts_engine !== 'system' && (
         <div className="field field--inline">
           <label htmlFor="tts-cloud-voice">Voice id (optional)</label>
@@ -177,7 +181,7 @@ function VoicePicker({ settings }: { settings: SettingsT }) {
   if (!voices || voices.length === 0) return <p className="field__help">No English voices are installed in {OS_NAME}.</p>;
   return (
     <div className="field field--inline">
-      <label htmlFor="tts-voice">Jarvis's voice</label>
+      <label htmlFor="tts-voice">Dracula's voice</label>
       <div className="field__row">
         <select id="tts-voice" value={current} onChange={(e) => { patch({ voice: { tts_voice: e.target.value } }); send({ type: 'voice.preview', voice: e.target.value }); }}>
           {voices.map((voice) => <option key={voice.name} value={voice.name}>{voice.name.replace('Microsoft ', '')} · {voice.gender || 'voice'}</option>)}
@@ -202,18 +206,18 @@ function WakeControls({ settings }: { settings: SettingsT }) {
     <>
       <label className="check">
         <input type="checkbox" checked={v.wake_word} onChange={(e) => patch({ voice: { wake_word: e.target.checked } })} />
-        <span><strong>Wake when I say “Jarvis”</strong>
-          <small>Say “Jarvis” to bring it forward, or “Jarvis, open Chrome” to give the command in one breath. Speech is recognised on this machine only; nothing is recorded or sent anywhere, and anything that does not contain “Jarvis” is discarded at once.</small></span>
+        <span><strong>Wake when I say “Dracula”</strong>
+          <small>Say “Dracula” to bring it forward, or “Dracula, open Chrome” to give the command in one breath. Speech is recognised on this machine only; nothing is recorded or sent anywhere, and anything that does not contain “Dracula” is discarded at once.</small></span>
       </label>
       {v.wake_word && (
         <>
           <p className={`callout${wake?.state === 'error' ? ' callout--warn' : ''}`} role="status">
-            {wake?.state === 'listening' ? `Listening on ${wake.device || 'the default microphone'} · woke ${wake.wakes} time${wake.wakes === 1 ? '' : 's'} · ${wake.speech === 'ready' ? `speech recognition ready, ${wake.utterances} phrases checked` : wake.speech === 'loading' ? 'speech recognition loading (first run downloads about 145 MB)…' : 'speech recognition unavailable — only “Hey Jarvis” will work'}`
+            {wake?.state === 'listening' ? `Listening on ${wake.device || 'the default microphone'} · woke ${wake.wakes} time${wake.wakes === 1 ? '' : 's'} · ${wake.speech === 'ready' ? `speech recognition ready, ${wake.utterances} phrases checked` : wake.speech === 'loading' ? 'speech recognition loading (first run downloads about 145 MB)…' : 'speech recognition unavailable — only the instant wake word will work'}`
               : wake?.state === 'error' ? wake.error
               : 'Starting the microphone…'}
           </p>
           {wake?.silent && (
-            <p className="callout callout--warn" role="alert">The microphone is sending silence, so Jarvis cannot hear you. Check the keyboard's microphone-mute key, the input device and level in {OS_NAME} Sound settings, and that {IS_MAC ? 'the app you start Jarvis from is allowed to use the microphone (System Settings → Privacy & Security → Microphone)' : 'desktop apps are allowed to use the microphone (Settings → Privacy → Microphone)'}.</p>
+            <p className="callout callout--warn" role="alert">The microphone is sending silence, so Dracula cannot hear you. Check the keyboard's microphone-mute key, the input device and level in {OS_NAME} Sound settings, and that {IS_MAC ? 'the app you start Dracula from is allowed to use the microphone (System Settings → Privacy & Security → Microphone)' : 'desktop apps are allowed to use the microphone (Settings → Privacy → Microphone)'}.</p>
           )}
           {live && (
             <dl className="micmeter">
@@ -229,12 +233,12 @@ function WakeControls({ settings }: { settings: SettingsT }) {
               <span className="mono">{Math.round(v.wake_sensitivity * 100)}%</span>
             </div>
           </div>
-          <p className="field__help" id="wake-sens-help">Applies to the instant “Hey Jarvis” detector. Plain “Jarvis” is recognised from your words and takes about half a second longer.</p>
+          <p className="field__help" id="wake-sens-help">Applies to the instant wake detector. Plain “Dracula” is recognised from your words and takes about half a second longer.</p>
           <label className="check">
             <input type="checkbox" checked={v.wake_listen && !v.wake_keys} disabled={!!v.wake_keys} onChange={(e) => patch({ voice: { wake_listen: e.target.checked } })} />
             <span><strong>Keep listening for my request</strong>
               <small>{v.wake_keys ? 'Off while a dictation shortcut is set below — that app takes the request instead.'
-                : 'After “Jarvis”, the sphere lights up and Jarvis listens until you finish speaking, then carries out what you asked and answers aloud. You can also say it in one breath: “Jarvis, open Chrome”.'}</small></span>
+                : 'After “Dracula”, the sphere lights up and Dracula listens until you finish speaking, then carries out what you asked and answers aloud. You can also say it in one breath: “Dracula, open Chrome”.'}</small></span>
           </label>
           {v.wake_listen && !v.wake_keys && (
             <>
@@ -260,20 +264,20 @@ function WakeControls({ settings }: { settings: SettingsT }) {
           )}
           <label className="check">
             <input type="checkbox" checked={v.wake_ack} onChange={(e) => patch({ voice: { wake_ack: e.target.checked } })} />
-            <span><strong>Answer with a chime and “{v.wake_reply || 'Yes?'}”</strong><small>So you know Jarvis heard you even when you are not looking at the screen.</small></span>
+            <span><strong>Answer with a chime and “{v.wake_reply || 'Yes?'}”</strong><small>So you know Dracula heard you even when you are not looking at the screen.</small></span>
           </label>
 
           <VoicePicker settings={settings} />
           {(wake?.near_misses.length ?? 0) > 0 && (
             <div className="calib">
-              <strong>Was this you saying “Jarvis”?</strong>
-              <p className="field__help">Jarvis half-recognised its name in these phrases but the words did not match. If one is how your “Jarvis” comes out, accept it and Jarvis will answer to it. They are kept in memory only and vanish when Jarvis closes.</p>
+              <strong>Was this you saying “Dracula”?</strong>
+              <p className="field__help">Dracula half-recognised its name in these phrases but the words did not match. If one is how your “Dracula” comes out, accept it and Dracula will answer to it. They are kept in memory only and vanish when Dracula closes.</p>
               <div className="presets">
                 {wake!.near_misses.map((phrase) => {
                   const alias = phrase.toLowerCase().replace(/[^a-z' ]/g, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
                   const usable = /^[a-z']+( [a-z']+)?$/.test(alias) && alias.length >= 3 && !v.wake_aliases.includes(alias);
                   return (
-                    <button key={phrase} type="button" className="chip" disabled={!usable} title={usable ? `Accept “${alias}” as your Jarvis` : 'Already accepted or not usable'}
+                    <button key={phrase} type="button" className="chip" disabled={!usable} title={usable ? `Accept “${alias}” as your Dracula` : 'Already accepted or not usable'}
                       onClick={() => patch({ voice: { wake_aliases: [...v.wake_aliases, alias].slice(0, 12) } })}>“{phrase}” → accept “{alias}”</button>
                   );
                 })}
@@ -283,27 +287,27 @@ function WakeControls({ settings }: { settings: SettingsT }) {
 
           <div className="calib">
             <div className="card__head">
-              <strong>Teach Jarvis your voice</strong>
+              <strong>Teach Dracula your voice</strong>
               <button className="btn" type="button" disabled={calibration.state === 'listening' || wake?.speech !== 'ready'}
                 onClick={() => { setPicked({}); send({ type: 'wake.calibrate' }); }}>
                 {calibration.state === 'listening' ? 'Listening…' : 'Start'}
               </button>
             </div>
-            <p className="field__help">If Jarvis misses you, press Start and say “Hey Jarvis” or “Jarvis” five times, in your normal voice, pausing a second between each. Jarvis learns the sound of how you say it — so it no longer depends on spelling — and shows what it heard. Only sound fingerprints are kept, never recordings, and they stay on this computer.</p>
+            <p className="field__help">If Dracula misses you, press Start and say “Hey Dracula” or “Dracula” five times, in your normal voice, pausing a second between each. Dracula learns the sound of how you say it — so it no longer depends on spelling — and shows what it heard. Only sound fingerprints are kept, never recordings, and they stay on this computer.</p>
             <p className={`field__help${(wake?.voiceprint ?? 0) >= 2 ? ' ok' : ''}`} role="status">
               {(wake?.voiceprint ?? 0) >= 2 ? `Your voice is learned from ${wake!.voiceprint} recordings. Run it again any time to add more, including a soft voice.` : 'Your voice has not been learned yet.'}
             </p>
-            {calibration.state === 'listening' && <p className="callout" role="status">Say “Jarvis” now — five times, with a short pause between each. Stops by itself after 30 seconds.</p>}
+            {calibration.state === 'listening' && <p className="callout" role="status">Say “Dracula” now — five times, with a short pause between each. Stops by itself after 30 seconds.</p>}
             {calibration.state === 'unavailable' && <p className="callout callout--warn" role="alert">Speech recognition is not ready yet. Wait for it to finish loading, then try again.</p>}
             {calibration.state === 'done' && (calibration.items.length === 0 ? (
-              <p className="callout callout--warn" role="alert">Jarvis did not hear any speech. Watch the microphone bar above while you talk; if it does not move, the microphone is the problem.</p>
+              <p className="callout callout--warn" role="alert">Dracula did not hear any speech. Watch the microphone bar above while you talk; if it does not move, the microphone is the problem.</p>
             ) : (
               <>
                 <ul className="calib__list">
                   {calibration.items.map((it, i) => (
                     <li key={i} className={it.recognised ? 'is-ok' : ''}>
                       <span className="mono">“{it.text}”</span>
-                      <span>{it.recognised ? 'recognised as Jarvis' : 'not recognised'}</span>
+                      <span>{it.recognised ? 'recognised as Dracula' : 'not recognised'}</span>
                     </li>
                   ))}
                 </ul>
@@ -311,7 +315,7 @@ function WakeControls({ settings }: { settings: SettingsT }) {
                   <p className="field__help ok">{calibration.items.every((i) => i.recognised) ? 'Every attempt was recognised. Nothing to learn.' : 'Nothing new to learn from these attempts.'}</p>
                 ) : (
                   <>
-                    <p className="field__help">Tick the spellings that were you saying “Jarvis”. Leave out everyday words such as “service”, or Jarvis will wake whenever someone says them.</p>
+                    <p className="field__help">Tick the spellings that were you saying “Dracula”. Leave out everyday words such as “service”, or Dracula will wake whenever someone says them.</p>
                     <div className="presets">
                       {uniqueAliases.map((a) => (
                         <label key={a} className="chip calib__pick"><input type="checkbox" checked={!!picked[a]} onChange={(e) => setPicked({ ...picked, [a]: e.target.checked })} /> {a}</label>
@@ -340,9 +344,9 @@ function WakeControls({ settings }: { settings: SettingsT }) {
           </form>
           <div className="presets">
             <button className="btn" type="button" disabled={v.wake_keys === 'ctrl+win+space'} onClick={() => { setKeys('ctrl+win+space'); patch({ voice: { wake_keys: 'ctrl+win+space' } }); }}>Use Wispr Flow (Ctrl+Win+Space)</button>
-            <button className="btn" type="button" disabled={!v.wake_keys} onClick={() => { setKeys(''); patch({ voice: { wake_keys: '' } }); }}>Use Jarvis's own listening</button>
+            <button className="btn" type="button" disabled={!v.wake_keys} onClick={() => { setKeys(''); patch({ voice: { wake_keys: '' } }); }}>Use Dracula's own listening</button>
           </div>
-          <p className="field__help">{v.wake_keys ? 'Wispr Flow takes the request: Jarvis presses this shortcut when it hears its name, and again when you stop speaking, so Wispr types what you said into the command bar. If Wispr delivers nothing within five seconds, Jarvis uses what it heard itself. Wait for the chime before speaking.' : 'Optional. With Wispr Flow’s hands-free shortcut here, Wispr transcribes your request instead of Jarvis — usually more accurate.'}</p>
+          <p className="field__help">{v.wake_keys ? 'Wispr Flow takes the request: Dracula presses this shortcut when it hears its name, and again when you stop speaking, so Wispr types what you said into the command bar. If Wispr delivers nothing within five seconds, Dracula uses what it heard itself. Wait for the chime before speaking.' : 'Optional. With Wispr Flow’s hands-free shortcut here, Wispr transcribes your request instead of Dracula — usually more accurate.'}</p>
         </>
       )}
 
@@ -406,7 +410,7 @@ function ToolsCatalog() {
         <h2 id="s-tools">Tool catalog</h2>
         <span className="tag">{tools.length} tools</span>
       </div>
-      <p className="field__help">Every capability Jarvis can use. Tools in higher tiers always ask before acting.</p>
+      <p className="field__help">Every capability Dracula can use. Tools in higher tiers always ask before acting.</p>
       <div className="field">
         <div className="field__row">
           <Search size={14} className="muted" aria-hidden="true" />
@@ -487,7 +491,7 @@ export function SettingsView() {
   };
   const label = (id: string) => providers.find((p) => p.id === id)?.label ?? id;
   const voices = typeof window.speechSynthesis !== 'undefined';
-  const pick = (t: Tab) => { setTab(t); try { window.localStorage.setItem('jarvis.settings.tab', t); } catch { /* storage unavailable */ } };
+  const pick = (t: Tab) => { setTab(t); try { window.localStorage.setItem('dracula.settings.tab', t); } catch { /* storage unavailable */ } };
   return (
     <div className="view settings">
       <header className="view__head"><h1>Settings</h1></header>
@@ -503,7 +507,7 @@ export function SettingsView() {
       <section className="card" aria-labelledby="s-name">
         <h2 id="s-name">Assistant name</h2>
         <label className="field"><span className="field__label">Display name</span>
-          <input type="text" value={settings.assistant_name || 'J.A.R.V.I.S'} maxLength={40} spellCheck={false}
+          <input type="text" value={settings.assistant_name || 'Dracula'} maxLength={40} spellCheck={false}
             onChange={(e) => patch({ assistant_name: e.target.value })} />
           <span className="field__help">Appears in the title bar, wake word, taskbar and throughout the app. Change it to anything you like.</span>
         </label>
@@ -524,7 +528,7 @@ export function SettingsView() {
         <h2 id="s-theme">Theme</h2>
         <div className="segmented" role="radiogroup" aria-labelledby="s-theme">
           {THEMES.map((t) => (
-            <button key={t.id} role="radio" aria-checked={(settings.theme || 'ion') === t.id} className={(settings.theme || 'ion') === t.id ? 'is-on' : ''} onClick={() => patch({ theme: t.id })}>
+            <button key={t.id} role="radio" aria-checked={(settings.theme || 'dracula') === t.id} className={(settings.theme || 'dracula') === t.id ? 'is-on' : ''} onClick={() => patch({ theme: t.id })}>
               <strong>{t.name}</strong><span>{t.help}</span>
             </button>
           ))}
@@ -619,7 +623,7 @@ export function SettingsView() {
         <label className="check">
           <input type="checkbox" checked={background.keep_running} onChange={(e) => patch({ background: { keep_running: e.target.checked } })} />
           <span><strong>Keep running when I close the window</strong>
-            <small>The window hides and Jarvis stays in the notification area by the clock, so {settings.voice.wake_word ? 'saying “Jarvis”' : 'the wake word, once you switch it on above,'} and <kbd>{hotkeys.summon}</kbd> still bring it back. {settings.voice.wake_word ? 'The microphone stays in use while it is hidden. ' : ''}To stop it completely, right-click the icon and choose Quit.</small></span>
+            <small>The window hides and Dracula stays in the notification area by the clock, so {settings.voice.wake_word ? 'saying “Dracula”' : 'the wake word, once you switch it on above,'} and <kbd>{hotkeys.summon}</kbd> still bring it back. {settings.voice.wake_word ? 'The microphone stays in use while it is hidden. ' : ''}To stop it completely, right-click the icon and choose Quit.</small></span>
         </label>
         <label className="check">
           <input type="checkbox" checked={background.start_at_login} onChange={(e) => patch({ background: { start_at_login: e.target.checked } })} />
@@ -640,7 +644,7 @@ export function SettingsView() {
       <section className="card" aria-labelledby="s-about">
         <h2 id="s-about">Shortcuts &amp; about</h2>
         <dl className="kv kv--wide">
-          <div><dt>Summon Jarvis</dt><dd><kbd>{hotkeys.summon}</kbd></dd></div>
+          <div><dt>Summon Dracula</dt><dd><kbd>{hotkeys.summon}</kbd></dd></div>
           <div><dt>Kill switch — stop everything</dt><dd><kbd>{hotkeys.kill}</kbd></dd></div>
           <div><dt>Console / Audit / Settings</dt><dd><kbd>Ctrl+1</kbd> <kbd>Ctrl+2</kbd> <kbd>Ctrl+4</kbd> · Repair <kbd>Ctrl+3</kbd></dd></div>
           <div><dt>Focus command bar · cancel run</dt><dd><kbd>Ctrl+L</kbd> <kbd>Ctrl+.</kbd></dd></div>

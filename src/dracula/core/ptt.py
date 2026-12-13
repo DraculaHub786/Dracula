@@ -120,7 +120,7 @@ class KeyStatePoller(threading.Thread):
 
     def __init__(self, chord: frozenset[str], on_action: Callable[[Transition], None],
                  min_hold_s: float = MIN_HOLD_S) -> None:
-        super().__init__(name="jarvis-ptt", daemon=True)
+        super().__init__(name="dracula-ptt", daemon=True)
         from . import keystate  # local: keystate reaches into ctypes and is platform-specific
 
         self._keystate = keystate

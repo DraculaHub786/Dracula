@@ -32,7 +32,7 @@ class ActionHistoryArgs(Args):
 async def action_history(a: ActionHistoryArgs) -> dict[str, Any]:
     from .context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     kwargs: dict[str, Any] = {"limit": a.limit}
     if a.tool_name:
         kwargs["tool"] = a.tool_name
@@ -63,7 +63,7 @@ class ActionDetailArgs(Args):
 async def action_detail(a: ActionDetailArgs) -> dict[str, Any]:
     from .context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     rows, _ = await asyncio.to_thread(_hub.store.query_audit, limit=200)
     match = next((r for r in rows if r.get("id") == a.audit_id), None)
     if not match:
@@ -85,7 +85,7 @@ class ActionSummaryArgs(Args):
 async def action_summary(a: ActionSummaryArgs) -> dict[str, Any]:
     from .context import _hub
     if _hub is None:
-        raise ToolError("Jarvis core not available.")
+        raise ToolError("Dracula core not available.")
     rows, _ = await asyncio.to_thread(_hub.store.query_audit, limit=200)
     counts: dict[str, int] = {}
     for r in rows:

@@ -44,7 +44,7 @@ _known: set[str] = set()
 
 
 def _remember(value: str | None) -> str | None:
-    """Keep every secret Jarvis has handled so `redact` can mask it wherever it turns up."""
+    """Keep every secret Dracula has handled so `redact` can mask it wherever it turns up."""
     if value and len(value) >= 8:
         _known.add(value)
     return value

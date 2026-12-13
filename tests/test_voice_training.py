@@ -8,34 +8,34 @@ from dracula.voice_training import PASSAGE, Trainer, align, apply_corrections, l
 
 def test_passage_covers_the_name_and_command_words():
     text = " ".join(PASSAGE).lower()
-    assert text.count("jarvis") >= 5
-    starts = sum(1 for s in PASSAGE if s.lower().startswith(("jarvis", "hey jarvis", "okay jarvis")))
-    assert starts >= 3 and any(s.lower().rstrip(".").endswith("jarvis") for s in PASSAGE)   # start and end positions
+    assert text.count("dracula") >= 5
+    starts = sum(1 for s in PASSAGE if s.lower().startswith(("dracula", "hey dracula", "okay dracula")))
+    assert starts >= 3 and any(s.lower().rstrip(".").endswith("dracula") for s in PASSAGE)   # start and end positions
     for word in ("open", "close", "search", "volume", "email", "file", "window", "timer", "chrome"):
         assert word in text
     assert all(len(vt.words(s)) <= 15 for s in PASSAGE)                                     # sayable in one breath
 
 
 def test_align_counts_matches_and_pairs_substitutions():
-    al = align("Jarvis, open Chrome and search for the weather today.", "jarvish open crow and search for the weather today")
+    al = align("Dracula, open Chrome and search for the weather today.", "drakula open crow and search for the weather today")
     assert al.total == 9 and al.matched == 7
-    assert ("jarvish", "jarvis") in al.substitutions and ("crow", "chrome") in al.substitutions
-    split = align("Jarvis, good morning.", "jar vis good morning")
-    assert ("jar vis", "jarvis") in split.merged
+    assert ("drakula", "dracula") in al.substitutions and ("crow", "chrome") in al.substitutions
+    split = align("Dracula, good morning.", "dra cula good morning")
+    assert ("dra cula", "dracula") in split.merged
     assert align("Read my new email", "").accuracy == 0.0
 
 
 def test_learn_keeps_pronunciation_patterns_and_refuses_dangerous_ones():
     alignments = [
-        align("Jarvis, open Chrome", "jarvish open crow"),
-        align("Hey Jarvis, what time is it", "hey service what time is it"),     # a common word: never an alias
-        align("Jarvis, good morning", "the good morning"),                       # function word: never an alias
+        align("Dracula, open Chrome", "drakula open crow"),
+        align("Hey Dracula, what time is it", "hey service what time is it"),     # a common word: never an alias
+        align("Dracula, good morning", "the good morning"),                       # function word: never an alias
         align("turn the volume up", "turn the wallium up"),
         align("read my new email", "read my new elephant"),                      # unrelated word: a slip, not a pattern
         align("set a timer for five minutes", "set a time for five minutes"),    # "time" is itself a passage word
     ]
     aliases, corrections = learn(alignments)
-    assert aliases == ["jarvish"]
+    assert aliases == ["drakula"]
     assert "the" not in aliases
     assert corrections.get("crow") == "chrome" and corrections.get("wallium") == "volume"
     assert "elephant" not in corrections and "time" not in corrections
@@ -43,7 +43,7 @@ def test_learn_keeps_pronunciation_patterns_and_refuses_dangerous_ones():
 
 def test_everyday_words_are_never_learned_as_the_wake_word():
     for word in ("service", "travis", "office", "just", "java"):
-        aliases, _ = learn([align("Hey Jarvis, what time is it", f"hey {word} what time is it")])
+        aliases, _ = learn([align("Hey Dracula, what time is it", f"hey {word} what time is it")])
         assert aliases == [], word
 
 
@@ -102,8 +102,8 @@ def test_trainer_advances_on_a_match_and_asks_again_on_a_miss():
     t = Trainer()
     first = t.offer("pcm0", "something completely different about football")
     assert not first["accepted"] and t.index == 0 and "once more" in first["note"]
-    ok = t.offer("pcm1", "Jarvis good morning")
-    assert ok["accepted"] and t.index == 1 and t.heard == ["Jarvis good morning"] and t.audio == ["pcm1"]
+    ok = t.offer("pcm1", "Dracula good morning")
+    assert ok["accepted"] and t.index == 1 and t.heard == ["Dracula good morning"] and t.audio == ["pcm1"]
 
 
 def test_trainer_skips_a_sentence_after_repeated_misses_without_learning_from_it():
@@ -120,14 +120,14 @@ def test_trainer_skips_a_sentence_after_repeated_misses_without_learning_from_it
 def test_trainer_scores_against_only_the_sentences_that_were_kept():
     t = Trainer()
     t.skip()                                             # sentence 0 skipped
-    t.offer("a", "hey jarvish what time is it right now")
+    t.offer("a", "hey drakula what time is it right now")
     t.offer("b", "i would like you to open crow and search for the weather today")
     assert t.kept_sentences() == [PASSAGE[1], PASSAGE[2]]
     before, alignments = t.score(t.heard)
     aliases, corrections = learn(alignments)
     after, _ = t.score(t.heard, corrections)
     assert 0.8 < before < 1.0 and after > before
-    assert aliases == ["jarvish"] and corrections == {"crow": "chrome"}
+    assert aliases == ["drakula"] and corrections == {"crow": "chrome"}
 
 
 def test_full_run_finishes():

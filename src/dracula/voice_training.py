@@ -5,7 +5,7 @@ instead, all from comparing what was read with what was heard:
 
 1. Corrections — words the recognizer consistently mishears for this voice ("crow" for "Chrome") are mapped
    back to the intended word and applied to every later transcript.
-2. Wake aliases — however the recognizer spells this user's "Jarvis" becomes an accepted spelling.
+2. Wake aliases — however the recognizer spells this user's wake word ("Dracula") becomes an accepted spelling.
 3. Model choice — the passage audio is replayed through a larger model, and the more accurate one is kept.
 
 The passage is read one sentence at a time so each utterance lines up with a known sentence. Audio is held in
@@ -20,20 +20,20 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # An original passage: the most frequent English words, the vocabulary of everyday computer commands, numbers,
-# and "Jarvis" at the start, middle and end of sentences. Sentences are short enough to say in one breath.
+# and "Dracula" at the start, middle and end of sentences. Sentences are short enough to say in one breath.
 PASSAGE: tuple[str, ...] = (
-    "Jarvis, good morning.",
-    "Hey Jarvis, what time is it right now?",
+    "Dracula, good morning.",
+    "Hey Dracula, what time is it right now?",
     "I would like you to open Chrome and search for the weather today.",
     "Please turn the volume up, and then play some music.",
-    "Jarvis, close this window and show me my desktop.",
+    "Dracula, close this window and show me my desktop.",
     "Read my new email and tell me who it is from.",
     "Can you find the file that I was working on last week?",
     "There are three people who will be here at about ten thirty.",
     "Write a short message to them and say that we can start.",
-    "Okay Jarvis, set a timer for five minutes.",
+    "Okay Dracula, set a timer for five minutes.",
     "Make the screen a little brighter, because it is too dark in this room.",
-    "Thank you, that is all for now, Jarvis.",
+    "Thank you, that is all for now, Dracula.",
 )
 
 _WORD_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
@@ -55,7 +55,7 @@ _NEVER_MAP_FROM = PASSAGE_VOCABULARY | frozenset({
 })
 
 
-# Everyday words a recognizer may substitute for "Jarvis". Accepting one would wake Jarvis in normal talk.
+# Everyday words a recognizer may substitute for the wake word. Accepting one would cause false wakes.
 _NEVER_ALIAS = frozenset({
     "service", "services", "server", "servers", "travis", "nervous", "harvest", "various", "jobs", "job", "charges",
     "java", "jars", "jar", "drivers", "driver", "office", "advice", "device", "devices", "survive", "starve",
@@ -99,7 +99,7 @@ def learn(alignments: list[Alignment]) -> tuple[list[str], dict[str, str]]:
     votes: dict[str, dict[str, int]] = {}
     for al in alignments:
         for heard, expected in [*al.substitutions, *al.merged]:
-            if expected == "jarvis":
+            if expected in ("dracula", "jarvis"):  # legacy-wake-compat
                 # A common word must never become the wake word, however this voice was transcribed.
                 if (heard not in aliases and len(heard) >= 3
                         and not (set(heard.split()) & (_NEVER_MAP_FROM | _NEVER_ALIAS))):

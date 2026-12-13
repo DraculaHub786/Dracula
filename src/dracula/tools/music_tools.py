@@ -104,7 +104,7 @@ def _fetch_lyrics(artist: str, title: str) -> str:
 
     url = f"https://api.lyrics.ovh/v1/{urllib.parse.quote(artist)}/{urllib.parse.quote(title)}"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Jarvis/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Dracula/1.0"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read())
         lyrics = data.get("lyrics", "")

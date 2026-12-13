@@ -35,7 +35,7 @@ from .text import normalise, words
 
 # The names a window of ours may carry. Lower-case, and matched as whole words, so a profile called
 # "Dracula" in Chrome is not the same thing as *our* window titled "Dracula".
-SELF_NAMES: tuple[str, ...] = ("dracula", "jarvis")
+SELF_NAMES: tuple[str, ...] = ("dracula", "jarvis")  # legacy-migration-shim
 
 
 def names_for(assistant_name: str = "") -> tuple[str, ...]:
@@ -78,7 +78,7 @@ def refusal_reason(
         mine = os.getpid() if our_pid is None else our_pid
         if process_id == mine:
             return (
-                "That window belongs to Dracula itself. Jarvis does not click or type into its own "
+                "That window belongs to Dracula itself. Dracula does not click or type into its own "
                 "window — an approval is yours to give."
             )
         # A pid we can read is the strongest fact available, and it says this is not us. Trusting it
@@ -92,7 +92,7 @@ def refusal_reason(
         )
     if title_is_ours(title, names):
         return (
-            "That looks like Dracula's own window. Jarvis does not click or type into its own window "
+            "That looks like Dracula's own window. Dracula does not click or type into its own window "
             "— an approval is yours to give."
         )
     return None

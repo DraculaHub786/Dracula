@@ -132,7 +132,7 @@ def is_system_path(path: Path) -> bool:
 
 _SHELL_REFUSE: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?i)-verb\s+runas|\brunas(\.exe)?\b|\bsudo\b|\bgsudo\b"),
-     "Jarvis never elevates privileges. Run elevated commands yourself."),
+     "Dracula never elevates privileges. Run elevated commands yourself."),
     (re.compile(r"(?i)-e(nc(odedcommand)?)?\s+[A-Za-z0-9+/=]{20,}"),
      "Encoded commands are refused because they cannot be reviewed."),
 ]
@@ -169,12 +169,12 @@ _SHELL_T3: list[tuple[re.Pattern[str], str]] = [
 # sudo, git and output redirection.
 _POSIX_REFUSE: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?i)(^|[\s;&|(`])(su|doas|pkexec)(\s|$)|with\s+administrator\s+privileges"),
-     "Jarvis never elevates privileges. Run elevated commands yourself."),
+     "Dracula never elevates privileges. Run elevated commands yourself."),
     (re.compile(r"(?i)\bbase64\b[^|;&]*(-d\b|-D\b|--decode\b)[^|;&]*\|\s*(sh|bash|zsh|python3?|perl|ruby|osascript)\b"),
      "Encoded commands are refused because they cannot be reviewed."),
     (re.compile(r"(?i)\bsecurity\s+(find-(generic|internet)-password|find-certificate|find-identity|dump-keychain|"
                 r"export|unlock-keychain|show-keychain-info)\b"),
-     "Jarvis never reads the Keychain or other credential stores."),
+     "Dracula never reads the Keychain or other credential stores."),
 ]
 
 _POSIX_T3: list[tuple[re.Pattern[str], str]] = [
@@ -217,7 +217,7 @@ def shell_refusal(command: str, posix: bool | None = None) -> str | None:
 
 
 def classify_shell(command: str, posix: bool | None = None) -> tuple[Tier, str]:
-    """`posix` picks the rule set for a zsh command line; by default it follows the OS Jarvis runs on."""
+    """`posix` picks the rule set for a zsh command line; by default it follows the OS Dracula runs on."""
     is_posix = _posix(posix)
     hits = [why for pat, why in [*_SHELL_T3, *(_POSIX_T3 if is_posix else [])] if pat.search(command)]
     if hits:

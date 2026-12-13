@@ -54,7 +54,7 @@ def _setup_logging(verbose: bool) -> None:
         LOG_PATH, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
     fmt = _JsonFormatter()
     handlers = [handler]
-    if sys.stderr is not None:  # there is no console when Windows starts Jarvis at sign-in
+    if sys.stderr is not None:  # there is no console when Windows starts Dracula at sign-in
         handlers.append(logging.StreamHandler(sys.stderr))
     for h in handlers:
         h.setFormatter(fmt)
@@ -65,7 +65,7 @@ def _setup_logging(verbose: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="dracula", description="Jarvis desktop assistant")
+    parser = argparse.ArgumentParser(prog="dracula", description="Dracula desktop assistant")
     parser.add_argument("--no-window", action="store_true", help="run the core only and print the HUD URL")
     parser.add_argument("--background", action="store_true",
                         help="start without showing the window (used when starting at sign-in)")
@@ -93,7 +93,7 @@ def main() -> None:
 
         sys.exit(doctor.main(as_json=args.json))
     if not args.no_window and tray.summon_running_copy():
-        return  # Jarvis is already running, perhaps hidden: its window has been asked to come forward
+        return  # Dracula is already running, perhaps hidden: its window has been asked to come forward
     _setup_logging(args.verbose)
     log = logging.getLogger("dracula")
 
@@ -118,10 +118,10 @@ def main() -> None:
         elif action == "toggle_maximize":
             _toggle_max(win, window_ref)
         elif action == "close":
-            win.destroy()  # asks closing() below, which hides the window instead when Jarvis is to keep running
+            win.destroy()  # asks closing() below, which hides the window instead when Dracula is to keep running
 
     def closing() -> bool:
-        """Called for every way of closing the window. False keeps it: Jarvis hides and stays running."""
+        """Called for every way of closing the window. False keeps it: Dracula hides and stays running."""
         icon = background["icon"]
         if background["quitting"] or icon is None or not icon.active:
             return True
@@ -162,13 +162,13 @@ def main() -> None:
     _write_control_file(token)
     server = uvicorn.Server(uvicorn.Config(create_app(hub), host=HOST, port=PORT, log_config=None,
                                            ws_max_size=200_000, access_log=False))
-    server_thread = threading.Thread(target=server.run, name="jarvis-core", daemon=True)
+    server_thread = threading.Thread(target=server.run, name="dracula-core", daemon=True)
     server_thread.start()
     deadline = time.monotonic() + 15
     while not server.started and server_thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.05)
     if not server.started:
-        log.error("core failed to start on %s:%s (is another Jarvis running?)", HOST, PORT)
+        log.error("core failed to start on %s:%s (is another Dracula running?)", HOST, PORT)
         sys.exit(1)
 
     def bring_forward() -> None:  # used by the wake word; it sends its own ui.focus with the reason
@@ -183,7 +183,7 @@ def main() -> None:
             win.restore()
             win.show()
             if not force_foreground():
-                log.warning("could not bring the Jarvis window to the front")
+                log.warning("could not bring the Dracula window to the front")
         except Exception:
             log.exception("bringing the window forward failed")
 
@@ -201,7 +201,7 @@ def main() -> None:
         """The assistant was summoned by the wake word or by push-to-talk.
 
         **This is where the orb is shown, and it used to be where it was not.** `hub.summon` was
-        bound straight to `bring_forward`, so hearing "Jarvis" raised the HUD and left the orb
+        bound straight to `bring_forward`, so hearing "Dracula" raised the HUD and left the orb
         hidden - only the global hotkey ever called `OrbHost.appear`. The orb is the point of the
         wake word: it is what the user is meant to watch while they speak. Found by following the
         summon path rather than by reading the orb, because every orb test passed. The composition
@@ -223,7 +223,7 @@ def main() -> None:
     hotkeys.start()
     if not args.no_window and tray.AVAILABLE:
         stored = hub.store.get_settings()
-        name = (stored.get("assistant_name") or "J.A.R.V.I.S").replace(".", "")
+        name = (stored.get("assistant_name") or "Dracula").replace(".", "")
         icon = tray.Tray(name, on_open=summon, on_quit=quit_app,
                          on_toggle_wake=lambda on: hub.call_soon(lambda: hub.set_wake_word(on)),
                          status=hub.background_status)
@@ -231,13 +231,13 @@ def main() -> None:
             background["icon"] = icon
             hub.can_background = True
         else:
-            log.warning("no notification-area icon, so closing the window will quit Jarvis")
+            log.warning("no notification-area icon, so closing the window will quit Dracula")
         try:  # keep the sign-in entry pointing at this copy if it was moved, and the setting honest if removed
             if bool((stored.get("background") or {}).get("start_at_login")) != tray.starts_at_login():
                 tray.set_start_at_login(bool((stored.get("background") or {}).get("start_at_login")))
         except OSError:
             log.warning("could not update the sign-in entry", exc_info=True)
-    log.info("Jarvis %s core listening on %s:%s", __version__, HOST, PORT)
+    log.info("Dracula %s core listening on %s:%s", __version__, HOST, PORT)
 
     try:
         if args.no_window:
@@ -248,7 +248,7 @@ def main() -> None:
             from .shell import run_window
 
             settings = Store(DB_PATH).get_settings()
-            title = (settings.get("assistant_name") or "J.A.R.V.I.S").replace(".", "")
+            title = (settings.get("assistant_name") or "Dracula").replace(".", "")
             hidden = args.background and background["icon"] is not None  # never hidden with no way to reach it
             from .core.orb import OrbHost, OrbWindow
 

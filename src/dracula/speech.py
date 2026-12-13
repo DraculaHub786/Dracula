@@ -587,7 +587,7 @@ def _report_during_playback(wav: bytes, levels: list[float], observer: Callable[
         finally:
             finished.set()
 
-    worker = _threading.Thread(target=_play, name="jarvis-play", daemon=True)
+    worker = _threading.Thread(target=_play, name="dracula-play", daemon=True)
     worker.start()
     step = 1.0 / LEVEL_RATE_HZ
     for level in levels:
@@ -620,4 +620,4 @@ def say(text: str, settings: dict[str, Any], fallback: Any, reply_language: str 
             log.warning("cloud voice failed, using the Windows voice: %s", secrets.redact(str(exc))[:200])
             fallback()
 
-    threading.Thread(target=run, name="jarvis-cloud-voice", daemon=True).start()
+    threading.Thread(target=run, name="dracula-cloud-voice", daemon=True).start()

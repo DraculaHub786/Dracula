@@ -78,7 +78,7 @@ def _force_foreground_windows() -> bool:
     return True
 
 
-def run_window(url: str, window_ref: dict[str, Any], title: str = "Jarvis", hidden: bool = False,
+def run_window(url: str, window_ref: dict[str, Any], title: str = "Dracula", hidden: bool = False,
                on_closing: Callable[[], bool] | None = None,
                on_start: Callable[[], None] | None = None) -> None:
     """Blocks on the main thread until the window is closed.

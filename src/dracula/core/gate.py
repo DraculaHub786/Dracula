@@ -5,7 +5,7 @@ that owns the live contract for one run. Keeping it free of tool handlers and of
 orchestrator is what lets the tests drive every rejection path without a model, a store or
 a screen.
 
-The reason this exists at all: JARVIS's inherited policy tiers ask *is this tool dangerous*,
+The reason this exists at all: legacy policy tiers ask *is this tool dangerous*,
 a question about the tool. A prompt-injected page exploits a different question - *was this
 asked for* - and the answer depends on the utterance, not the tool. A `browser_click` is
 tame in the abstract and dangerous when the user only asked to open and read.

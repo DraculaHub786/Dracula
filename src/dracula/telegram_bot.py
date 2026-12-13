@@ -1,4 +1,4 @@
-"""Telegram bot: remote access to Jarvis from the phone (idea 76).
+"""Telegram bot: remote access to Dracula from the phone (idea 76).
 
 Uses python-telegram-bot (async, polling mode — no public URL needed).
 The bot accepts commands and messages from the owner only (by Telegram user ID or username).
@@ -21,7 +21,7 @@ Handler = Callable[[str, str], Awaitable[str]]
 
 
 class TelegramBot:
-    """Wraps python-telegram-bot to relay messages to Jarvis and back."""
+    """Wraps python-telegram-bot to relay messages to Dracula and back."""
 
     def __init__(self, token: str, allowed_users: list[str], on_message: Handler) -> None:
         self._token = token
@@ -60,8 +60,8 @@ class TelegramBot:
                 return
             if update.message:
                 await update.message.reply_text(
-                    "Jarvis is connected. Send me any message or command.\n\n"
-                    "Commands:\n/ask <question> — ask Jarvis\n/status — system status\n"
+                    "Dracula is connected. Send me any message or command.\n\n"
+                    "Commands:\n/ask <question> — ask Dracula\n/status — system status\n"
                     "/remember <fact> — save to memory\n/tasks — list scheduled tasks\n"
                     "/screenshot — capture screen (if vision is enabled)"
                 )

@@ -1,6 +1,6 @@
-"""The owner's own "Jarvis", matched by sound instead of spelling (FR-V7).
+"""The owner's own wake name, matched by sound instead of spelling (FR-V7).
 
-Speech-to-text writes some voices' "hey Jarvis" as other words entirely ("Here's our list"), and no amount of
+Speech-to-text sometimes transcribes "Dracula" (or custom wake names) as unrelated words, and no amount of
 spelling tolerance recovers that. This module skips the words: the user says the name a few times, each
 recording is turned into a short sequence of speech-embedding vectors (the same embedding model the wake
 library already ships), and later utterances are compared to those templates with dynamic time warping.

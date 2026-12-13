@@ -106,7 +106,7 @@ def _check_pwned(password: str) -> int:
     sha1 = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
     prefix, suffix = sha1[:5], sha1[5:]
     url = f"https://api.pwnedpasswords.com/range/{prefix}"
-    req = urllib.request.Request(url, headers={"User-Agent": "Jarvis-CredentialCheck"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Dracula-CredentialCheck"})
     with urllib.request.urlopen(req, timeout=10) as resp:
         body = resp.read().decode("utf-8")
     for line in body.splitlines():

@@ -76,7 +76,7 @@ production one; only Chrome itself is replaced, because it is the one part that 
 
 **Wired, not merely written.** The Hub starts the bridge in `start()` and stops it in `stop()`, so
 the code is reachable from the running app rather than a module nothing calls. A failure to bind is
-logged and swallowed: a browser integration that cannot start must not stop Jarvis answering
+logged and swallowed: a browser integration that cannot start must not stop Dracula answering
 questions, and the tools then say "no browser connected", which is true in both cases. `doctor` gained
 a *Browser extension* check that reads the same places Chrome does, and it was verified live - it
 reported "not set up" with the exact command to fix it, rather than a green tick over an absent host.

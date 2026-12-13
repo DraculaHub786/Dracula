@@ -1,6 +1,6 @@
 """Running in the background (Windows): a notification-area icon, one running copy, and starting at sign-in.
 
-When the HUD window is closed Jarvis keeps running so the wake word and the summon hotkey still work. The icon
+When the HUD window is closed Dracula keeps running so the wake word and the summon hotkey still work. The icon
 is how the user sees that it is running, whether the microphone is in use, and how they quit for real.
 
 Built on pywin32 only. On other systems `AVAILABLE` is False and closing the window quits, as before.
@@ -26,10 +26,10 @@ AVAILABLE = sys.platform == "win32" or (
     and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
     and importlib.util.find_spec("pystray") is not None
 )
-_CLASS = "JarvisBackground"
-_TITLE = f"JarvisBackground-{PORT}"  # per port, so a development copy does not answer for the installed one
+_CLASS = "DraculaBackground"
+_TITLE = f"DraculaBackground-{PORT}"  # per port, so a development copy does not answer for the installed one
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-_RUN_NAME = "Jarvis"
+_RUN_NAME = "Dracula"
 
 _WM_APP = 0x8000
 _WM_TRAY = _WM_APP + 1
@@ -39,7 +39,7 @@ _OPEN, _WAKE, _QUIT = 1001, 1002, 1003
 
 
 def summon_running_copy() -> bool:
-    """Ask a copy of Jarvis that is already running to show its window. True if one was found."""
+    """Ask a copy of Dracula that is already running to show its window. True if one was found."""
     if not AVAILABLE:
         return False
     import win32gui
@@ -66,7 +66,7 @@ def login_command() -> str:
 
 def _linux_autostart_path() -> Path:
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return config_home / "autostart" / "jarvis.desktop"
+    return config_home / "autostart" / "dracula.desktop"
 
 
 def starts_at_login() -> bool:
@@ -86,9 +86,10 @@ def starts_at_login() -> bool:
 
 
 def set_start_at_login(enabled: bool) -> None:
-    """Add or remove Jarvis's own entry in the current user's sign-in list. Nothing system-wide is touched."""
+    """Add or remove Dracula's own entry in the current user's sign-in list. Nothing system-wide is touched."""
     if _IS_LINUX:
         entry = _linux_autostart_path()
+        legacy_entry = entry.with_name("jarvis.desktop")  # legacy-migration-shim
         if enabled:
             entry.parent.mkdir(parents=True, exist_ok=True)
             entry.write_text(
@@ -96,8 +97,12 @@ def set_start_at_login(enabled: bool) -> None:
                 f"Exec={login_command()}\nX-GNOME-Autostart-enabled=true\n",
                 encoding="utf-8",
             )
-        elif entry.exists():
-            entry.unlink()
+            if legacy_entry.exists():
+                legacy_entry.unlink()
+        else:
+            for item in (entry, legacy_entry):
+                if item.exists():
+                    item.unlink()
         return
     if not AVAILABLE or sys.platform != "win32":
         return
@@ -107,11 +112,16 @@ def set_start_at_login(enabled: bool) -> None:
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
         if enabled:
             winreg.SetValueEx(key, _RUN_NAME, 0, winreg.REG_SZ, login_command())
+            try:
+                winreg.DeleteValue(key, "Jarvis")  # legacy-migration-shim
+            except FileNotFoundError:
+                pass
             return
-        try:
-            winreg.DeleteValue(key, _RUN_NAME)
-        except FileNotFoundError:
-            pass
+        for val_name in (_RUN_NAME, "Jarvis"):  # legacy-migration-shim
+            try:
+                winreg.DeleteValue(key, val_name)
+            except FileNotFoundError:
+                pass
 
 
 class Tray:
@@ -129,7 +139,7 @@ class Tray:
         self._tip = ""
         self._pending: tuple[str, str] | None = None
         self._ready = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="jarvis-tray", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="dracula-tray", daemon=True)
         self.active = False
 
     def start(self) -> bool:
@@ -161,8 +171,8 @@ class Tray:
             pystray.MenuItem("Toggle wake word", _toggle_wake),
             pystray.MenuItem(f"Quit {self.name}", lambda _i, _m: self._call(self._on_quit)),
         )
-        self._icon = pystray.Icon("jarvis", image, self.name, menu)
-        self._thread = threading.Thread(target=self._icon.run, name="jarvis-linux-tray", daemon=True)
+        self._icon = pystray.Icon("dracula", image, self.name, menu)
+        self._thread = threading.Thread(target=self._icon.run, name="dracula-linux-tray", daemon=True)
         self._thread.start()
         self.active = True
         return True

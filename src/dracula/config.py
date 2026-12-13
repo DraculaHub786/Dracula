@@ -15,12 +15,12 @@ _WARNED_LEGACY_ENV: set[str] = set()
 
 
 def env_var(suffix: str, default: str | None = None) -> str | None:
-    """Read `DRACULA_<suffix>` first, falling back to `JARVIS_<suffix>` with a one-time deprecation warning."""
+    """Read `DRACULA_<suffix>` first, falling back to legacy env with a one-time deprecation warning."""
     new_name = f"DRACULA_{suffix}"
     val = os.environ.get(new_name)
     if val is not None and val != "":
         return val
-    old_name = f"JARVIS_{suffix}"
+    old_name = f"JARVIS_{suffix}"  # legacy-migration-shim
     old_val = os.environ.get(old_name)
     if old_val is not None and old_val != "":
         if old_name not in _WARNED_LEGACY_ENV:
@@ -67,8 +67,8 @@ DATA_DIR = Path(env_var("DATA_DIR") or (ROOT / "data"))
 UI_DIST = ROOT / "ui" / "dist"
 DB_PATH = DATA_DIR / "dracula.db"
 LOG_PATH = DATA_DIR / "dracula.log"
-LEGACY_DB_NAME = "jarvis.db"
-LEGACY_LOG_NAME = "jarvis.log"
+LEGACY_DB_NAME = "jarvis.db"  # legacy-migration-shim
+LEGACY_LOG_NAME = "jarvis.log"  # legacy-migration-shim
 
 HOST = "127.0.0.1"  # loopback only (SEC-2)
 PORT = int(env_var("PORT", "47821") or "47821")
@@ -76,7 +76,7 @@ DEV = env_var("DEV") == "1"
 DEV_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 
 KEYRING_SERVICE = "dracula"
-LEGACY_KEYRING_SERVICE = "jarvis"
+LEGACY_KEYRING_SERVICE = "jarvis"  # legacy-migration-shim
 PROTOCOL_VERSION = 1
 
 APPROVAL_TIMEOUT_S = 120
@@ -131,7 +131,7 @@ PrivacyMode = Literal["local", "hybrid", "cloud"]
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "onboarding_complete": False,
-    "assistant_name": "J.A.R.V.I.S",
+    "assistant_name": "Dracula",
     "privacy_mode": "hybrid",
     "routing": {
         "mode": "auto",  # auto | manual
@@ -153,7 +153,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
               # Speech engines (see speech.py). "local"/"system" stay on this computer.
               "stt_engine": "local", "stt_cloud_model": "", "tts_engine": "system", "tts_cloud_model": "",
               "tts_cloud_voice": ""},  # how long to listen; act sooner after this much quiet
-    # Windows: closing the window keeps Jarvis running (wake word, hotkeys) behind a notification-area icon.
+    # Windows: closing the window keeps Dracula running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": False},
     "max_steps": 25,
     "max_tokens": 120_000,
@@ -161,7 +161,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "autonomy": "guarded",  # guarded | trusted (see policy.decide)
     "email": {"address": "", "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465},
     "response_style": {"name": "default", "instruction": ""},
-    "theme": "ion",
+    "theme": "dracula",
     "persona": "",
     "mcp_servers": {},  # name -> {"command", "args", "env"} or {"url", "headers"}
     "specialists": {},  # engine -> bool override for optional specialist workers
@@ -190,7 +190,7 @@ def all_specs(settings: dict[str, Any]) -> list[ProviderSpec]:
 
 
 def migrate_legacy_data(data_dir: Path | None = None) -> dict[str, bool]:
-    """Copy legacy `jarvis.db` / `jarvis.log` to `dracula.db` / `dracula.log` without deleting originals (C1.3)."""
+    """Copy legacy DB/log (`LEGACY_DB_NAME` / `LEGACY_LOG_NAME`) to `dracula.*` without deleting originals (C1.3)."""
     target = data_dir or DATA_DIR
     migrated = {"db": False, "log": False}
     if not target.is_dir():

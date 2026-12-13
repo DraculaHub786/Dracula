@@ -38,7 +38,7 @@ _offered: frozenset[str] | None = None
 def _offered_tools() -> frozenset[str]:
     """The tools a template is allowed to name.
 
-    Imported lazily: `jarvis.tools` pulls in every tool module, and nothing in this package
+    Imported lazily: `dracula.tools` pulls in every tool module, and nothing in this package
     should have to for a unit test of the tokeniser. `load_pack` still fails loudly if a
     template names a tool that is not in this set.
     """

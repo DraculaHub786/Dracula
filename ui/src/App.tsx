@@ -29,10 +29,10 @@ function TitleBar() {
   const agent = useHud((s) => s.agent);
   const conn = useHud((s) => s.conn);
   const privacy = useHud((s) => s.settings?.privacy_mode);
-  const name = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
+  const name = useHud((s) => s.settings?.assistant_name) || 'Dracula';
   const hasWindow = useHud((s) => s.hasWindow);
   const hides = useHud((s) => s.canBackground && (s.settings?.background?.keep_running ?? true));
-  const closeLabel = hides ? 'Close the window (Jarvis keeps running in the background)' : 'Close and quit Jarvis';
+  const closeLabel = hides ? 'Close the window (Dracula keeps running in the background)' : 'Close and quit Dracula';
   const killKey = useHud((s) => s.hotkeys.kill);
   const setView = useHud((s) => s.setView);
   const wake = useHud((s) => s.integrations?.wake);
@@ -123,7 +123,7 @@ export function App() {
   useSpeech();
   useEffect(() => {
     const el = document.documentElement;
-    if (theme && theme !== 'ion') el.setAttribute('data-theme', theme);
+    if (theme && theme !== 'dracula') el.setAttribute('data-theme', theme);
     else el.removeAttribute('data-theme');
   }, [theme]);
   useEffect(() => {

@@ -31,5 +31,5 @@ createRoot(document.getElementById('root')!).render(
 );
 // A handle for inspecting or exercising the display from the developer console. It only reaches this
 // window's own view state; it cannot send anything to the core.
-Object.assign(window, { __jarvisHud: useHud });
+Object.assign(window, { __draculaHud: useHud });
 connect();

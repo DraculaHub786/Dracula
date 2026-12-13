@@ -147,7 +147,7 @@ def resolve(name: str, granted: frozenset[str] | set[str] = frozenset()) -> Tool
 
 # --- Effects (T1.2) ----------------------------------------------------------------------------
 # Every tool states what it does to the world, in the vocabulary the Task Contract is built
-# from (`jarvis.dracula.effects`). Declared here as one table rather than as a keyword on each
+# from (`dracula.core.effects`). Declared here as one table rather than as a keyword on each
 # of 64 modules: the mapping is a review artefact, and having it in one place is what lets a
 # reviewer see the whole surface at once. `tool()` refuses to register an allowlisted tool that
 # has no entry, so a new tool cannot be offered without its effects being decided.

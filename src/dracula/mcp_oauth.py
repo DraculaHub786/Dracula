@@ -5,7 +5,7 @@ the browser instead of handing you a key. The MCP library runs the protocol; thi
 pieces it needs from the host:
 
 - **Opening the browser** on the connector's sign-in page (https only).
-- **Receiving the answer** on Jarvis's own loopback server (`/oauth/mcp/callback`), matched to the connector
+- **Receiving the answer** on Dracula's own loopback server (`/oauth/mcp/callback`), matched to the connector
   that is waiting by the one-time `state` value, and only for a few minutes.
 - **Keeping the tokens**: on Windows encrypted with DPAPI for the current user in data/mcp_oauth/; on macOS
   in the login Keychain. They are never written to settings, logs or the audit trail. Removing the
@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 TOKEN_DIR = DATA_DIR / "mcp_oauth"
 KEYRING_SERVICE = "dracula-mcp-oauth"
-LEGACY_KEYRING_SERVICE = "jarvis-mcp-oauth"
+LEGACY_KEYRING_SERVICE = "jarvis-mcp-oauth"  # legacy-migration-shim
 _USE_KEYRING = sys.platform != "win32"  # no DPAPI: the OS keyring (macOS Keychain) holds the tokens
 CALLBACK_PATH = "/oauth/mcp/callback"
 SIGN_IN_TIMEOUT_S = 300.0
@@ -173,7 +173,7 @@ class SignIns:
                 await on_state("connecting")
             return AuthorizationCodeResult(code=code, state=state, iss=issuer)
 
-        metadata = OAuthClientMetadata(client_name="Jarvis (desktop assistant)", redirect_uris=[redirect_uri()],  # type: ignore[list-item]
+        metadata = OAuthClientMetadata(client_name="Dracula (desktop assistant)", redirect_uris=[redirect_uri()],  # type: ignore[list-item]
                                        grant_types=["authorization_code", "refresh_token"], response_types=["code"],
                                        token_endpoint_auth_method="none")
         return OAuthClientProvider(server_url=url, client_metadata=metadata, storage=store or TokenStore(name),

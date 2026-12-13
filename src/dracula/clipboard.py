@@ -74,7 +74,7 @@ class ClipboardHistory:
         if self._running:
             return
         self._running = True
-        self._thread = threading.Thread(target=self._monitor, name="jarvis-clipboard", daemon=True)
+        self._thread = threading.Thread(target=self._monitor, name="dracula-clipboard", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:

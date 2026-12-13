@@ -1,3 +1,5 @@
+> **Archived historical document.** Moved from repo root in Phase C1 (C1.6); active build truth lives in `AGENTS.md`, `docs/plan/completion/`, and `STATUS.md`.
+
 # JARVIS — Product Requirements Document
 
 | | |

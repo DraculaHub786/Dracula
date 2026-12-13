@@ -5,7 +5,7 @@ control by ref (`ui_click`, `ui_type`). This works with any text model — no sc
 and is more reliable than clicking pixels. All UIA calls run on one dedicated thread (COM apartment rule).
 
 On macOS the snapshot comes from System Events and a control is clicked at the centre of its frame, so the
-pointer moves; the user must allow Accessibility for the app Jarvis was started from.
+pointer moves; the user must allow Accessibility for the app Dracula was started from.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def _init_thread() -> None:
     uiautomation.SetGlobalSearchTimeout(2)
 
 
-_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-uia", initializer=_init_thread)
+_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dracula-uia", initializer=_init_thread)
 
 
 async def _run(fn: Any, *args: Any) -> Any:
@@ -336,8 +336,8 @@ def _type(a: TypeArgs) -> dict:
         # is one we must not type into, while our own window is one we must not touch at all.
         _self_guard(target)
     if target is not None and _is_password(target):
-        # SEC-11: Jarvis never enters credentials.
-        raise ToolError("That is a password field. Jarvis does not type passwords — enter it yourself.")
+        # SEC-11: Dracula never enters credentials.
+        raise ToolError("That is a password field. Dracula does not type passwords — enter it yourself.")
     if a.ref:
         try:
             target.SetFocus()

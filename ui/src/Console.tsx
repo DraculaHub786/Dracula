@@ -98,7 +98,7 @@ const EXAMPLES = ['What is using the most memory right now?', 'Open Notepad', 'S
 function Transcript({ onExample }: { onExample: (text: string) => void }) {
   const items = useHud((s) => s.transcript);
   const hotkey = useHud((s) => s.hotkeys.summon);
-  const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Jarvis';
+  const assistantName = useHud((s) => s.settings?.assistant_name)?.replace(/\./g, '') || 'Dracula';
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useLayoutEffect(() => {
@@ -160,7 +160,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
   }, [busy, disarm, online, setDraft]);
 
   useEffect(() => { if (online) ref.current?.focus(); }, [focusTick, online]); // disabled inputs cannot take focus
-  // A command spoken after the wake word ("Jarvis, open Chrome") is sent straight away; if Jarvis is busy
+  // A command spoken after the wake word ("Dracula, open Chrome") is sent straight away; if Dracula is busy
   // or offline it is left in the bar for the user instead of being lost.
   const voiceCommand = useHud((s) => s.voiceCommand);
   const handledVoice = useRef(0);
@@ -311,7 +311,7 @@ function Activity() {
   );
 }
 
-// ---- Model bench: the cloud models Jarvis tested, fastest first --------------------------------------
+// ---- Model bench: the cloud models Dracula tested, fastest first -------------------------------------
 
 function ModelBench() {
   const provider = useHud((s) => s.providers.find((p) => p.state === 'ok' && p.auto && p.bench.length > 0));

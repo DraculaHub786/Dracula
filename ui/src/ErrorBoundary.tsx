@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     return (
       <div className="crash" role="alert">
         <h1>The display hit an error</h1>
-        <p>Jarvis itself is still running in the background. Reloading the display usually fixes it.</p>
+        <p>Dracula itself is still running in the background. Reloading the display usually fixes it.</p>
         <pre>{String(this.state.error.message || this.state.error).slice(0, 400)}</pre>
         <button className="btn btn--primary" onClick={() => window.location.reload()}>Reload display</button>
       </div>

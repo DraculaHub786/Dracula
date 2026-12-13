@@ -291,8 +291,8 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(value, int) and 1 <= value <= 40):
                 raise ValueError("max_steps must be 1–40")
         elif key == "theme":
-            if value not in ("ion", "holographic", "sovereign"):
-                raise ValueError("theme must be ion, holographic or sovereign")
+            if value not in ("dracula", "ion", "holographic", "sovereign"):
+                raise ValueError("theme must be dracula, ion, holographic or sovereign")
         elif key == "onboarding_complete":
             if not isinstance(value, bool):
                 raise ValueError("onboarding_complete must be true or false")
@@ -435,7 +435,7 @@ class Hub:
         """Open the port the extension's native host connects to, and route what arrives.
 
         A failure is logged and swallowed. A browser integration that cannot start must not stop
-        Jarvis answering questions; the tools then say "no browser connected", which is the same
+        Dracula answering questions; the tools then say "no browser connected", which is the same
         sentence a closed browser gives and true in both cases.
         """
         from .core.browser.bridge import Bridge, token_path_for
@@ -579,7 +579,7 @@ class Hub:
         return "".join(reply_parts) or "Done."
 
     async def stop(self) -> None:
-        await self.orchestrator.cancel("Jarvis is shutting down.")
+        await self.orchestrator.cancel("Dracula is shutting down.")
         logging.getLogger().removeHandler(self._fault_handler)
         self.clipboard.stop()
         self.timers.close()
@@ -722,7 +722,7 @@ class Hub:
         voice = settings.get("voice") or {}
         aliases = list(voice.get("wake_aliases") or [])
         custom_name = settings.get("assistant_name") or ""
-        if custom_name and custom_name != "J.A.R.V.I.S":
+        if custom_name and custom_name not in ("Dracula", "J.A.R.V.I.S"):
             aliases.insert(0, custom_name.replace(".", "").strip())
         self.wake.apply(bool(voice.get("wake_word")), float(voice.get("wake_sensitivity", 0.5)),
                         aliases, str(voice.get("stt_model") or "base.en"),
@@ -740,7 +740,7 @@ class Hub:
         self._voice_settings = settings
         # With push-to-talk bound, the microphone has to be running even when the wake word is off -
         # the recording comes from the wake listener's stream (a second stream on the same device
-        # fails on Windows). `wake_word_on` decides whether ordinary speech may still wake Jarvis.
+        # fails on Windows). `wake_word_on` decides whether ordinary speech may still wake Dracula.
         self.wake.wake_word_on = bool(voice.get("wake_word"))
         if self._ptt_keys:
             self.wake.apply(True, float(voice.get("wake_sensitivity", 0.5)), aliases,
@@ -829,7 +829,7 @@ class Hub:
         await self.broadcast(msg("voice.session", state="ended", text=""))
         await asyncio.sleep(5.0)
         if heard and self._user_messages == before and not self.orchestrator.busy:
-            log.info("the dictation app delivered nothing; using Jarvis's own transcript")
+            log.info("the dictation app delivered nothing; using Dracula's own transcript")
             await self.broadcast(msg("voice.session", state="final", text=heard[:2000]))
 
     def _on_wake(self, score: float, text: str, stage: str) -> None:
@@ -1006,12 +1006,12 @@ class Hub:
         before, alignments = trainer.score(transcripts[best])
         aliases, corrections = voice_training.learn(alignments)
         after, _ = trainer.score(transcripts[best], corrections)
-        names = sum(1 for s in trainer.kept_sentences() for w in voice_training.words(s) if w == "jarvis")
+        names = sum(1 for s in trainer.kept_sentences() for w in voice_training.words(s) if w == "dracula")
         heard_names = sum(1 for t in transcripts[best] if wake_mod.find_wake(t, tuple(aliases))[0])
         return {"sentences": len(trainer.heard), "skipped": len(trainer.skipped), "model": best,
                 "models": [{"name": n, "accuracy": round(v, 3)} for n, v in scores.items()],
                 "aliases": aliases, "corrections": corrections, "before": round(before, 3), "after": round(after, 3),
-                "name_sentences": sum(1 for s in trainer.kept_sentences() if "jarvis" in s.lower()),
+                "name_sentences": sum(1 for s in trainer.kept_sentences() if "dracula" in s.lower()),
                 "name_recognised": heard_names, "name_total": names}
 
     async def integrations(self) -> dict[str, Any]:
@@ -1270,8 +1270,8 @@ class Hub:
             case protocol.VoicePreview():
                 settings = await asyncio.to_thread(self.store.get_settings)
                 chosen = m.voice or str(settings["voice"].get("tts_voice") or "")
-                speech.say("Good day. I am Jarvis, at your service.", settings if not m.voice else {},
-                           lambda: ack.speak("Good day. I am Jarvis, at your service.", chosen))
+                speech.say("Good day. I am Dracula, at your service.", settings if not m.voice else {},
+                           lambda: ack.speak("Good day. I am Dracula, at your service.", chosen))
             case protocol.VoiceTrain():
                 await self._voice_train(ws, m.action)
             case protocol.WakeCalibrate():
@@ -1320,7 +1320,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
         yield
         await hub.stop()
 
-    app = FastAPI(title="Jarvis core", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(title="Dracula core", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
     if DEV:
         app.add_middleware(CORSMiddleware, allow_origins=sorted(DEV_ORIGINS),
@@ -1413,10 +1413,10 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
         else:
             ok = hub.mcp.sign_ins.complete(state, code, q.get("iss"))
         title = "Signed in" if ok else "Sign-in did not complete"
-        body = ("You can close this tab and return to Jarvis." if ok
-                else "Jarvis was not waiting for this sign-in, or it was refused. Remove the connector in Jarvis and add it again.")
-        page = (f"<!doctype html><meta charset=utf-8><title>Jarvis</title><body style='font:16px system-ui;background:#06101d;"
-                f"color:#d6ecff;display:grid;place-items:center;height:100vh;margin:0'><div><h1>{title}</h1><p>{body}</p></div>")
+        body = ("You can close this tab and return to Dracula." if ok
+                else "Dracula was not waiting for this sign-in, or it was refused. Remove the connector in Dracula and add it again.")
+        page = (f"<!doctype html><meta charset=utf-8><title>Dracula</title><body style='font:16px system-ui;background:#050505;"
+                f"color:#ededed;display:grid;place-items:center;height:100vh;margin:0'><div><h1>{title}</h1><p>{body}</p></div>")
         return HTMLResponse(page, status_code=200 if ok else 400,
                             headers={"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
 
@@ -1465,7 +1465,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                     await hub.handle(ws, parsed)
                 except Exception:
                     log.exception("handler failed for %s", getattr(parsed, "type", "?"))
-                    await ws.send_text(json.dumps(msg("error", message="Jarvis could not process that.",
+                    await ws.send_text(json.dumps(msg("error", message="Dracula could not process that.",
                                                       code="internal")))
         except WebSocketDisconnect:
             pass

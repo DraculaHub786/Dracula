@@ -1,9 +1,7 @@
-"""Dracula's own layer, kept apart from the inherited `jarvis` package.
+"""Dracula's core safety and runtime subpackage (Task Contract, gates, NLU, orb, browser).
 
-Why a subpackage rather than editing `jarvis/policy.py`: T10.6 renames the whole package
-to `dracula`, and everything here is meant to survive that rename unchanged. Keeping the
-new safety core in its own tree also makes it obvious which code is inherited and which
-is ours from the start.
+Keeping the safety core in its own tree makes the boundary between the runtime shell and
+the contract/gate/policy layer explicit.
 """
 
 from __future__ import annotations

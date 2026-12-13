@@ -1,13 +1,11 @@
-"""Wake word: say "Jarvis" and the HUD comes forward (FR-V5), optionally with a command ("Jarvis, open Chrome").
+"""Wake word: say "Dracula" and the HUD comes forward (FR-V5), optionally with a command ("Dracula, open Chrome").
 
 Two local stages listen to the default microphone. Nothing is recorded to disk or sent anywhere.
 
-1. Fast path — openWakeWord (ONNX) scores every 80 ms frame. It was trained on "hey Jarvis" and fires
-   almost instantly on that phrase, but measurements showed plain "Jarvis" is unreliable in room noise.
+1. Fast path — openWakeWord (ONNX) scores every 80 ms frame (legacy wake model compat).
 2. Speech path — an energy detector cuts the audio into utterances and a small local Whisper model
-   transcribes each one. If the text contains "Jarvis" anywhere, Jarvis wakes and the rest of what
-   was said becomes the request. Measured on synthesized speech at 0, -30 and -40 dB with noise: "Jarvis" and
-   "Jarvis, open Chrome" recognised every time; "Travis…", "service", "harvest" never matched.
+   transcribes each one. If the text contains the assistant name anywhere, Dracula wakes and the rest
+   of what was said becomes the request.
 
 Transcripts of speech that does not contain the wake word are discarded immediately and never logged.
 """
@@ -36,21 +34,21 @@ log = logging.getLogger(__name__)
 
 MODELS_DIR = DATA_DIR / "wake"
 STT_DIR = DATA_DIR / "stt"
-STT_MODEL = "base.en"  # tiny.en missed an accented "Jarvis" about 40 times in a row in real use
+STT_MODEL = "base.en"  # tiny.en missed accented wake words frequently in real use
 SAMPLE_RATE = 16000
 FRAME = 1280  # 80 ms, the frame size the wake model expects
 COOLDOWN_S = 2.0  # after a wake, ignore further triggers for this long (the same word reaching another path)
 FINAL_WINDOW_S = 12.0  # how long after an early wake the end of that utterance may still arrive
 VERIFY_SCORE = 0.10  # a faint match on the wake model: check the last moments of audio right away
-BACKED_SCORE = 0.12  # the wake model half-heard "hey Jarvis": the words then only need to look roughly right
+BACKED_SCORE = 0.12  # the wake model half-heard the wake phrase: the words then only need to look roughly right
 # Set DRACULA_WAKE_DEBUG=1 to log what short phrases were heard as (for diagnosing a missed wake). Off by default:
 # normally no words are ever logged.
 DEBUG_HEARD = env_var("WAKE_DEBUG") == "1"
 EARLY_FRAMES = 9  # ~0.7 s into an utterance, transcribe what there is so the name is caught before it ends
 RING_FRAMES = 24  # ~1.9 s of recent audio kept in memory for those checks
-LISTEN_WINDOW_S = 10.0  # default: how long Jarvis keeps listening after its name (Settings: 5-30 s)
+LISTEN_WINDOW_S = 10.0  # default: how long Dracula keeps listening after its name (Settings: 5-30 s)
 LISTEN_PAUSE_S = 2.5  # default: act sooner once the user has been quiet this long (0 = always use the full window)
-LOOKBACK_S = 6.0  # "open the calculator… Jarvis": a sentence finished this recently before the name is the request
+LOOKBACK_S = 6.0  # "open the calculator… Dracula": a sentence finished this recently before the name is the request
 LISTEN_OVERRUN_S = 6.0  # if the user is mid-sentence when the window ends, let them finish (up to this long)
 PARTIAL_EVERY_FRAMES = 11  # refresh the live transcript about every 0.9 s
 SILENCE_PEAK = 3  # of 32767: only true digital silence (a muted or blocked device) counts
@@ -116,10 +114,10 @@ def load_stt(name: str = STT_MODEL) -> Any:
 # The spelling and sound tables now live in dracula/names.py, because the name has to be
 # recognised in two scripts and the wake word is not the only caller. These aliases are kept
 # because they are part of this module's published surface and the existing tests import them.
-NAME_SPELLINGS = _names._LATIN_SPELLINGS["jarvis"]
+NAME_SPELLINGS = _names._LATIN_SPELLINGS["jarvis"]  # legacy-wake-compat
 _NOT_NAMES = _names._NOT_NAMES
 _GREETINGS = _names._GREETINGS
-_DEFAULT_NAMES = _names.WakeNames.from_setting("J.A.R.V.I.S")
+_DEFAULT_NAMES = _names.WakeNames.from_setting("Dracula")
 
 
 def _is_name(word: str, names: _names.WakeNames | None = None) -> bool:
@@ -140,7 +138,7 @@ def find_wake(text: str, aliases: tuple[str, ...] = (),
               names: _names.WakeNames | None = None) -> tuple[bool, str]:
     """Does the transcript contain the wake word, and what is being asked?
 
-    The name may come anywhere: "Jarvis, open Chrome", "open Chrome, Jarvis" and "can you, Jarvis, open
+    The name may come anywhere: "Dracula, open Chrome", "open Chrome, Dracula" and "can you, Dracula, open
     Chrome" all give the request "open Chrome" (the name and a greeting before it are taken out).
     `aliases` are extra spellings learned from the user's own voice (normalised phrases of 1-3 words).
 
@@ -179,9 +177,9 @@ def find_wake(text: str, aliases: tuple[str, ...] = (),
 
 
 def loose_wake(text: str) -> tuple[bool, str]:
-    """A forgiving match, used only when the wake model itself half-recognised "hey Jarvis" in the same audio.
+    """A forgiving match, used only when the wake model itself half-recognised the wake phrase in the same audio.
 
-    Idle speech scores about 0.00-0.02 on that model and an accented "hey Jarvis" 0.14-0.45, so the score is
+    Idle speech scores about 0.00-0.02 on that model and an accented match 0.14-0.45, so the score is
     most of the evidence; the words only have to be compatible: a short phrase, or a j/ch/g/y/z word near the start.
     """
     tokens = textlib.words(textlib.normalise(text))
@@ -225,8 +223,8 @@ def transcribe_detailed(stt: Any, pcm: Any, language: str | None = "en") -> tupl
 
     audio = pcm.astype(np.float32)
     audio = audio / max(1.0, float(np.abs(audio).max())) * 0.6
-    # No prompt or hotwords: measured on base.en, either one makes the model treat a leading "Jarvis" as
-    # already said and drop it ("Jarvis, good morning" -> "Good morning"), which defeats the wake word.
+    # No prompt or hotwords: measured on base.en, either one makes the model treat a leading wake name as
+    # already said and drop it ("Dracula, good morning" -> "Good morning"), which defeats the wake word.
     beam = 5 if len(audio) < SAMPLE_RATE * 3 else 2  # short clips are cheap: search harder for the right words
     segments, info = stt.transcribe(audio, language=language, beam_size=beam, vad_filter=False,
                                     condition_on_previous_text=False, without_timestamps=True)
@@ -314,7 +312,7 @@ class WakeListener:
         self.state = "off"  # off | starting | listening | error
         self.error = ""
         self.device = ""
-        self.speech = "off"  # off | loading | ready | unavailable — the speech path that hears plain "Jarvis"
+        self.speech = "off"  # off | loading | ready | unavailable — the speech path that hears plain wake words
         self.last_score = 0.0
         self.peak_score = 0.0  # best fast-path match in the last few seconds (shown in Settings for tuning)
         self.level = 0.0  # microphone input level, 0..1
@@ -345,7 +343,7 @@ class WakeListener:
         # Push-to-talk (T7.1). It records through *this* microphone rather than opening its own: a
         # second InputStream on the same device fails on Windows, and the wake word may be off while
         # the user still wants to hold a key and speak.
-        self.wake_word_on = True  # whether saying the name should wake Jarvis; PTT keeps the mic open with it off
+        self.wake_word_on = True  # whether saying the name should wake Dracula; PTT keeps the mic open with it off
         self._ptt_active = False
         self._ptt_frames: list[Any] = []
 
@@ -383,9 +381,9 @@ class WakeListener:
             self._stop = threading.Event()
             self._utterances = queue.Queue(maxsize=5)
             self._set("starting")
-            self._thread = threading.Thread(target=self._run, args=(self._stop,), name="jarvis-wake", daemon=True)
+            self._thread = threading.Thread(target=self._run, args=(self._stop,), name="dracula-wake", daemon=True)
             self._stt_thread = threading.Thread(target=self._run_stt, args=(self._stop, self._utterances),
-                                                name="jarvis-wake-stt", daemon=True)
+                                                name="dracula-wake-stt", daemon=True)
             self._thread.start()
             self._stt_thread.start()
         elif not enabled and running:
@@ -414,8 +412,8 @@ class WakeListener:
     def calibrate(self, on_done: Callable[[list[str]], None], count: int = 5, timeout: float = 30.0) -> bool:
         """Collect what the recognizer hears for the next few phrases, at the user's explicit request.
 
-        While calibrating, phrases do not wake Jarvis; their transcripts are handed to `on_done` so the user can
-        see how their "Jarvis" is being spelled and accept those spellings as aliases.
+        While calibrating, phrases do not wake Dracula; their transcripts are handed to `on_done` so the user can
+        see how their wake name is being spelled and accept those spellings as aliases.
         """
         if self.state != "listening" or self.speech != "ready" or self._calibration is not None:
             return False
@@ -424,7 +422,7 @@ class WakeListener:
         return True
 
     def _learn_voice(self, clips: list[Any]) -> None:
-        """Turn the recordings from "Teach Jarvis your voice" into sound templates (kept as vectors, not audio)."""
+        """Turn the recordings from "Teach Dracula your voice" into sound templates (kept as vectors, not audio)."""
         try:
             learned = Voiceprint.enrol(clips, keep=self.voiceprint.templates)
             if len(learned.templates) >= 2:
@@ -561,7 +559,7 @@ class WakeListener:
         with self._fire_lock:
             now = time.monotonic()
             if now - self._last_fire <= COOLDOWN_S or self._capture_until > 0:
-                return False  # another path already woke Jarvis for this word, or it is already listening
+                return False  # another path already woke Dracula for this word, or it is already listening
             self._last_fire = self._early_at = now
             self.wakes += 1
             if self.capture_enabled:
@@ -611,7 +609,7 @@ class WakeListener:
                 if heard_name and not command and not self._capture_parts and said and now - said_at <= LOOKBACK_S:
                     piece = said  # the request came first and the name after a pause: act on that sentence
                 elif heard_name:
-                    piece = command  # "Jarvis, open Chrome": keep what followed the name
+                    piece = command  # "Dracula, open Chrome": keep what followed the name
                 elif pending and len(text.split()) <= 2:
                     piece = ""  # the wake model heard the name but the words came out as something else: not a request
                 else:
@@ -693,7 +691,7 @@ class WakeListener:
                     self._deliver(1.0 if text else 0.0, text, "ptt" if text else "ended")
                     continue
                 if kind == "partial":
-                    # Words so far, for the live display. Only while Jarvis is listening for a request.
+                    # Words so far, for the live display. Only while Dracula is listening for a request.
                     if self.capturing and utterances.qsize() == 0:
                         text = apply_corrections(self._transcribe(stt, pcm), self.corrections)
                         woke, rest = find_wake(text, self.aliases, self.wake_names)
@@ -703,7 +701,7 @@ class WakeListener:
                 text = ""
                 if self.capturing and self.request_stt is not None and training is None and self._calibration is None:
                     try:
-                        text = self.request_stt(pcm)  # the user has addressed Jarvis: use the engine they chose
+                        text = self.request_stt(pcm)  # the user has addressed Dracula: use the engine they chose
                     except Exception as exc:
                         log.warning("cloud speech-to-text failed, using the local model: %s", str(exc)[:160])
                 if not text:
@@ -717,7 +715,7 @@ class WakeListener:
                 text = apply_corrections(text, self.corrections)
                 if not self.wake_word_on and not self.capturing:
                     # The microphone is open only so push-to-talk has a stream to record from. Ordinary
-                    # speech must not wake Jarvis, or turning the wake word off would not turn it off.
+                    # speech must not wake Dracula, or turning the wake word off would not turn it off.
                     continue
                 woke, command = match_wake(text, self.aliases, 0.0 if self.capturing else hint, self.wake_names)
                 if not woke and not self.capturing and time.monotonic() - self._last_fire > COOLDOWN_S:
@@ -728,13 +726,13 @@ class WakeListener:
                 if not woke and not self.capturing and text.strip() and (hint >= VERIFY_SCORE or short):
                     # The wake model thought it might be the name, or one or two words were said on their own,
                     # but the words did not match: keep the phrase (in memory only) so Settings can offer it as
-                    # "is this how you say Jarvis?".
+                    # "is this how you say Dracula?".
                     phrase = " ".join(text.split())[:60]
                     if phrase not in self.near_misses:
                         self.near_misses.append(phrase)
                         self._notify()
                 self._fire_final(1.0 if woke else hint, command, woke, text)
-                # A transcript that is neither addressed to Jarvis nor a request it is waiting for is dropped
+                # A transcript that is neither addressed to Dracula nor a request it is waiting for is dropped
                 # here: it is not stored on disk, logged or sent anywhere.
             except Exception:
                 log.exception("transcription failed")
@@ -876,7 +874,7 @@ class WakeListener:
                 if isinstance(exc, MemoryError):
                     text = "The computer is out of memory, so the wake word could not run. Close some apps and turn it on again."
                 if "Invalid" in text or "PortAudio" in type(exc).__name__ or "device" in text.lower():
-                    text = ("The microphone could not be opened. Allow the app you start Jarvis from under "
+                    text = ("The microphone could not be opened. Allow the app you start Dracula from under "
                             "System Settings → Privacy & Security → Microphone." if sys.platform == "darwin" else
                             "The microphone could not be opened. Check Windows microphone privacy settings.")
                 self._set("error", text[:200])

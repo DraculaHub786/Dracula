@@ -15,7 +15,7 @@ from typing import Any
 
 def _is_self_window(label: str) -> bool:
     low = f" {label.casefold()} "
-    return any(f" {name} " in low or low.strip() == name for name in ("dracula", "jarvis"))
+    return any(f" {name} " in low or low.strip() == name for name in ("dracula", "jarvis"))  # legacy-migration-shim
 
 
 def _collect_session_evidence(sessions: Any) -> tuple[list[dict[str, str]], list[str], str]:

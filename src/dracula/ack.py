@@ -1,4 +1,4 @@
-"""Audible acknowledgement when Jarvis wakes: a short two-note chime, and a spoken reply in a chosen voice."""
+"""Audible acknowledgement when Dracula wakes: a short two-note chime, and a spoken reply in a chosen voice."""
 
 from __future__ import annotations
 
@@ -194,10 +194,10 @@ def _ring() -> None:
 
 def chime() -> None:
     """Play the wake chime without blocking the caller."""
-    threading.Thread(target=_ring, name="jarvis-chime", daemon=True).start()
+    threading.Thread(target=_ring, name="dracula-chime", daemon=True).start()
 
 
 def speak(text: str, voice_name: str = "") -> None:
     """Say a short phrase in the chosen (or default male) voice without blocking the caller."""
     if text.strip():
-        threading.Thread(target=_say, args=(text[:300], voice_name), name="jarvis-speak", daemon=True).start()
+        threading.Thread(target=_say, args=(text[:300], voice_name), name="dracula-speak", daemon=True).start()

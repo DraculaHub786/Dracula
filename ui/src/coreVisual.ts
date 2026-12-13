@@ -5,7 +5,7 @@ import { RUN_STATES } from './protocol';
 export type Visual = AgentState | 'listening' | 'offline';
 
 /**
- * Which state the orb should show, by the precedence `jarvis.dracula.orb.controller` names.
+ * Which state the orb should show, by the precedence `dracula.core.orb.controller` names.
  *
  * Order, highest first:
  *

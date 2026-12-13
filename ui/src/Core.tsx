@@ -320,7 +320,7 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
 
       // ---- speaking ring: the reply's own envelope, mirrored on the opposite side --------------
       // Mirrored rather than overlapping the microphone ring, so a glance tells which direction
-      // the sound is going: bars outward from the core are the user's voice, this arc is Jarvis's.
+      // the sound is going: bars outward from the core are the user's voice, this arc is Dracula's.
       if (speakFlare > 0.02) {
         const bars = 48;
         const base = sphereR * 1.16;

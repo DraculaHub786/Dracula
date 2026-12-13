@@ -62,7 +62,7 @@ _PROTECTED = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "win
 
 def _kill(a: ProcessKillArgs) -> dict:
     if a.pid == os.getpid():
-        raise ToolError("That is Jarvis itself. Close the window to exit.")
+        raise ToolError("That is Dracula itself. Close the window to exit.")
     try:
         proc = psutil.Process(a.pid)
         name = proc.name()

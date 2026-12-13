@@ -59,7 +59,7 @@ class TimerManager:
         if self._running:
             return
         self._running = True
-        self._checker = threading.Thread(target=self._check_reminders, name="jarvis-reminders", daemon=True)
+        self._checker = threading.Thread(target=self._check_reminders, name="dracula-reminders", daemon=True)
         self._checker.start()
 
     def stop(self) -> None:

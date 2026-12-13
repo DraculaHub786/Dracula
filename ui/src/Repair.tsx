@@ -67,12 +67,12 @@ export function RepairView() {
     <div className="view repair">
       <header className="view__head">
         <h1>Repair</h1>
-        <p className="muted">Faults Jarvis has noticed in itself. Services that stop are restarted automatically. Code is changed only when you press Apply on a repair you have read.</p>
+        <p className="muted">Faults Dracula has noticed in itself. Services that stop are restarted automatically. Code is changed only when you press Apply on a repair you have read.</p>
         <button className="btn" type="button" onClick={() => send({ type: 'selfheal.action', action: 'list' })}><RefreshCw size={14} aria-hidden="true" /> Refresh</button>
       </header>
       <section aria-labelledby="repair-faults">
         <h2 id="repair-faults">Faults</h2>
-        {active.length === 0 ? <p className="muted">No faults recorded. Jarvis is healthy.</p>
+        {active.length === 0 ? <p className="muted">No faults recorded. Dracula is healthy.</p>
           : <ul className="fault__list">{active.map((f) => <FaultCard key={f.id} fault={f} />)}</ul>}
       </section>
       <section aria-labelledby="repair-auto">

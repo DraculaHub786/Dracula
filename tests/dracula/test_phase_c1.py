@@ -97,3 +97,23 @@ def test_c13_keyring_migration_reads_jarvis_and_copies_to_dracula(monkeypatch: p
     key = Store._load_audit_key()
     assert key == bytes.fromhex("00" * 32)
     assert vault[("dracula", "audit_hmac")] == "00" * 32
+
+
+def test_c14_no_non_shim_jarvis_identifiers_and_brand_assets_exist() -> None:
+    import importlib.util
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("check_no_jarvis", root / "scripts" / "check_no_jarvis.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["check_no_jarvis"] = mod
+    spec.loader.exec_module(mod)
+    assert mod.find_hits(root, include_shims=False) == []
+    assert (root / "assets" / "logo.svg").is_file()
+    assert (root / "assets" / "logo.ico").is_file()
+    assert (root / "assets" / "dracula_icon_256.png").is_file()
+    from dracula import tray
+
+    assert tray._RUN_NAME == "Dracula"
+    assert tray._CLASS == "DraculaBackground"

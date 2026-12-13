@@ -21,7 +21,7 @@ def default_linux_autostart_files() -> tuple[Path, ...]:
     home = Path.home()
     return (
         home / ".config" / "autostart" / "dracula.desktop",
-        home / ".config" / "autostart" / "jarvis.desktop",
+        home / ".config" / "autostart" / "jarvis.desktop",  # legacy-migration-shim
     )
 
 
@@ -62,7 +62,7 @@ def uninstall_dracula(
         if winreg is not None:
             reg_targets = (
                 (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", "Dracula"),
-                (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", "Jarvis"),
+                (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", "Jarvis"),  # legacy-migration-shim
                 (
                     winreg.HKEY_CURRENT_USER,
                     r"Software\Google\Chrome\NativeMessagingHosts\com.dracula.host",
@@ -102,7 +102,7 @@ def uninstall_dracula(
         actions.append(f"purge_keyring:{KEYRING_SERVICE}")
         if not dry_run:
             import keyring
-            for svc in (KEYRING_SERVICE, "jarvis"):
+            for svc in (KEYRING_SERVICE, "jarvis"):  # legacy-migration-shim
                 for key_name in ("corpus_key", "learning_key", "openai", "anthropic", "gemini", "groq", "openrouter"):
                     try:
                         keyring.delete_password(svc, key_name)

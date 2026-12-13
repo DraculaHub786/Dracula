@@ -12,7 +12,7 @@ store and wins, which is what makes "kimi" mean their Kimi and not a guess.
 **Resolution order, and why it is that order.**
 
 1. The user's remembered alias. They said what it means, once, and that outranks anything shipped.
-2. The seed table. This is Jarvis's best guess, and it is not confirmation: a name resolved here is
+2. The seed table. This is Dracula's best guess, and it is not confirmation: a name resolved here is
    reported as `confirmed=False` so the caller can offer to remember it.
 3. Nothing. The caller gets `None` and can ask, which is better than inventing a domain.
 
