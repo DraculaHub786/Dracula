@@ -122,17 +122,20 @@ class TestGuardReachesAControl:
 
     def test_a_control_in_our_process_is_refused(self, monkeypatch):
         monkeypatch.setattr(computer.host, "IS_MAC", False)
+        monkeypatch.setattr(computer.host, "IS_LINUX", False)
         ctl = self._Control(self._Top(os.getpid(), "Dracula"))
         with pytest.raises(ToolError):
             computer._self_guard(ctl)
 
     def test_a_control_in_another_process_passes(self, monkeypatch):
         monkeypatch.setattr(computer.host, "IS_MAC", False)
+        monkeypatch.setattr(computer.host, "IS_LINUX", False)
         ctl = self._Control(self._Top(os.getpid() + 1, "Editor"))
         computer._self_guard(ctl)  # must not raise
 
     def test_an_unreadable_pid_falls_back_to_the_title(self, monkeypatch):
         monkeypatch.setattr(computer.host, "IS_MAC", False)
+        monkeypatch.setattr(computer.host, "IS_LINUX", False)
 
         class _Bad:
             Name = "Jarvis core"
@@ -146,6 +149,13 @@ class TestGuardReachesAControl:
 
         with pytest.raises(ToolError):
             computer._self_guard(_Bad())
+
+    def test_linux_control_branch_checks_pid_and_title(self, monkeypatch):
+        monkeypatch.setattr(computer.host, "IS_MAC", False)
+        monkeypatch.setattr(computer.host, "IS_LINUX", True)
+        computer._self_guard({"_window": "Editor", "_pid": os.getpid() + 1})
+        with pytest.raises(ToolError):
+            computer._self_guard({"_window": "Dracula", "_pid": os.getpid()})
 
 
 def test_the_module_documents_the_rule_it_implements():

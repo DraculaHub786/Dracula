@@ -17,15 +17,18 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-15' }}  # DEC-009: macOS is non-gating
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: macOS (Apple Silicon)
-            os: macos-15
           - name: Windows
             os: windows-latest
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS (Apple Silicon)
+            os: macos-15
     env:
       JARVIS_DATA_DIR: ${{ github.workspace }}/ci-data
       JARVIS_DOCTOR_WRITE: "1"
@@ -47,6 +50,16 @@ jobs:
       - name: Install Python dependencies
         run: uv sync --locked
 
+      - name: Install Linux Xvfb, PortAudio, and Playwright Chromium
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libportaudio2
+          uv run playwright install --with-deps chromium
+
+      - name: Verify generated requirements match pyproject.toml
+        run: uv run python scripts/gen_requirements.py --check
+
       - name: Build the HUD
         run: |
           npm --prefix ui ci
@@ -56,11 +69,16 @@ jobs:
         run: npm --prefix ui test
 
       - name: Python tests
+        if: ${{ runner.os != 'Linux' }}
         run: uv run pytest -q -rs --deselect tests/test_macos_desktop.py
 
+      - name: Python tests (Linux Xvfb)
+        if: ${{ runner.os == 'Linux' }}
+        run: xvfb-run -a uv run pytest -q -rs --deselect tests/test_macos_desktop.py
+
       # DEC-009: macOS is inherited, non-gating code. This step needs Accessibility
-      # permission and a live window server; its failure must not mask Windows or block
-      # a release. The outcome remains visible in the run.
+      # permission and a live window server; its failure must not mask Windows/Linux or
+      # block a release. The outcome remains visible in the run.
       - name: macOS desktop tests (real windows, typing, HUD launch; non-gating, DEC-009)
         if: ${{ runner.os == 'macOS' && !cancelled() }}
         continue-on-error: true
@@ -68,16 +86,21 @@ jobs:
 
       - name: Doctor (what works on this runner)
         if: ${{ !cancelled() }}
-        run: uv run dracula --doctor
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a uv run dracula --doctor
+          else
+            uv run dracula --doctor
+          fi
+        shell: bash
 
       - name: Lint
-        # Clean as of T0.6: 125 findings were worked down to zero, with three
-        # deliberate rules documented in pyproject.toml (blind except at process
-        # boundaries, the load-bearing tool-registration imports, and one
-        # thread-offloaded subprocess). Keeping this after the tests means a lint
-        # regression is still visible when a test happens to pass.
         if: ${{ !cancelled() }}
-        run: uv run ruff check src tests
+        run: uv run ruff check src tests scripts
+
+      - name: Check remaining jarvis identifiers (C0 warning)
+        if: ${{ !cancelled() }}
+        run: uv run python scripts/check_no_jarvis.py
 
       - name: Start the core and check it answers
         if: ${{ !cancelled() }}
@@ -92,38 +115,3 @@ jobs:
           done
           kill $pid 2>/dev/null || true
           if [ -z "$ok" ]; then echo "core did not start"; cat core.log; exit 1; fi
-
-  linux-portable:
-    # T0.6. `uv sync` cannot run here: openwakeword pulls tflite-runtime on Linux
-    # and no cp312 wheel of it exists (newest is cp311), which is exactly why
-    # [tool.uv] environments in pyproject.toml lists only Windows and arm64 macOS.
-    # This job installs requirements-ci-linux.txt and runs the parts of the suite
-    # that are portable. The Linux host layer arrives in T6.1; until then a test
-    # that reaches a real desktop seam fails here rather than being skipped, which
-    # is the signal the job exists to produce.
-    name: Linux (portable core)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      JARVIS_DATA_DIR: ${{ github.workspace }}/ci-data
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: "requirements-ci-linux.txt"
-
-      - name: Create an environment with the portable dependencies
-        run: |
-          uv venv --clear --python 3.12 .venv
-          uv pip install --python .venv/bin/python -r requirements-ci-linux.txt
-          uv pip install --python .venv/bin/python -e . --no-deps
-
-      - name: Lint on Linux as well
-        run: .venv/bin/ruff check src tests
-
-      - name: Run the tests that can run on Linux
-        run: .venv/bin/pytest -q -rs

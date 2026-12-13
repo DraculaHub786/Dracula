@@ -1,6 +1,6 @@
 [project]
 name = "dracula"
-version = "0.1.0"
+version = "0.8.0"
 description = "Personal desktop intelligence: multi-provider LLM routing with tiered, audited computer control."
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -30,14 +30,34 @@ dependencies = [
     "numpy>=1.26",
     "pillow>=10.0",
     "av>=14.0",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
-wake = ["openwakeword>=0.6"]
+wake = ["openwakeword>=0.6; sys_platform == 'win32' or sys_platform == 'darwin'"]
 ocr = ["easyocr>=1.7"]
+docs = ["pypdf>=5.0", "python-docx>=1.1", "python-pptx>=1.0", "openpyxl>=3.1", "fpdf2>=2.8"]
+media = ["yt-dlp>=2025.1"]
+telephony = ["twilio>=9.0"]
+tray = ["pystray>=0.19.5; sys_platform == 'linux'"]
+tts-local = ["piper-tts>=1.2"]
 cloud-speech = ["nvidia-riva-client>=2.19"]
 telegram = ["python-telegram-bot>=22.0"]
-all = ["openwakeword>=0.6", "easyocr>=1.7", "nvidia-riva-client>=2.19", "python-telegram-bot>=22.0"]
+all = [
+    "openwakeword>=0.6; sys_platform == 'win32' or sys_platform == 'darwin'",
+    "easyocr>=1.7",
+    "pypdf>=5.0",
+    "python-docx>=1.1",
+    "python-pptx>=1.0",
+    "openpyxl>=3.1",
+    "fpdf2>=2.8",
+    "yt-dlp>=2025.1",
+    "twilio>=9.0",
+    "pystray>=0.19.5; sys_platform == 'linux'",
+    "piper-tts>=1.2",
+    "nvidia-riva-client>=2.19",
+    "python-telegram-bot>=22.0",
+]
 
 [project.scripts]
 dracula = "dracula.__main__:main"
@@ -75,10 +95,11 @@ ignore = [
 ]
 
 [tool.uv]
-# Jarvis runs on Windows and on Apple Silicon Macs. Leaving Linux out also skips openwakeword's Linux-only
-# tflite-runtime, which has no Python 3.12 wheels (Jarvis uses the ONNX backend). Intel Macs are left out
-# because PyTorch (pulled in by easyocr) no longer ships x86_64 macOS wheels.
+# Dracula runs on Windows, Linux x86_64, and Apple Silicon Macs. `openwakeword` is restricted off
+# Linux cp312 because its Linux dependency `tflite-runtime` has no Python 3.12 wheels. Intel Macs
+# remain excluded because PyTorch (pulled by optional `ocr`) has no x86_64 macOS wheels.
 environments = [
     "sys_platform == 'win32'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]

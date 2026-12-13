@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import logging.handlers
 import os
@@ -31,11 +32,27 @@ class _RedactFilter(logging.Filter):
         return True
 
 
+class _JsonFormatter(logging.Formatter):
+    """Emit one strict single-line JSON object per log record (C0.8)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        ts = self.formatTime(record, self.datefmt)
+        payload = {
+            "ts": ts,
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": redact(record.getMessage()),
+        }
+        if record.exc_info:
+            payload["exc"] = redact(self.formatException(record.exc_info))
+        return json.dumps(payload, ensure_ascii=False)
+
+
 def _setup_logging(verbose: bool) -> None:
     ensure_dirs()
     handler: logging.Handler = logging.handlers.RotatingFileHandler(
         LOG_PATH, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
-    fmt = logging.Formatter('{"ts":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","msg":%(message)r}')
+    fmt = _JsonFormatter()
     handlers = [handler]
     if sys.stderr is not None:  # there is no console when Windows starts Jarvis at sign-in
         handlers.append(logging.StreamHandler(sys.stderr))
@@ -78,7 +95,7 @@ def main() -> None:
     if not args.no_window and tray.summon_running_copy():
         return  # Jarvis is already running, perhaps hidden: its window has been asked to come forward
     _setup_logging(args.verbose)
-    log = logging.getLogger("jarvis")
+    log = logging.getLogger("dracula")
 
     # A fixed token is honoured only for development so the Vite dev server can reconnect across restarts.
     token = os.environ.get("JARVIS_TOKEN") or pysecrets.token_urlsafe(32)
@@ -375,7 +392,7 @@ def _saved_orb_position(hub: Hub) -> tuple[int, int] | None:
     try:
         saved = hub.store.kv("orb_position")
     except Exception:
-        logging.getLogger("jarvis").debug("could not read the remembered orb position", exc_info=True)
+        logging.getLogger("dracula").debug("could not read the remembered orb position", exc_info=True)
         return None
     x, y = saved.get("x"), saved.get("y")
     if isinstance(x, int) and isinstance(y, int):
@@ -395,7 +412,7 @@ def _orb_position_writer(hub: Hub) -> Callable[[int, int], None]:
         try:
             hub.store.kv("orb_position", {"x": int(x), "y": int(y)})
         except Exception:
-            logging.getLogger("jarvis").warning(
+            logging.getLogger("dracula").warning(
                 "could not save the orb position", exc_info=True)
     return write
 

@@ -35,6 +35,7 @@ class UFO2Adapter:
         self.venv_dir = venv_dir or DEFAULT_VENV
         self.ufo_root = ufo_root or DEFAULT_UFO_ROOT
         self.worker_script = worker_script or WORKER_SCRIPT
+        self._active_pids: dict[str, int] = {}
 
     @property
     def worker_python(self) -> Path:
@@ -72,7 +73,7 @@ class UFO2Adapter:
 
     async def cancel(self, task_id: str) -> bool:
         """Stop a running UFO² worker process tree."""
-        return await cancel_active_worker(task_id)
+        return await cancel_active_worker(task_id, active_pids=self._active_pids)
 
     async def run_bounded_task(self, request: SpecialistRequest) -> SpecialistResult:
         if not host.IS_WINDOWS:
@@ -115,4 +116,5 @@ class UFO2Adapter:
             request,
             engine="ufo2",
             extra_pythonpath=self.ufo_root if self.ufo_root.is_dir() else None,
+            active_pids=self._active_pids,
         )

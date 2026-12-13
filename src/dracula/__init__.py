@@ -1,6 +1,10 @@
-"""Jarvis — personal desktop intelligence."""
+"""Dracula — personal desktop intelligence."""
 
 import os as _os
+import tomllib as _tomllib
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
+from pathlib import Path as _Path
 
 # The numeric libraries behind the wake word start one worker thread per CPU core by default, which
 # reserved about 1 GB of memory on a 16-thread machine for a model that needs a single thread.
@@ -8,4 +12,15 @@ import os as _os
 for _name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     _os.environ.setdefault(_name, "1")
 
-__version__ = "0.8.0"
+
+def _resolve_version() -> str:
+    try:
+        return _pkg_version("dracula")
+    except PackageNotFoundError:
+        pyproject = _Path(__file__).resolve().parents[2] / "pyproject.toml"
+        if pyproject.is_file():
+            return str(_tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"])
+        return "0.0.0"
+
+
+__version__ = _resolve_version()

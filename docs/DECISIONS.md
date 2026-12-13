@@ -299,3 +299,15 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** any proposal to merge ULTRON's action loader or let an LLM pick execution engines directly.
 
 **Revisit if:** deterministic rules prove insufficient for a measured benchmark category.
+
+---
+
+## DEC-016 2026-12-13 Canonical optional extras, Linux lockfile, and unified 0.8.0 version (Phases C0.2, C0.3, C0.7)
+
+**Decision:** Keep `easyocr` as the canonical optional dependency for the `ocr` extra (leaving `pytesseract`/`paddleocr` as fallback imports if user-installed), gate `openwakeword` in `[project.optional-dependencies]` off `sys_platform == 'linux'` for Python 3.12 (`tflite-runtime` lacks cp312 Linux wheels) so Linux `x86_64` is included in `[tool.uv] environments`, generate `requirements.txt` from `pyproject.toml` via `scripts/gen_requirements.py`, and align `pyproject.toml`, `ui/package.json`, and `dracula.__version__` (`importlib.metadata`) on `0.8.0`.
+
+**Reason:** Previously `uv.lock` excluded Linux completely (`C0.3`), `pyyaml` and several optional packages were undeclared (`C0.2`), and `pyproject.toml`/`package.json` (`0.1.0`) disagreed with `dracula.__version__` (`0.8.0`, `C0.7`).
+
+**Replaces:** Manual edits to `requirements.txt`, excluding Linux from `[tool.uv] environments`, and hardcoded `__version__`.
+
+**Revisit if:** Phase `C5.1` replaces `openwakeword` with a cross-platform Python 3.12 wake engine or PyPI publishes `cp312` `tflite-runtime` wheels.

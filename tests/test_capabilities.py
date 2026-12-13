@@ -102,8 +102,12 @@ def test_delete_and_power_are_t3_and_guarded(tmp_path):
     target = tmp_path / "old.txt"
     target.write_text("x")
     assert d.classify_call(d.args_model(path=str(target)))[0] == Tier.T3
-    refused = (("C:\\", "C:\\Users", "~", r"~\.ssh\id_rsa", r"C:\Windows\System32\drivers") if sys.platform == "win32"
-               else ("/", "/Users", "~", "~/.ssh/id_rsa", "/System/Library/Fonts", "/Volumes/Backup"))
+    if sys.platform == "win32":
+        refused = ("C:\\", "C:\\Users", "~", r"~\.ssh\id_rsa", r"C:\Windows\System32\drivers")
+    elif sys.platform == "darwin":
+        refused = ("/", "/Users", "~", "~/.ssh/id_rsa", "/System/Library/Fonts", "/Volumes/Backup")
+    else:
+        refused = ("/", "/home", "~", "~/.ssh/id_rsa", "/etc/passwd", "/usr/bin", "/root")
     for bad in refused:
         with pytest.raises(ToolError):
             d.classify_call(d.args_model(path=bad))

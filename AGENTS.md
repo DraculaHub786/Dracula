@@ -47,7 +47,7 @@ If a task seems to require breaking one of these, stop and ask.
 Stop at the **first** rung that holds:
 
 1. **Does this need to exist at all?** If the need is speculative, skip it and say so in one line.
-2. **Already in this codebase?** Check `docs/plan/initial task.md` section 4 (reuse map), then search `src/jarvis/`. Look before you write. Re-implementing something a few files away is the most common mistake.
+2. **Already in this codebase?** Check `docs/plan/initial task.md` section 4 (reuse map), then search `src/dracula/`. Look before you write. Re-implementing something a few files away is the most common mistake.
 3. **Does the standard library do it?** Use it.
 4. **Does the platform do it?** An operating-system API or command over a new library. A database constraint over application code.
 5. **Does an already-installed dependency do it?** Use it. Add a dependency only if a few lines cannot do the job.
@@ -119,7 +119,7 @@ Repeat for every task in `docs/plan/initial task.md`:
 
 | Topic | Rule |
 |---|---|
-| New Python code | `src/jarvis/dracula/`. The package keeps the name `jarvis` until task T10.6. |
+| New Python code | `src/dracula/dracula/` (remaining modules live in `src/dracula/`, with Phase C1 flattening `dracula/dracula/`). |
 | Language packs | `packs/*.yaml`. Packs are data. Marathi and Bhojpuri carry `status: beta` and need a native-speaker review before they are called supported. |
 | Chrome extension | `extension/` |
 | Tests | `tests/dracula/`. Platform-specific tests carry explicit skip markers. |

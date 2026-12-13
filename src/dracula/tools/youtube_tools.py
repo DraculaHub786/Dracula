@@ -15,7 +15,10 @@ from .registry import Args, ToolError, tool
 
 
 def _search(query: str, max_results: int) -> list[dict]:
-    import yt_dlp
+    try:
+        import yt_dlp
+    except ImportError as exc:
+        raise ToolError("yt-dlp is not installed. Install optional extra 'media' (`uv sync --extra media`).") from exc
 
     opts = {
         "quiet": True, "no_warnings": True, "skip_download": True,
@@ -70,7 +73,10 @@ async def youtube_play(a: PlayArgs) -> dict:
 
 
 def _get_transcript(url: str) -> str:
-    import yt_dlp
+    try:
+        import yt_dlp
+    except ImportError as exc:
+        raise ToolError("yt-dlp is not installed. Install optional extra 'media' (`uv sync --extra media`).") from exc
 
     with tempfile.TemporaryDirectory() as tmpdir:
         opts = {

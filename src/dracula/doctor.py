@@ -90,14 +90,18 @@ def _webview() -> Result:
 
 def _keystore() -> Result:
     import keyring
+    from keyring.errors import InitError, NoKeyringError
 
     backend = type(keyring.get_keyring()).__name__
-    keyring.set_password("jarvis-doctor", "probe", "probe-value")
     try:
-        if keyring.get_password("jarvis-doctor", "probe") != "probe-value":
-            return FAIL, f"{backend}: a saved value did not read back"
-    finally:
-        keyring.delete_password("jarvis-doctor", "probe")
+        keyring.set_password("jarvis-doctor", "probe", "probe-value")
+        try:
+            if keyring.get_password("jarvis-doctor", "probe") != "probe-value":
+                return FAIL, f"{backend}: a saved value did not read back"
+        finally:
+            keyring.delete_password("jarvis-doctor", "probe")
+    except (NoKeyringError, InitError):
+        return WARN, f"{backend}: no active OS keyring service; set GEMINI_API_KEY in .env or start SecretService"
     return OK, f"{backend} stores and returns keys"
 
 
@@ -186,9 +190,12 @@ def _screen() -> Result:
 
 
 def _microphone() -> Result:
-    import sounddevice
+    try:
+        import sounddevice
 
-    inputs = [d for d in sounddevice.query_devices() if d.get("max_input_channels", 0) > 0]
+        inputs = [d for d in sounddevice.query_devices() if d.get("max_input_channels", 0) > 0]
+    except OSError as exc:
+        return WARN, f"audio backend unavailable ({exc}); voice input disabled"
     if not inputs:
         return WARN, "no input device; the wake word and voice input will not work"
     return OK, f"{len(inputs)} input device(s), e.g. {inputs[0]['name']}"

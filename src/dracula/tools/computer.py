@@ -370,7 +370,8 @@ async def ui_type(a: TypeArgs) -> dict:
 
 
 _KEYS = {
-    "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10, "win": 0x5B, "enter": 0x0D, "return": 0x0D,
+    "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10, "win": 0x5B, "super": 0x5B,
+    "enter": 0x0D, "return": 0x0D,
     "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "space": 0x20, "backspace": 0x08, "delete": 0x2E, "del": 0x2E,
     "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22, "up": 0x26, "down": 0x28, "left": 0x25,
     "right": 0x27, "insert": 0x2D, "printscreen": 0x2C,
@@ -402,12 +403,19 @@ def _classify_hotkey(a: HotkeyArgs) -> tuple[Tier, str]:
         if set(mods) == {"control", "command"} and value == "q":
             return Tier.T1, ""  # lock: harmless
         return Tier.T2, "Sends a keyboard shortcut to the active window."
-    if host.IS_LINUX:
-        return Tier.T2, "Sends a keyboard shortcut to the active window."
     codes = _parse_keys(a.keys)
+    code_set = set(codes)
+    if host.IS_LINUX:
+        if code_set >= {0x11, 0x12, 0x08} or code_set >= {0x11, 0x12, 0x2E}:
+            raise ToolError("Session-ending hotkeys cannot be sent by software.")
+        if code_set >= {0x11, 0x12} and any(0x70 <= code <= 0x7B for code in code_set):
+            raise ToolError("Virtual-terminal switching hotkeys (Ctrl+Alt+F1..F12) cannot be sent by software.")
+        if code_set == {0x5B, ord("L")} or code_set == {0x11, 0x12, ord("L")}:
+            return Tier.T1, ""  # lock: harmless
+        return Tier.T2, "Sends a keyboard shortcut to the active window."
     if 0x5B in codes and ord("L") in codes:
         return Tier.T1, ""  # lock: harmless
-    if set(codes) >= {0x11, 0x12, 0x2E}:
+    if code_set >= {0x11, 0x12, 0x2E}:
         raise ToolError("Ctrl+Alt+Delete cannot be sent by software.")
     return Tier.T2, "Sends a keyboard shortcut to the active window."
 

@@ -16,7 +16,10 @@ from .registry import Args, ToolError, tool
 # ---------------------------------------------------------------------------
 
 def _ytmusic_search(query: str, max_results: int, filter_type: str) -> list[dict]:
-    import yt_dlp
+    try:
+        import yt_dlp
+    except ImportError as exc:
+        raise ToolError("yt-dlp is not installed. Install optional extra 'media' (`uv sync --extra media`).") from exc
 
     # The filter was previously appended to the query as a bare word, so asking for
     # an album searched for the literal text "album". The ytsearch prefix is what

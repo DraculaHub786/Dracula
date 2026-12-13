@@ -34,6 +34,7 @@ class BrowserUseAdapter:
         self.venv_dir = venv_dir or DEFAULT_VENV
         self.browser_use_root = browser_use_root or DEFAULT_BROWSER_USE_ROOT
         self.worker_script = worker_script or WORKER_SCRIPT
+        self._active_pids: dict[str, int] = {}
 
     @property
     def worker_python(self) -> Path:
@@ -65,7 +66,7 @@ class BrowserUseAdapter:
 
     async def cancel(self, task_id: str) -> bool:
         """Stop a running Browser Use worker process tree."""
-        return await cancel_active_worker(task_id)
+        return await cancel_active_worker(task_id, active_pids=self._active_pids)
 
     async def run_bounded_task(
         self,
@@ -113,4 +114,5 @@ class BrowserUseAdapter:
             engine="browser_use",
             extra_pythonpath=self.browser_use_root if self.browser_use_root.is_dir() else None,
             gemini_model=gemini_model,
+            active_pids=self._active_pids,
         )
