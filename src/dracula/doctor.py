@@ -182,7 +182,12 @@ def _voices() -> Result:
 def _screen() -> Result:
     from . import vision
 
-    png = vision.capture_screen()
+    try:
+        png = vision.capture_screen()
+    except Exception as exc:
+        if host.IS_LINUX and type(exc).__name__ == "ScreenShotError":
+            return WARN, f"screen capture unavailable on this display ({exc})"
+        raise
     detail = f"captured {len(png) // 1024} KB"
     if host.IS_MAC and host.mac.screen_recording_granted() is False:
         return WARN, detail + " - Screen Recording permission is off, so only the desktop picture is visible"
@@ -192,9 +197,11 @@ def _screen() -> Result:
 def _microphone() -> Result:
     try:
         import sounddevice
-
-        inputs = [d for d in sounddevice.query_devices() if d.get("max_input_channels", 0) > 0]
     except OSError as exc:
+        return WARN, f"audio backend unavailable ({exc}); voice input disabled"
+    try:
+        inputs = [d for d in sounddevice.query_devices() if d.get("max_input_channels", 0) > 0]
+    except (OSError, sounddevice.PortAudioError) as exc:
         return WARN, f"audio backend unavailable ({exc}); voice input disabled"
     if not inputs:
         return WARN, "no input device; the wake word and voice input will not work"

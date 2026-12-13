@@ -50,11 +50,11 @@ jobs:
       - name: Install Python dependencies
         run: uv sync --locked
 
-      - name: Install Linux Xvfb, PortAudio, and Playwright Chromium
+      - name: Install Linux Xvfb, PortAudio, xclip, and Playwright Chromium
         if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libportaudio2
+          sudo apt-get install -y xvfb libportaudio2 xclip
           uv run playwright install --with-deps chromium
 
       - name: Verify generated requirements match pyproject.toml
