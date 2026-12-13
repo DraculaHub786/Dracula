@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import platform
@@ -104,6 +105,8 @@ class Run:
     # The language this reply is spoken in, resolved once by `languages.reply_language` so the
     # voice and the text agree. "en" until the utterance is read.
     reply_language: str = "en"
+    side_effects_started: bool = False  # C3.4 idempotency guard: blocks silent provider replay once side effects start
+    arg_repairs: int = 0  # C3.5: allow at most one validation repair turn per run before explaining & stopping
 
 
 @dataclass
@@ -316,7 +319,10 @@ class Orchestrator:
         schemas = tools.schemas()
         system = self._system_prompt(text)
         final_text = ""
+        side_effects_started = False
+        arg_repairs = 0
         for _step in range(max_steps):
+            self._headless_side_effects = side_effects_started
             completion, _route = await self._model_turn_headless(system, messages, schemas)
             assistant: dict[str, Any] = {"role": "assistant", "content": completion.text}
             if completion.tool_calls:
@@ -342,8 +348,22 @@ class Orchestrator:
                                      "content": json.dumps({"error": verdict.reason,
                                                             "refused_by_contract": True})})
                     continue
+                args, invalid_detail = self._validate_tool_call(call, tool)
+                if invalid_detail is not None:
+                    if arg_repairs < 1:
+                        arg_repairs += 1
+                        messages.append({
+                            "role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": True,
+                            "content": json.dumps({
+                                "error": f"Invalid arguments ({invalid_detail}). Repair ONLY those argument fields and retry once.",
+                                "repair_attempt": 1,
+                            }),
+                        })
+                        continue
+                    explanation = f"Could not run {tool.name}: invalid arguments after repair ({invalid_detail})."
+                    await self._broadcast(msg("notice", level="warn", message=explanation))
+                    return explanation
                 try:
-                    args = tool.validate(call.args)
                     await self._broadcast(msg("tool.start", run_id="headless", call_id=call.id, tool=tool.name,
                                               tier=int(tool.tier), summary=tool.summary(args),
                                               args=dict(call.args or {}), contract_id=contract_id,
@@ -351,6 +371,8 @@ class Orchestrator:
                     # Bounded for the same reason the interactive path is: an unattended run
                     # that hangs is the one nobody notices (T1.6).
                     budget = TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0)
+                    if bool(tool.effects - {"read"}):
+                        side_effects_started = True
                     result = await run_bounded(tool.handler(args), budget)
                     await self._broadcast(msg("tool.end", call_id=call.id, status="ok", duration_ms=0, error=None))
                     if tool.taints:
@@ -371,11 +393,29 @@ class Orchestrator:
                                      "content": json.dumps({"error": str(exc)[:500]})})
         return final_text
 
+    def _router_stream(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        schemas: list[dict[str, Any]],
+        role: Role,
+        *,
+        side_effects_started: bool,
+    ):
+        sig = inspect.signature(self.router.stream)
+        if "allow_fallback" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            return self.router.stream(system, messages, schemas, role, allow_fallback=not side_effects_started)
+        return self.router.stream(system, messages, schemas, role)
+
     async def _model_turn_headless(self, system: str, messages: list[dict[str, Any]],
                                     schemas: list[dict[str, Any]]) -> tuple[Completion, Route]:
         route = None
         completion = None
-        async for event in self.router.stream(system, messages, schemas, "smart"):
+        async for event in self._router_stream(
+            system, messages, schemas, "smart", side_effects_started=getattr(self, "_headless_side_effects", False)
+        ):
             if isinstance(event, Route):
                 route = event
             elif isinstance(event, Completion):
@@ -512,6 +552,17 @@ class Orchestrator:
                 result = await self._execute(run, call, step=step)
                 messages.append(result)
                 await self._db(self.store.add_message, run.conversation_id, result)
+                try:
+                    parsed_res = json.loads(result.get("content", "{}"))
+                except Exception:
+                    parsed_res = {}
+                if isinstance(parsed_res, dict) and parsed_res.get("repair_exhausted"):
+                    explanation = str(parsed_res.get("error") or f"Could not run {call.name}: invalid arguments.")
+                    await self._broadcast(msg("notice", level="warn", message=explanation))
+                    reply_msg = {"role": "assistant", "content": explanation}
+                    messages.append(reply_msg)
+                    await self._db(self.store.add_message, run.conversation_id, reply_msg)
+                    return
 
         await self._broadcast(msg("notice", level="warn",
                                   message=f"Stopped after {max_steps} steps. Say “continue” to carry on."))
@@ -520,7 +571,9 @@ class Orchestrator:
                           schemas: list[dict[str, Any]], role: Role = "smart") -> tuple[Completion, Route]:
         route: Route | None = None
         completion: Completion | None = None
-        async for event in self.router.stream(system, messages, schemas, role):
+        async for event in self._router_stream(
+            system, messages, schemas, role, side_effects_started=run.side_effects_started
+        ):
             if isinstance(event, Route):
                 route = event
                 await self._broadcast(msg("assistant.start", run_id=run.id, provider=route.provider,
@@ -540,6 +593,20 @@ class Orchestrator:
         return completion, route
 
     # -- tool execution -------------------------------------------------------------------------
+
+    @staticmethod
+    def _validate_tool_call(call: ToolCall, tool: tools.Tool) -> tuple[Any, str | None]:
+        if call.parse_error:
+            return None, f"JSON parse error: {call.parse_error}"
+        try:
+            return tool.validate(call.args), None
+        except tools.ToolError as exc:
+            return None, str(exc)
+        except ValidationError as exc:
+            problems = "; ".join(
+                f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in exc.errors()[:5]
+            )
+            return None, problems
 
     def _tool_message(self, call: ToolCall, payload: dict[str, Any], *, is_error: bool) -> dict[str, Any]:
         return {"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": is_error,
@@ -571,16 +638,27 @@ class Orchestrator:
                  "note": "This tool does something the user's request did not ask for. Do not retry it. "
                          "If it is genuinely needed, tell the user what you would need to do and why."},
                 is_error=True)
-        if call.parse_error:
-            return self._tool_message(call, {"error": f"Invalid call: {call.parse_error}. Send a JSON object."},
-                                      is_error=True)
-        try:
-            args = tool.validate(call.args)
-        except tools.ToolError as exc:
-            return self._tool_message(call, {"error": f"Invalid call: {exc}"}, is_error=True)
-        except ValidationError as exc:
-            problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in exc.errors()[:5])
-            return self._tool_message(call, {"error": f"Invalid arguments — {problems}"}, is_error=True)
+        args, invalid_detail = self._validate_tool_call(call, tool)
+        if invalid_detail is not None:
+            if run.arg_repairs < 1:
+                run.arg_repairs += 1
+                return self._tool_message(
+                    call,
+                    {
+                        "error": f"Invalid arguments ({invalid_detail}). Repair ONLY those argument fields and retry once.",
+                        "repair_attempt": 1,
+                    },
+                    is_error=True,
+                )
+            run.denied = True
+            return self._tool_message(
+                call,
+                {
+                    "error": f"Could not run {tool.name}: invalid arguments after repair ({invalid_detail}).",
+                    "repair_exhausted": True,
+                },
+                is_error=True,
+            )
 
         safe_args = json.loads(secrets.redact(json.dumps(tool.dump(args), default=str)))
         audit = {"run_id": run.id, "tool": tool.name, "args": safe_args,
@@ -649,6 +727,8 @@ class Orchestrator:
             extra_timeout = getattr(args, "timeout_s", None)
             base_timeout = float(getattr(tool, "timeout_s", 30.0) or TOOL_TIMEOUT_S)
             budget = float(extra_timeout) if extra_timeout else base_timeout
+            if bool(tool.effects - {"read"}):
+                run.side_effects_started = True
             result = await run_bounded(tool.handler(args), budget)
             status, error = "ok", None
             journal_state = "completed"

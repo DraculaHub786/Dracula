@@ -439,6 +439,8 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
         raise RuntimeError(f"{engine_id} is not available")
     engine, base = found
 
+    if settings.get("privacy_mode") == "local" and engine.kind not in ("piper", "voicestudio", "local"):
+        raise RuntimeError("privacy mode is local-only")
     if engine.kind == "edge_tts":
         # The voice follows the reply language (T2.2): an English voice reading a Hindi sentence
         # is worse than dropping to the system voice, which speaks it if the language is installed.
@@ -450,9 +452,6 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
         return _synthesize_voicestudio(text, model, voice, client)
     if engine.kind == "local":
         raise RuntimeError("use the system fallback for local voice")
-
-    if settings.get("privacy_mode") == "local":
-        raise RuntimeError("privacy mode is local-only")
     key = secrets.get_key(engine.id)
     model, voice = model or engine.model, voice or engine.voice
     http = client or httpx.Client(timeout=TIMEOUT_S)

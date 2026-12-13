@@ -88,7 +88,7 @@ HISTORY_WINDOW = 40  # messages replayed to the model per run
 class ProviderSpec:
     id: str
     label: str
-    kind: Literal["openai", "anthropic"]
+    kind: Literal["openai", "anthropic", "gemini_native"]
     base_url: str | None
     local: bool
     needs_key: bool
@@ -100,20 +100,24 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
     ProviderSpec("lmstudio", "LM Studio", "openai", "http://127.0.0.1:1234/v1", True, False),
     ProviderSpec("ollama", "Ollama", "openai", "http://127.0.0.1:11434/v1", True, False),
     ProviderSpec(
+        "dracula-local", "Dracula Local Model", "openai", "http://127.0.0.1:8080/v1", True, False,
+        key_help="Local OpenAI-compatible endpoint (llama.cpp / Ollama / LM Studio)",
+    ),
+    ProviderSpec(
         "nvidia", "NVIDIA NIM", "openai", "https://integrate.api.nvidia.com/v1", False, True,
         key_help="build.nvidia.com → API key (nvapi-…)",
     ),
     ProviderSpec(
         "anthropic", "Anthropic", "anthropic", None, False, True,
-        default_model="claude-opus-5-5", key_help="console.anthropic.com → API keys",
+        key_help="console.anthropic.com → API keys",
     ),
     ProviderSpec(
         "openai", "OpenAI", "openai", "https://api.openai.com/v1", False, True,
         key_help="platform.openai.com → API keys",
     ),
     ProviderSpec(
-        "gemini", "Google Gemini", "openai",
-        "https://generativelanguage.googleapis.com/v1beta/openai/", False, True,
+        "gemini", "Google Gemini", "gemini_native",
+        "https://generativelanguage.googleapis.com/v1beta", False, True,
         key_help="aistudio.google.com → Get API key",
     ),
     ProviderSpec(

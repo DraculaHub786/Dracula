@@ -42,6 +42,20 @@ def _to_wire(system: str, messages: list[Message]) -> list[dict[str, Any]]:
     return wire
 
 
+def _retry_after(exc: Exception) -> float | None:
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None)
+    if not headers:
+        return None
+    raw = headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(str(raw).strip()))
+    except ValueError:
+        return None
+
+
 def _translate(exc: Exception, label: str) -> ProviderError:
     if isinstance(exc, openai.APITimeoutError):
         return ProviderError(f"{label} timed out.", retryable=True, kind="timeout")
@@ -50,7 +64,9 @@ def _translate(exc: Exception, label: str) -> ProviderError:
     if isinstance(exc, openai.AuthenticationError | openai.PermissionDeniedError):
         return ProviderError(f"{label} rejected the API key.", retryable=True, kind="auth")
     if isinstance(exc, openai.RateLimitError):
-        return ProviderError(f"{label} rate limit reached.", retryable=True, kind="rate_limit")
+        return ProviderError(
+            f"{label} rate limit reached.", retryable=True, kind="rate_limit", retry_after_s=_retry_after(exc)
+        )
     if isinstance(exc, openai.NotFoundError):
         return ProviderError(f"{label}: model or endpoint not found.", retryable=True, kind="bad_request")
     if isinstance(exc, openai.APIStatusError):
@@ -64,13 +80,14 @@ def _translate(exc: Exception, label: str) -> ProviderError:
 
 
 class OpenAICompatProvider:
-    def __init__(self, spec: ProviderSpec, api_key: str | None) -> None:
+    def __init__(self, spec: ProviderSpec, api_key: str | None, *, http_client: httpx.AsyncClient | None = None) -> None:
         self.spec = spec
         self._client = openai.AsyncOpenAI(
             base_url=spec.base_url,
             api_key=api_key or "not-needed",
             timeout=httpx.Timeout(120.0, connect=3.0 if spec.local else 8.0),
             max_retries=0,  # the router owns fallback; do not stack retries underneath it
+            http_client=http_client,
         )
 
     async def aclose(self) -> None:

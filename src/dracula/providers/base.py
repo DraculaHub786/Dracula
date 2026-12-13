@@ -50,10 +50,18 @@ StreamEvent = TextDelta | Completion
 class ProviderError(Exception):
     """A provider call failed. `retryable` means another provider may be tried."""
 
-    def __init__(self, message: str, *, retryable: bool, kind: str = "error") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        retryable: bool,
+        kind: str = "error",
+        retry_after_s: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.kind = kind  # auth | rate_limit | unreachable | timeout | bad_request | server | error
+        self.retry_after_s = retry_after_s
 
 
 class Provider(Protocol):

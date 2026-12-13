@@ -1,24 +1,25 @@
-"""Model ladder: automatic complexity-based model escalation (Mark-LVII).
+"""Task-class model ladder with measured-outcome escalation (Phase C3.6).
 
-Starts with the cheapest capable model. If the response quality is low
-(detected via heuristics), automatically retries with a more capable model.
-Tracks cost and latency per tier.
+Replaces regex quality heuristics with explicit task classes (`command`, `chat`, `plan`,
+`vision`, `speech`) and escalates strictly on measured failures (argument validation failure,
+post-action verification failure, explicit user correction, empty/refused completion).
 """
 
 from __future__ import annotations
 
 import logging
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from .providers.base import Completion
+    from .providers.local import LocalModelCapabilities
 
 log = logging.getLogger(__name__)
 
 Tier = Literal["fast_local", "fast_cloud", "smart", "premium"]
+TaskClass = Literal["command", "chat", "plan", "vision", "speech"]
 
 TIER_ORDER: list[Tier] = ["fast_local", "fast_cloud", "smart", "premium"]
 
@@ -29,34 +30,10 @@ TIER_ROLE: dict[Tier, str] = {
     "premium": "smart",
 }
 
-LOCAL_PROVIDERS = frozenset({"lmstudio", "ollama"})
+LOCAL_PROVIDERS = frozenset({"lmstudio", "ollama", "dracula-local"})
 FAST_CLOUD_PROVIDERS = frozenset({"groq", "gemini"})
 SMART_PROVIDERS = frozenset({"gemini", "openai", "anthropic", "nvidia", "openrouter"})
 PREMIUM_PROVIDERS = frozenset({"anthropic", "openai"})
-
-_COMPLEX_RE = re.compile(
-    r"(?i)\b(analy[sz]e|compare|summari[sz]e|research|investigate|refactor|debug|review|"
-    r"write\s+(a|an|the)\s+\w+|draft|plan|explain\s+(how|why|what)|step\s+by\s+step|"
-    r"figure\s+out|deep\s+dive|comprehensive|in\s+detail)\b"
-)
-_CRITICAL_RE = re.compile(
-    r"(?i)\b(security|audit|financial|legal|compliance|production|deploy|migration|"
-    r"sensitive|confidential|critical|urgent|risk\s+assess|threat\s+model|penetration)\b"
-)
-_SIMPLE_COMMANDS = re.compile(
-    r"(?i)(?:^|\b)(open|launch|close|mute|unmute|volume|brightness|time|date|weather|"
-    r"screenshot|clipboard|paste|copy|minimize|maximize|focus|switch|lock)\b"
-)
-_REFUSAL_RE = re.compile(
-    r"(?i)(i\s+(can'?t|cannot|don'?t\s+know|am\s+unable|'m\s+not\s+able)|"
-    r"i\s+don'?t\s+have\s+(the\s+ability|enough\s+information)|"
-    r"as\s+an?\s+(ai|language\s+model)|beyond\s+my\s+capabilit)"
-)
-_GENERIC_RE = re.compile(
-    r"(?i)(here\s+are\s+some\s+(general|common)\s+(tips|suggestions|steps)|"
-    r"generally\s+speaking|it\s+depends\s+on\s+many\s+factors|"
-    r"i\s+recommend\s+consulting\s+a\s+professional)"
-)
 
 
 @dataclass
@@ -77,69 +54,101 @@ class TierStats:
         return self.successes / self.calls if self.calls else 0.0
 
 
+def classify_task(
+    text: str,
+    *,
+    has_tools: bool = True,
+    has_images: bool = False,
+    is_speech: bool = False,
+) -> TaskClass:
+    """Classify request structurally without regex heuristics over prose wording."""
+    if has_images:
+        return "vision"
+    if is_speech:
+        return "speech"
+    from .core import nlu
+
+    clean = (text or "").strip()
+    if nlu.match(clean, "auto") is not None:
+        return "command"
+    if has_tools and len(clean.split()) > 16:
+        return "plan"
+    if has_tools and any(sep in clean for sep in ("\n", ";", " and then ", " then ")):
+        return "plan"
+    return "chat"
+
+
 class ModelLadder:
-    """Automatic complexity-based model tier selection with escalation."""
+    """Task-class tier routing with escalation triggered only by measured failure."""
 
     def __init__(self) -> None:
         self._stats: dict[Tier, TierStats] = defaultdict(TierStats)
         self._last_tier: Tier | None = None
-        self._last_text: str = ""
+        self._last_task_class: TaskClass = "chat"
 
-    def select_tier(self, text: str, history_len: int = 0, has_tools: bool = True) -> Tier:
-        """Classify request complexity and pick the cheapest adequate tier."""
-        self._last_text = text
-        words = text.split()
-        word_count = len(words)
+    def select_tier(
+        self,
+        text: str,
+        history_len: int = 0,
+        has_tools: bool = True,
+        *,
+        task_class: TaskClass | None = None,
+        local_caps: LocalModelCapabilities | None = None,
+        has_images: bool = False,
+        is_speech: bool = False,
+    ) -> Tier:
+        """Select initial tier from task class and local-model declared ownership."""
+        tc = task_class or classify_task(text, has_tools=has_tools, has_images=has_images, is_speech=is_speech)
+        self._last_task_class = tc
 
-        if _CRITICAL_RE.search(text):
-            tier: Tier = "premium"
-        elif _COMPLEX_RE.search(text) or word_count > 60 or history_len > 20:
+        if tc == "command":
+            tier: Tier = "fast_local"
+        elif tc in ("chat", "speech"):
+            if local_caps is not None and tc in local_caps.tasks:
+                tier = "fast_local"
+            else:
+                tier = "fast_cloud"
+        elif tc == "vision":
             tier = "smart"
-        elif _SIMPLE_COMMANDS.search(text) and word_count <= 8 or word_count <= 10 and "?" not in text and not has_tools:
-            tier = "fast_local"
-        elif word_count <= 20 and "?" not in text or "?" in text and word_count <= 30:
-            tier = "fast_cloud"
-        else:
-            tier = "smart"
+        else:  # "plan"
+            tier = "smart" if history_len <= 25 else "premium"
 
         self._last_tier = tier
         return tier
 
-    def should_escalate(self, completion: Completion, current_tier: Tier) -> Tier | None:
-        """Check whether the response quality warrants escalation. Returns the next tier or None."""
+    def should_escalate(
+        self,
+        completion: Completion,
+        current_tier: Tier,
+        *,
+        validation_failed: bool = False,
+        verifier_failed: bool = False,
+        user_rejected: bool = False,
+    ) -> Tier | None:
+        """Escalate strictly on measured execution/validation failures (never reply wording)."""
         next_idx = TIER_ORDER.index(current_tier) + 1
         if next_idx >= len(TIER_ORDER):
             return None
 
         text = (completion.text or "").strip()
         tool_calls = completion.tool_calls or []
+        parse_failed = bool(tool_calls and all(getattr(c, "parse_error", None) for c in tool_calls))
+        empty_turn = not text and not tool_calls
+        refused = getattr(completion, "stop", "end") == "refusal"
 
-        should = False
-
-        if not text and not tool_calls:
-            should = True
-
-        if _REFUSAL_RE.search(text) and current_tier in ("fast_local", "fast_cloud"):
-            should = True
-
-        if _GENERIC_RE.search(text) and len(self._last_text.split()) > 15:
-            should = True
-
-        expected_min_len = 20 if len(self._last_text.split()) <= 10 else 50
-        if text and len(text) < expected_min_len and not tool_calls and "?" in self._last_text:
-            should = True
-
-        all_failed = tool_calls and all(getattr(c, "parse_error", None) for c in tool_calls)
-        if all_failed and current_tier in ("fast_local", "fast_cloud"):
-            should = True
-
-        if should:
+        if validation_failed or verifier_failed or user_rejected or parse_failed or empty_turn or refused:
             self._stats[current_tier].escalations += 1
             return TIER_ORDER[next_idx]
         return None
 
-    def record_outcome(self, tier: Tier, latency_ms: float, input_tokens: int = 0,
-                       output_tokens: int = 0, success: bool = True) -> None:
+    def record_outcome(
+        self,
+        tier: Tier,
+        latency_ms: float,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        success: bool = True,
+    ) -> None:
         s = self._stats[tier]
         s.calls += 1
         s.total_latency_ms += latency_ms
@@ -174,3 +183,4 @@ class ModelLadder:
                     "escalations": s.escalations,
                 }
         return out
+

@@ -140,7 +140,7 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             if value not in ("local", "hybrid", "cloud"):
                 raise ValueError("privacy_mode must be local, hybrid or cloud")
         elif key == "routing":
-            if not isinstance(value, dict) or not set(value) <= {"mode", "order", "manual_provider"}:
+            if not isinstance(value, dict) or not set(value) <= {"mode", "order", "manual_provider", "daily_token_cap"}:
                 raise ValueError("invalid routing settings")
             if "mode" in value and value["mode"] not in ("auto", "manual"):
                 raise ValueError("routing.mode must be auto or manual")
@@ -150,6 +150,12 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
             manual = value.get("manual_provider")
             if manual is not None and not (isinstance(manual, str) and NAME_RE.match(manual)):
                 raise ValueError("unknown provider")
+            if "daily_token_cap" in value and not (
+                isinstance(value["daily_token_cap"], int)
+                and not isinstance(value["daily_token_cap"], bool)
+                and 0 <= value["daily_token_cap"] <= 100_000_000
+            ):
+                raise ValueError("routing.daily_token_cap must be 0–100,000,000")
         elif key == "models":
             if not isinstance(value, dict) or not all(
                 isinstance(k, str) and NAME_RE.match(k) and (v is None or (isinstance(v, str) and 0 < len(v) <= 200))
@@ -1386,6 +1392,8 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
             "tasks": hub.tasks.snapshot(),
             "degraded_modes": hub.degraded_modes,
             "safe_mode": hub.healer.safe_mode_requested,
+            "circuits": hub.router.circuit_states(),
+            "token_budget": hub.router.budget_snapshot(),
         })
 
     @app.post("/api/control/{action}")
@@ -1497,9 +1505,9 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                 await ws.close(code=4401)
             return
 
-        hub.clients.add(ws)
         try:
             await ws.send_text(json.dumps(await hub.ready_payload(), default=str))
+            hub.clients.add(ws)
             _msg_times: list[float] = []
             _MAX_MSG_PER_MIN = 60
             import time as _time

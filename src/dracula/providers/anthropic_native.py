@@ -47,6 +47,20 @@ def _to_wire(messages: list[Message]) -> list[dict[str, Any]]:
     return wire
 
 
+def _retry_after(exc: Exception) -> float | None:
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None)
+    if not headers:
+        return None
+    raw = headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(str(raw).strip()))
+    except ValueError:
+        return None
+
+
 def _translate(exc: Exception) -> ProviderError:
     if isinstance(exc, anthropic.APITimeoutError):
         return ProviderError("Anthropic timed out.", retryable=True, kind="timeout")
@@ -57,7 +71,7 @@ def _translate(exc: Exception) -> ProviderError:
     if isinstance(exc, anthropic.NotFoundError):
         return ProviderError("Anthropic: model not found.", retryable=True, kind="bad_request")
     if isinstance(exc, anthropic.RateLimitError):
-        return ProviderError("Anthropic rate limit reached.", retryable=True, kind="rate_limit")
+        return ProviderError("Anthropic rate limit reached.", retryable=True, kind="rate_limit", retry_after_s=_retry_after(exc))
     if isinstance(exc, anthropic.APIStatusError):
         if exc.status_code >= 500:
             return ProviderError(f"Anthropic server error ({exc.status_code}).", retryable=True, kind="server")
@@ -67,10 +81,10 @@ def _translate(exc: Exception) -> ProviderError:
 
 
 class AnthropicProvider:
-    def __init__(self, spec: ProviderSpec, api_key: str | None) -> None:
+    def __init__(self, spec: ProviderSpec, api_key: str | None, *, http_client: Any = None) -> None:
         self.spec = spec
         # base_url is taken from ANTHROPIC_BASE_URL by the SDK when that variable is set.
-        self._client = anthropic.AsyncAnthropic(api_key=api_key, max_retries=0)
+        self._client = anthropic.AsyncAnthropic(api_key=api_key, max_retries=0, http_client=http_client)
 
     async def aclose(self) -> None:
         await self._client.close()
@@ -101,6 +115,8 @@ class AnthropicProvider:
                 final = await stream.get_final_message()
         except anthropic.AnthropicError as exc:
             raise _translate(exc) from exc
+        except (AssertionError, ValueError) as exc:
+            raise ProviderError("Anthropic stream ended before completion.", retryable=True, kind="unreachable") from exc
 
         text = "".join(b.text for b in final.content if b.type == "text")
         calls = [

@@ -1,0 +1,69 @@
+# Fallback model catalog and capability hints used only when runtime discovery returns empty
+# or a caller asks for capability ranking before probing finishes (Phase C3.1).
+# Checked via scripts/check_models.py; never treats static IDs as guaranteed live without discovery.
+
+providers:
+  gemini:
+    fallback_order:
+      - gemini-flash-latest
+      - gemini-pro-latest
+      - gemini-3-flash-preview
+      - gemini-2.5-pro
+      - gemini-2.5-flash
+    capabilities:
+      tool_calling: true
+      ctx: 1048576
+      modalities: [text, vision, audio]
+
+  anthropic:
+    fallback_order:
+      - claude-sonnet-4-5
+      - claude-haiku-4-5
+    capabilities:
+      tool_calling: true
+      ctx: 200000
+      modalities: [text, vision]
+
+  openai:
+    fallback_order:
+      - gpt-4.1
+      - gpt-4.1-mini
+    capabilities:
+      tool_calling: true
+      ctx: 1047576
+      modalities: [text, vision]
+
+  groq:
+    fallback_order:
+      - llama-3.3-70b-versatile
+      - llama-3.1-8b-instant
+    capabilities:
+      tool_calling: true
+      ctx: 131072
+      modalities: [text]
+
+  nvidia:
+    fallback_order:
+      - meta/llama-3.3-70b-instruct
+    capabilities:
+      tool_calling: true
+      ctx: 131072
+      modalities: [text]
+
+  openrouter:
+    fallback_order:
+      - google/gemini-2.5-flash
+      - openai/gpt-4.1-mini
+    capabilities:
+      tool_calling: true
+      ctx: 128000
+      modalities: [text]
+
+  dracula-local:
+    fallback_order: []
+    capabilities:
+      tool_calling: false
+      json_mode: false
+      ctx: 8192
+      modalities: [text]
+      tasks: []

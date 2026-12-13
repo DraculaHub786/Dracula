@@ -104,6 +104,22 @@ def _keystore() -> Result:
         finally:
             keyring.delete_password("dracula-doctor", "probe")
     except KeyringError:
+        try:
+            from . import secrets
+
+            secrets.set_key("dracula_probe", "probe-value-1234")
+            read_back = secrets.get_key("dracula_probe")
+            secrets.set_key("dracula_probe", None)
+            if read_back == "probe-value-1234":
+                return (
+                    WARN,
+                    (
+                        f"{backend}: no OS keyring active; using encrypted file fallback (weaker than OS keyring). "
+                        "Set DRACULA_VAULT_PASSPHRASE or start SecretService."
+                    ),
+                )
+        except Exception:
+            pass
         return WARN, f"{backend}: no active OS keyring service; set GEMINI_API_KEY in .env or start SecretService"
     return OK, f"{backend} stores and returns keys"
 

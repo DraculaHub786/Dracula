@@ -45,7 +45,19 @@ def _run_browser_use(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
     allowed_effects = set(payload.get("allowed_effects") or ["read", "navigate"])
-    model_name = os.environ.get("DRACULA_GEMINI_MODEL") or str(payload.get("model") or "gemini-2.5-flash")
+    try:
+        from dracula.providers.catalog import first_fallback
+
+        catalog_default = first_fallback("gemini")
+    except ImportError:
+        catalog_default = None
+
+    model_name = (
+        os.environ.get("DRACULA_GEMINI_MODEL")
+        or str(payload.get("model") or "")
+        or catalog_default
+        or "gemini-2.5-pro"
+    )
     bounded_task = (
         f"{payload['objective']}\n\n"
         f"[CONTRACT BOUNDARIES: allowed_effects={sorted(allowed_effects)}. "
