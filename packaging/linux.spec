@@ -28,6 +28,9 @@ datas = (
     add_data_tree(ROOT / "packs", "packs")
     + add_data_tree(ROOT / "ui" / "dist", "ui/dist")
     + add_data_tree(ROOT / "extension", "extension")
+    + add_data_tree(ROOT / "design" / "orb", "design/orb")
+    + add_data_tree(ROOT / "design" / "tray", "design/tray")
+    + add_data_tree(ROOT / "packaging" / "icons", "packaging/icons")
 )
 
 a = Analysis(  # type: ignore[name-defined]

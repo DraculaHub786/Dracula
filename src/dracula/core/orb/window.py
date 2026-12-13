@@ -40,6 +40,7 @@ from typing import Any
 
 from . import position as placement
 from .controller import OrbController
+from .layered import DragHandleController, announce_state, os_reduced_motion
 from .spec import OrbState, scaled_size
 
 # `compose` and `compose_card` live in the package `__init__`, which imports its submodules before
@@ -164,7 +165,14 @@ def page() -> str:
         "function bridge(){return window.pywebview&&window.pywebview.api;}"
         "orb.addEventListener('mousedown',function(e){"
         "if(e.button!==0)return;var api=bridge();if(!api)return;"
+        "var r=orb.getBoundingClientRect();"
+        "var edge=e.offsetX<6||(r.width-e.offsetX)<6||e.offsetY<6||(r.height-e.offsetY)<6;"
+        "if((e.altKey||edge)&&api.set_drag_modifier){api.set_drag_modifier(true);}"
         "dragging=true;api.begin_drag(e.screenX,e.screenY);e.preventDefault();});"
+        "window.addEventListener('keydown',function(e){"
+        "if(e.altKey){var api=bridge();if(api&&api.set_drag_modifier)api.set_drag_modifier(true);}});"
+        "window.addEventListener('keyup',function(e){"
+        "if(!e.altKey){var api=bridge();if(api&&api.set_drag_modifier)api.set_drag_modifier(false);}});"
         "window.addEventListener('mousemove',function(e){"
         "if(!dragging)return;var api=bridge();if(!api)return;"
         "api.drag_to(e.screenX,e.screenY);});"
@@ -335,6 +343,9 @@ class OrbDragApi:
     def reset_position(self) -> bool:
         return self._orb.reset_position(primary_screen()) is not None
 
+    def set_drag_modifier(self, held: bool) -> bool:
+        return self._orb.set_drag_modifier(bool(held))
+
 
 class OrbWindow:
     """The orb's window. Owns one pywebview window and nothing else.
@@ -366,6 +377,7 @@ class OrbWindow:
         self._drag_origin: tuple[int, int] | None = None
         self._drag_window: tuple[int, int] | None = None
         self._dragging = False
+        self._drag_handle = DragHandleController()
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -562,12 +574,20 @@ class OrbWindow:
         """
         if not self.available:
             return False
+        effective = bool(enabled) and self._drag_handle.click_through
         try:
             hwnd = int(self.window.native.Handle.ToInt32())
         except Exception:
             log.debug("the orb window has no handle for click-through", exc_info=True)
             return False
-        return set_click_through(hwnd, enabled)
+        return set_click_through(hwnd, effective)
+
+    def set_drag_modifier(self, held: bool) -> bool:
+        """Temporarily allow dragging the orb while `Alt` is held (C4.3)."""
+        interactive = self._drag_handle.update(alt_held=bool(held))
+        if self.available:
+            self.set_click_through(not interactive)
+        return interactive
 
     def apply_key(self) -> bool:
         """Punch the page's background out of this window. True if Windows accepted it.
@@ -713,10 +733,10 @@ class OrbHost:
     two threads calling into one window.
     """
 
-    def __init__(self, window: Any, *, reduced_motion: bool = False) -> None:
+    def __init__(self, window: Any, *, reduced_motion: bool | None = None) -> None:
         self.window = window
         self.controller = OrbController()
-        self.reduced_motion = reduced_motion
+        self.reduced_motion = os_reduced_motion() if reduced_motion is None else bool(reduced_motion)
         self._drawn_state: OrbState | None = None
         self._drawn_level: float = -1.0
         self._step: tuple[int, int] | None = None
@@ -788,6 +808,7 @@ class OrbHost:
             force = True
         if state != self._drawn_state:
             self._quiet_since = self._clock() if state in DISMISSABLE else None
+            self._last_announcement = announce_state(state)
         if not force and state == self._drawn_state and level == self._drawn_level:
             return
         elapsed = self._clock() - self._started_at

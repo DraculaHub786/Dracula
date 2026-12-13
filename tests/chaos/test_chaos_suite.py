@@ -164,11 +164,12 @@ async def test_chaos_c_provider_faults_and_j_sleeping_tool(tmp_path: Path) -> No
 
     for mode in ("429", "500", "bad_args", "truncated"):
         orch = Orchestrator(store, _BrokenRouter(mode), lambda m: asyncio.sleep(0, result=events.append(m)))
-        await orch.submit("what time is it")
-        for _ in range(40):
+        await orch.submit("summarize this concept concisely")
+        for _ in range(150):
             if not orch.busy:
                 break
             await asyncio.sleep(0.02)
+        assert not orch.busy
         assert orch.state in ("idle", "error")
 
     stop_sleep = False

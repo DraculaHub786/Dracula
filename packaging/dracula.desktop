@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Dracula
+GenericName=Voice-First Desktop Assistant
+Comment=Task-contract-gated voice and desktop assistant for Windows and Linux
+Exec=dracula
+Icon=dracula
+Terminal=false
+Categories=Utility;Accessibility;AudioVideo;
+StartupNotify=false
+Keywords=assistant;voice;desktop;hindi;automation;

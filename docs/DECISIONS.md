@@ -323,3 +323,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Unconditional `selfheal.propose` / `apply` dispatch on `gateway.py` HUD requests.
 
 **Revisit if:** Never re-enabled automatically; `selfheal` LLM patching will be deleted once C2.1–C2.7 chaos soak metrics are confirmed.
+
+
+---
+
+## DEC-018 2026-12-13 Pillow-only 4x analytic orb renderer driven by orb_tokens.json (Phase C4.1)
+
+**Decision:** Port the visual design in `design/tools/orb_core.py` (obsidian body, top-left glass specular sheen, lower-right `#D4142E` ember crescent at 100% idle / 30% non-error active / 0% error, dashed rim + typing dots for thinking, 4-corner approval arcs, 5-bar speaking waveform, dotted inner ring for handoff, step progress arc for acting) directly into `src/dracula/core/orb/render.py` using Pillow at 4× supersample, loading colours, rim ratio, labels, and timings from `design/orb/orb_tokens.json` inside `spec.py`.
+
+**Reason:** Avoids adding `numpy` as a required core runtime dependency while reproducing the exact design tokens, subpixel edge antialiasing, reduced-motion static fallbacks, and continuous float audio-level responsiveness inside the 16 ms frame budget.
+
+**Replaces:** Unbranded basic circle/3-bar orb renderer (`T4.2` v1) that lacked `orb_tokens.json` loading and the Dracula ember crescent device.
+
+**Revisit if:** frame timing profiles show Pillow 4× exceeds the 16 ms budget on low-power Linux hardware, in which case pre-rendered `design/orb/png/` sprites can be cached per state at startup.

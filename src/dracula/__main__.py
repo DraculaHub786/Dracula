@@ -190,12 +190,9 @@ def _run_shell(*, background: bool = False) -> int:
 def _run_orb_child() -> int:
     _setup_logging(False)
     crash.install_hooks("orb")
-    from .core.orb import OrbHost, OrbWindow
+    from .core.orb.child import run_orb_child
 
-    orb_window = OrbWindow("Dracula")
-    orb_window.create(None)
-    OrbHost(orb_window).run_forever()
-    return 0
+    return run_orb_child(data_dir=DATA_DIR, emit_heartbeats=True)
 
 
 def _run_voice_child() -> int:

@@ -1,0 +1,96 @@
+{
+  "geometry": {
+    "body_px": 56,
+    "listening_px": 68,
+    "rim_px": 1.5,
+    "frame_px_1x": 112,
+    "master_px": 1024
+  },
+  "colors": {
+    "void": "#050505",
+    "bone": "#EDEDED",
+    "ember": "#D4142E",
+    "ember_hi": "#FF465C",
+    "accent": {
+      "idle": "#FFFFFF",
+      "listening": "#7FD8FF",
+      "thinking": "#C9A8FF",
+      "acting": "#9DFFC4",
+      "speaking": "#FFE29A",
+      "awaiting_approval": "#FFC24D",
+      "handoff": "#FFD97A",
+      "success": "#8FFFB0",
+      "error": "#FF7A7A",
+      "hidden": "#FFFFFF"
+    }
+  },
+  "states": {
+    "idle": {
+      "label": "STANDING BY",
+      "cue": "Solid rim · breathing glow · ember crescent",
+      "meaning": "Summoned and waiting. Leaves after 8 s of quiet."
+    },
+    "listening": {
+      "label": "LISTENING",
+      "cue": "Double ring · grows 56 → 68 px",
+      "meaning": "Mic is open. Outer ring follows your voice level."
+    },
+    "thinking": {
+      "label": "THINKING",
+      "cue": "Dashed rim · orbiting arc · typing dots",
+      "meaning": "Model is planning. Readable without colour."
+    },
+    "acting": {
+      "label": "EXECUTING",
+      "cue": "Step dots · progress ring",
+      "meaning": "A tool is running. Filled dots = steps done."
+    },
+    "speaking": {
+      "label": "SPEAKING",
+      "cue": "Waveform glyph · ripples",
+      "meaning": "Reading a reply aloud. Bars follow speech level."
+    },
+    "awaiting_approval": {
+      "label": "APPROVAL",
+      "cue": "“!” glyph · four corner marks · static",
+      "meaning": "Needs your yes / no. Never auto-dismisses."
+    },
+    "handoff": {
+      "label": "YOUR TURN",
+      "cue": "Open-hand glyph · dotted inner ring",
+      "meaning": "Password, OTP or CAPTCHA is yours. Dracula waits."
+    },
+    "success": {
+      "label": "DONE",
+      "cue": "Check glyph · single ripple",
+      "meaning": "Outcome was verified. Fades after 8 s."
+    },
+    "error": {
+      "label": "FAULT",
+      "cue": "Cross glyph · red-tinted body",
+      "meaning": "Failed, or could not be verified. Says so out loud."
+    },
+    "hidden": {
+      "label": "HIDDEN",
+      "cue": "Fully transparent frame",
+      "meaning": "Window exists, draws nothing. Appearing is a repaint."
+    }
+  },
+  "motion_ms": {
+    "appear": 220,
+    "idle_breathe": 4000,
+    "thinking_turn": 1600,
+    "success_ripple": 600,
+    "error_shake": 400,
+    "idle_dismiss": 8000
+  },
+  "card": {
+    "width_px": 320,
+    "radius_px": 12,
+    "bg": "#0B0B0B",
+    "text": "#EDEDED",
+    "dim": "#9A9A9A",
+    "amber": "#FFC24D",
+    "danger": "#FF7A7A"
+  }
+}

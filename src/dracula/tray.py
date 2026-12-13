@@ -38,6 +38,42 @@ _WM_NOTIFY = _WM_APP + 3
 _OPEN, _WAKE, _QUIT = 1001, 1002, 1003
 
 
+TRAY_STATES = ("idle", "listening", "thinking", "acting", "speaking", "attention", "error", "off")
+
+
+def is_mono_tray_preferred() -> bool:
+    """Use white mono tray icons on GNOME/Unity panels, colour elsewhere (C4.7)."""
+    if not _IS_LINUX:
+        return False
+    desktop = (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower()
+    return any(tok in desktop for tok in ("gnome", "unity", "pantheon", "budgie"))
+
+
+def tray_icon_path(state: str = "idle", *, mono: bool | None = None, size: int = 32) -> Path:
+    """Resolve the supplied tray PNG asset for `state` (`design/tray/tray_<state>[_mono]_<size>.png`)."""
+    clean_state = state if state in TRAY_STATES else ("attention" if state in ("awaiting_approval", "handoff") else "idle")
+    use_mono = is_mono_tray_preferred() if mono is None else bool(mono)
+    suffix = "_mono" if use_mono else ""
+    valid_size = min((16, 22, 24, 32, 48, 64), key=lambda s: abs(s - size))
+    candidate = ROOT / "design" / "tray" / f"tray_{clean_state}{suffix}_{valid_size}.png"
+    if candidate.is_file():
+        return candidate
+    return ROOT / "packaging" / "icons" / "dracula_icon_64.png"
+
+
+def effective_tray_state(raw_state: str, *, mic_active: bool) -> str:
+    """Guarantee the tray `listening` icon matches real microphone state (Design Guide Rule #2)."""
+    if raw_state == "listening" and not mic_active:
+        return "idle"
+    if raw_state in TRAY_STATES:
+        return raw_state
+    if raw_state in ("awaiting_approval", "handoff"):
+        return "attention"
+    if raw_state == "hidden":
+        return "idle"
+    return "idle"
+
+
 def summon_running_copy() -> bool:
     """Ask a copy of Dracula that is already running to show its window. True if one was found."""
     if not AVAILABLE:
@@ -137,6 +173,8 @@ class Tray:
         self._hwnd = 0
         self._icon = 0
         self._tip = ""
+        self._tray_state = "idle"
+        self._mic_active = False
         self._pending: tuple[str, str] | None = None
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, name="dracula-tray", daemon=True)
@@ -151,16 +189,27 @@ class Tray:
         self._ready.wait(5)
         return self.active
 
-    def _start_linux(self) -> bool:
-        try:
-            import pystray  # type: ignore[import-not-found]
-            from PIL import Image, ImageDraw
-        except ImportError:
-            return False
+    def _load_linux_image(self, state: str = "idle"):
+        from PIL import Image, ImageDraw
 
+        path = tray_icon_path(state, mono=is_mono_tray_preferred(), size=64)
+        if path.is_file():
+            try:
+                return Image.open(path).convert("RGBA")
+            except OSError:
+                pass
         image = Image.new("RGBA", (64, 64), (10, 14, 20, 255))
         draw = ImageDraw.Draw(image)
         draw.ellipse((6, 6, 57, 57), outline=(255, 255, 255, 255), width=4)
+        return image
+
+    def _start_linux(self) -> bool:
+        try:
+            import pystray  # type: ignore[import-not-found]
+        except ImportError:
+            return False
+
+        image = self._load_linux_image(self._tray_state)
 
         def _toggle_wake(_icon: object, _item: object) -> None:
             _, wake_on = self._status()
@@ -176,6 +225,20 @@ class Tray:
         self._thread.start()
         self.active = True
         return True
+
+    def set_state(self, state: str, *, mic_active: bool = False) -> str:
+        """Update tray state/icon using the `design/tray/` indicator set (C4.7)."""
+        resolved = effective_tray_state(state, mic_active=mic_active)
+        self._mic_active = bool(mic_active)
+        if resolved == self._tray_state:
+            return resolved
+        self._tray_state = resolved
+        if _IS_LINUX and self._icon:
+            try:
+                self._icon.icon = self._load_linux_image(resolved)
+            except Exception:
+                pass
+        return resolved
 
     def stop(self) -> None:
         if _IS_LINUX and self._icon:

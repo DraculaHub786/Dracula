@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.dracula.assistant</id>
+  <name>Dracula</name>
+  <summary>Voice-first safety-bounded desktop assistant</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Dracula is a voice-first desktop assistant for Windows and Linux with code-enforced
+      Task Contracts, bilingual English/Hindi/Hinglish understanding, an always-on-top status orb,
+      and isolated optional web/desktop specialists.
+    </p>
+  </description>
+  <launchable type="desktop-id">dracula.desktop</launchable>
+  <icon type="stock">dracula</icon>
+  <categories>
+    <category>Utility</category>
+    <category>Accessibility</category>
+  </categories>
+</component>
