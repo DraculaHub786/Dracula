@@ -7,7 +7,7 @@ Next action: Phase C2 (`C2.1` Process supervision split & `supervisor.py`) — i
 | Phase | Scope | State | Evidence | Windows | Linux |
 |---|---|---|---|---|---|
 | C0 | Stabilization, deps, packaging & audit prep (`C0.1`–`C0.10`) | verified (local) | `pyproject.toml` + `uv.lock`, `gen_requirements.py --check`, `check_no_jarvis.py`, JSON logging, X11 hotkey validation, specialist PID isolation (`b0b0bf3`); Windows/macOS CI green on `6a8a0cb`; Linux CI failures (`851c7f1`) set aside until C6 | passed | unit-tested (CI red) |
-| C1 | Rebrand (`jarvis` → `dracula`), `core/` flatten & data migration (`C1.1`–`C1.6`) | verified (Windows) | Flattened `src/dracula/core/` (`29ffb5d`), `DRACULA_*` env + `dracula.db`/keyring migration (`c238890`), Dracula SVG/ICO/PNG & `#050505`/`#D4142E` HUD theme, `check_no_jarvis.py --strict` (`0` non-shim hits, `22` shims), archived legacy docs (`docs/archive/`, `docs/ledger/legacy_stages.md`), Python `1895 passed, 12 skipped, 12 deselected`, HUD `25 passed` + Vite build, Ruff clean, `dracula --doctor` `16 passed, 1 warning, 0 failed` | passed | not run |
+| C1 | Rebrand (`jarvis` → `dracula`), `core/` flatten & data migration (`C1.1`–`C1.6`) | verified (Windows) | Flattened `src/dracula/core/` (`29ffb5d`), `DRACULA_*` env + `dracula.db`/keyring migration (`c238890`), Dracula SVG/ICO/PNG & `#050505`/`#D4142E` HUD theme, `check_no_jarvis.py --strict` (`0` non-shim hits, `22` shims), archived legacy planning docs (`docs/archive/`), full T0–T10 ledger retained in `STATUS.md`, Python `1895 passed, 12 skipped, 12 deselected`, HUD `25 passed` + Vite build, Ruff clean, `dracula --doctor` `16 passed, 1 warning, 0 failed` | passed | not run |
 | C2 | Crash resistance, supervisor, `TaskSupervisor`, SQLite migrations & chaos suite | not started | — | — | — |
 | C3 | LLM router hardening, Gemini SDK adapter, circuit breaker, model discovery | not started | — | — | — |
 | C4 | Always-on-top Orb (Win32 layered / Linux GTK3), 6 orb states, cards & tray | not started | — | — | — |
@@ -36,7 +36,7 @@ Next action: Phase C2 (`C2.1` Process supervision split & `supervisor.py`) — i
 
 ## Verified Facts About Libraries
 
-Full table preserved in [docs/ledger/legacy_stages.md](docs/ledger/legacy_stages.md).
+See the `Verified facts about libraries` section inside **Full Historical Build Ledger (T0–T10 & Integrations)** below.
 
 ---
 
