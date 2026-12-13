@@ -131,7 +131,7 @@ is noted in prose and must be confirmed from the package source before release
 
 | Package | Status | Note |
 |---|---|---|
-| `PySide6` | **not installed** | Required by the orb (Stage 4) and the tray port (T6.5). Licence is **LGPL-3.0 / commercial**; dynamic linking only, Qt sources unmodified. Added as a pinned dependency when Stage 4 starts, with a DEC entry. |
+| `PySide6` | **not installed / superseded** | Originally drafted for the Stage 4 orb (`SPEC §30`); superseded by **DEC-018** (pure Pillow analytic orb + native Win32 `UpdateLayeredWindow` / GTK3 overlay) so no Qt dependency is shipped. |
 | `rapidfuzz` | **not installed** | SPEC §30 names it for fuzzy alias resolution, but nothing in the current tree imports it. It becomes a dependency at T2.3 or T9.1, whichever first needs fuzzy matching, with a DEC entry recording why `difflib` from the standard library is insufficient. Until then it is an unfulfilled part of the specification, not a hidden dependency. |
 | `piper` | not installed | Voice registry entry for en/hi TTS. Each voice's licence is checked before bundling and recorded here when chosen. |
 
@@ -153,7 +153,7 @@ bundled fonts (`@fontsource/*`), which are SIL Open Font License 1.1.
 
 ## 5. Outstanding work on this file
 
-- **T10.7 completed (2026-12-12):** every dependency licence above is verified against its installed `dist-info` metadata / `LICENSE` file; `01` remains rejected under AGPL (`DEC-012`); `edge-tts` and `python-telegram-bot` remain optional/dynamic LGPL-3.0 only.
+- **T10.7 / C8.1 completed (2026-12-13):** `scripts/licence_audit.py --check` audits all `[project].dependencies` in `pyproject.toml` via `importlib.metadata`; `01` remains rejected under AGPL (`DEC-012`); `edge-tts` and `python-telegram-bot` remain dynamic LGPL-3.0 only.
 - **T0.3** opens the upstream JARVIS licence issue; the link is recorded in
   `STATUS.md`.
 
@@ -163,7 +163,7 @@ bundled fonts (`@fontsource/*`), which are SIL Open Font License 1.1.
 
 | Project | Licence | Integration Status | Location / Notes |
 |---|---|---|---|
-| `browser-use` (`1.0.12`) | MIT | Optional isolated worker only (`.venv-browser-use`, `DEC-013`); not installed in core `pyproject.toml` | `src/dracula/dracula/integrations/{browser_use.py,workers/browser_use_worker.py}` |
-| `UFO` / `UFO²` | MIT | Optional Windows-only isolated worker (`.venv-ufo2` + `external/UFO`, `DEC-014`); not installed in core `pyproject.toml` | `src/dracula/dracula/integrations/{ufo2.py,workers/ufo2_worker.py}` |
+| `browser-use` (`1.0.12`) | MIT | Optional isolated worker only (`.venv-browser-use`, `DEC-013`); not installed in core `pyproject.toml` | `src/dracula/core/integrations/{browser_use.py,workers/browser_use_worker.py}` |
+| `UFO` / `UFO²` | MIT | Optional Windows-only isolated worker (`.venv-ufo2` + `external/UFO`, `DEC-014`); not installed in core `pyproject.toml` | `src/dracula/core/integrations/{ufo2.py,workers/ufo2_worker.py}` |
 | `ULTRON-main` | Reference archive | Design reference only (`strip_declaration_meta`, URL trailing punctuation); zero external runtime dependency | `src/dracula/tools/registry.py`, `src/dracula/policy.py` |
 | `01` (`0.0.14`) | **AGPL** | **Rejected (`DEC-012`)**; zero code copied or imported | Evaluated in `docs/DECISIONS.md` |

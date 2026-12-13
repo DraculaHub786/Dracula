@@ -19,12 +19,15 @@ data/
 *.db
 *.db-shm
 *.db-wal
+*.sqlite
+*.sqlite3
 .cache/
 
 # Secrets and env
 .env
 .env.*
 !.env.example
+vault.enc
 *.key
 *.pem
 *.p12

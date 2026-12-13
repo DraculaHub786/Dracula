@@ -58,10 +58,6 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def _parse_dt(s: str) -> datetime:
-    return datetime.fromisoformat(s)
-
-
 def _parse_schedule(schedule: str, from_time: datetime | None = None) -> datetime | None:
     """Parse simple schedule strings: 'in 5m', 'in 2h', 'at 09:00', 'every 30m', 'daily 09:00', cron-ish."""
     now = from_time or datetime.now(UTC)
