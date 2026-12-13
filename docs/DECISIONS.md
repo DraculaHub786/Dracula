@@ -362,3 +362,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Open packaging format choice in `02_IMPLEMENTATION_PLAN.md` C6.5.
 
 **Revisit if:** Linux desktop portals expose full AT-SPI2 accessibility trees and background shortcut bindings uniformly across GNOME, KDE, and wlroots.
+
+
+---
+
+## DEC-021 2026-12-13 Manual verified releases only; no silent background auto-updater (Phase C9.3)
+
+**Decision:** Dracula distributes desktop builds strictly as explicit user-triggered archives (`packaging/build_windows.ps1` -> signed zip, `packaging/build_linux.sh` -> `.tar.gz` / `AppImage` + optional GPG `.asc` signature) and clean local removal (`scripts/uninstall.py`), without an unverified background self-updating downloader or `pip`/shell auto-exec loop.
+
+**Reason:** Automatically downloading and replacing executables at runtime widens the attack surface, violates Dracula's `ALWAYS_CONFIRM` (`install`) safety boundary, and would redistribute upstream JARVIS code while `T0.3` / `DEC-002` (upstream `LICENSE`) remains open. Signed releases + deterministic installers ensure every update requires explicit user consent and verification.
+
+**Replaces:** Undecided updater choice in `02_IMPLEMENTATION_PLAN.md` C9.3.
+
+**Revisit if:** Upstream publishes an explicit MIT `LICENSE` file and release artifacts have an authenticated signing channel (Sparkle / MSIX / PGP-signed AppImageUpdate).

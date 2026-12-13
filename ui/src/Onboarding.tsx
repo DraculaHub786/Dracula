@@ -8,8 +8,14 @@ import { Scramble } from './Hud';
 
 const patch = (p: Record<string, unknown>) => send({ type: 'settings.set', patch: p });
 
-const STEPS = ['welcome', 'name', 'privacy', 'provider', 'browser', 'theme', 'ready'] as const;
+const STEPS = ['welcome', 'name', 'privacy', 'provider', 'voice', 'browser', 'theme', 'ready'] as const;
 type Step = typeof STEPS[number];
+
+const LANGUAGES: { id: string; name: string; help: string }[] = [
+  { id: 'auto', name: 'Auto (EN / HI / Hinglish)', help: 'Detects English, Hindi, or mixed Hinglish per utterance.' },
+  { id: 'en', name: 'English', help: 'Optimises recognition and spoken replies for English.' },
+  { id: 'hi', name: 'Hindi / हिन्दी', help: 'Optimises bilingual Hindi and Devanagari matching (real-room corpus beta).' },
+];
 
 const PRIVACY: { id: PrivacyMode; name: string; help: string }[] = [
   { id: 'local', name: 'Local only', help: 'Everything stays on this machine. Cloud providers are blocked.' },
@@ -46,7 +52,7 @@ function WelcomeStep({ onNext }: { onNext: () => void }) {
       <h1 className="ob-title"><Scramble text={name} /></h1>
       <p className="ob-subtitle">Desktop Intelligence</p>
       <p className="ob-desc">
-        Your personal AI assistant with 8 LLM providers, voice control,
+        Your personal AI assistant with 9 LLM providers, voice control,
         a cinematic heads-up display, and browser control on your terms.
       </p>
       <button className="ob-cta" onClick={onNext}>
@@ -78,7 +84,7 @@ function NameStep({ onNext }: { onNext: () => void }) {
 
 function PrivacyStep({ onNext }: { onNext: () => void }) {
   const current = useHud((s) => s.settings?.privacy_mode ?? 'hybrid');
-  const name = useHud((s) => s.settings?.assistant_name) || 'J.A.R.V.I.S';
+  const name = useHud((s) => s.settings?.assistant_name) || 'Dracula';
   const shortName = name.replace(/\./g, '');
   const [selected, setSelected] = useState<PrivacyMode>(current);
   const commit = () => { patch({ privacy_mode: selected }); onNext(); };
@@ -182,6 +188,53 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
   );
 }
 
+function VoiceLanguageStep({ onNext }: { onNext: () => void }) {
+  const current = useHud((s) => s.settings?.voice?.language ?? 'auto');
+  const wake = useHud((s) => s.integrations?.wake);
+  const [selected, setSelected] = useState<string>(current);
+  const [previewState, setPreviewState] = useState<'idle' | 'listening' | 'acting' | 'awaiting_approval'>('listening');
+  const commit = () => {
+    patch({ voice: { language: selected } });
+    onNext();
+  };
+  return (
+    <div className="ob-step ob-step--slide">
+      <h2 className="ob-step-title">Language, Mic &amp; Orb</h2>
+      <p className="ob-step-desc">
+        Choose your primary language and preview how the corner orb signals mic listening, work, and approvals.
+      </p>
+      <div className="ob-cards">
+        {LANGUAGES.map((lang) => (
+          <button key={lang.id} className={`ob-card${selected === lang.id ? ' is-selected' : ''}`}
+            onClick={() => setSelected(lang.id)}>
+            <h3>{lang.name}</h3>
+            <p>{lang.help}</p>
+            {selected === lang.id && <Check className="ob-card__check" size={18} />}
+          </button>
+        ))}
+      </div>
+      <div className="ob-provider-section">
+        <p className="ob-key-hint">
+          Mic / Wake status: <strong>{wake?.state ?? 'ready'}</strong> ({wake?.device || 'system default'})
+          {' · '}Orb state preview: <strong>{previewState}</strong>
+        </p>
+        <div className="ob-cards">
+          {(['idle', 'listening', 'acting', 'awaiting_approval'] as const).map((st) => (
+            <button key={st} type="button" className={`btn${previewState === st ? ' btn--primary' : ''}`}
+              onClick={() => setPreviewState(st)}>
+              {st}
+            </button>
+          ))}
+          <button type="button" className="btn" onClick={() => send({ type: 'wake.calibrate' })}>
+            Test Microphone
+          </button>
+        </div>
+      </div>
+      <button className="ob-cta" onClick={commit}>Continue <ChevronRight size={18} /></button>
+    </div>
+  );
+}
+
 function ThemeStep({ onNext }: { onNext: () => void }) {
   const current = useHud((s) => s.settings?.theme ?? 'dracula');
   const [selected, setSelected] = useState<ThemeId>(current);
@@ -267,6 +320,7 @@ export function Onboarding() {
         {step === 'name' && <NameStep onNext={next} />}
         {step === 'privacy' && <PrivacyStep onNext={next} />}
         {step === 'provider' && <ProviderStep onNext={next} />}
+        {step === 'voice' && <VoiceLanguageStep onNext={next} />}
         {step === 'browser' && <BrowserStep onNext={next} />}
         {step === 'theme' && <ThemeStep onNext={next} />}
         {step === 'ready' && <ReadyStep onFinish={finish} />}

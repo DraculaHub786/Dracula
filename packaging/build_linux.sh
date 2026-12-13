@@ -18,4 +18,21 @@ else
     echo "Skipping GPG signature (set DRACULA_GPG_KEY to sign)."
 fi
 
+if command -v appimagetool >/dev/null 2>&1; then
+    APPDIR="dist/Dracula.AppDir"
+    rm -rf "$APPDIR"
+    mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+    cp -a dist/dracula/* "$APPDIR/usr/bin/"
+    cp packaging/dracula.desktop "$APPDIR/dracula.desktop"
+    cp packaging/icons/dracula_256.png "$APPDIR/dracula.png"
+    cp packaging/icons/dracula_256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/dracula.png"
+    printf '#!/bin/sh\nexec "$(dirname "$0")/usr/bin/dracula" "$@"\n' > "$APPDIR/AppRun"
+    chmod +x "$APPDIR/AppRun"
+    APPIMAGE="dist/releases/Dracula-x86_64.AppImage"
+    ARCH=x86_64 appimagetool "$APPDIR" "$APPIMAGE"
+    echo "Built AppImage: $APPIMAGE"
+else
+    echo "appimagetool not found; produced tarball only (install appimagetool for AppImage output per DEC-020)."
+fi
+
 echo "Built archive: $TARBALL"

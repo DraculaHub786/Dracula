@@ -50,8 +50,9 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | C6 | Linux Parity, Systemd Unit & AppImage (`DEC-020`) | **Verified** (automated + CI config; real X11/Wayland human open) | Non-mutating `scripts/linux_setup.sh`, `scripts/install_linux.py` (`dracula.service` systemd user unit + XDG autostart + hicolor icons), `shell.py` browser HUD fallback on Linux, `doctor._clipboard()` Xvfb WARN fix, `.github/workflows/ci.yml` 24-bit Xvfb + Linux apt deps, `docs/LINUX.md`, `DEC-020` (AppImage) |
 | C7 | Safe Capabilities, Unified Timers (`D-06`), Verifier Stop & Tool Audit | **Verified** (Windows) | SSRF-guarded `web_search`/`web_fetch`, unified SQLite `TimerManager` (`D-06`) across restarts, confirm-gated `calendar_create`, local `email_draft` vs send-word-gated `email_send`, multi-step `acting n/N` + verifier-failure stop, complete 237-tool safety audit (`docs/TOOLS.md`; 50 offered, 3 restricted) |
 | C8 | Security Re-Audit, Licence/Secret Scans & Expanded Fuzzing | **Verified** (Windows) | Dynamic `pyproject.toml` `licence_audit.py --check`, `scripts/security_scan.py` (0 secrets, clean `.gitignore`/history, `DEC-017`), `npm audit --omit=dev` (0 vulns), CI security gate, updated `SECURITY_CHECKLIST.md` (C2–C7 boundaries), dead-code trim (`scheduler.py`), 320-case Args/SSRF/Gemini-SSE fuzz suite |
+| C9 | Final Polish, Onboarding Flow, `DEC-021` & Release Ledger | **Verified** (Windows) | Guided 8-step HUD onboarding (including language/`Test Microphone`/orb state preview), `build_linux.sh` optional `appimagetool` AppImage step, verified `scripts/uninstall.py`, `DEC-021` (signed manual releases only), final `README.md` & `STATUS.md` truthfulness sweep |
 
-**Latest verification:** tracked in [STATUS.md](STATUS.md) — Python `2014 passed, 13 skipped, 12 deselected` (including `tests/chaos/`, `tests/providers/contract/`, `tests/dracula/test_phase_c4.py`..`test_phase_c8.py`), HUD `25 passed` + Vite build clean, Ruff clean, `check_no_jarvis.py --strict` clean, `licence_audit.py --check` & `security_scan.py` clean, live Gemini v1beta model discovery + tool call + `audio/wav` STT verified, and `uv run --locked dracula --doctor` (`17 passed, 1 warning, 0 failed`; `50` offered tools, `237` registered; Chrome extension not yet loaded locally). Local archive extraction (`scripts/setup_local_specialists.py --extract-only`), `.env.example`/`.env` loader, and `requirements*.txt` manifests are in place; T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host/CI result pending push, 60-min chaos soak, clean VM install, `.venv-browser-use`/`.venv-ufo2` live runs, and human orb/login/2h speech checks remain manual/optional).
+**Latest verification:** tracked in [STATUS.md](STATUS.md) — Python `2017 passed, 13 skipped, 12 deselected` (including `tests/chaos/`, `tests/providers/contract/`, `tests/dracula/test_phase_c4.py`..`test_phase_c9.py`), HUD `25 passed` + Vite build clean, Ruff clean, `check_no_jarvis.py --strict` clean, `gen_requirements.py --check` clean, `licence_audit.py --check` & `security_scan.py` clean, live Gemini v1beta model discovery + tool call + `audio/wav` STT verified, and `uv run --locked dracula --doctor` (`17 passed, 1 warning, 0 failed`; `50` offered tools, `237` registered; Chrome extension not yet loaded locally). Local archive extraction (`scripts/setup_local_specialists.py --extract-only`), `.env.example`/`.env` loader, and `requirements*.txt` manifests are in place; T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host/CI result pending push, 60-min chaos soak, clean VM install, `.venv-browser-use`/`.venv-ufo2` live runs, and human orb/login/2h speech checks remain manual/optional).
 
 ## Branding & Surface
 
@@ -61,7 +62,7 @@ Dracula uses an Obsidian & Crimson HUD theme (`#050505` obsidian void, `#EDEDED`
 
 ### First-Run Onboarding
 
-New installs launch a 6-step guided wizard: welcome screen with animated core visual, name your assistant (any name you like), choose a privacy mode, connect an LLM provider (paste a cloud API key or start a local server), pick a theme, and launch. The entire setup takes about 30 seconds and stores everything locally.
+New installs launch a guided onboarding wizard in the HUD without terminal setup: welcome screen, name your assistant (default Dracula), choose a privacy mode (`Local only`, `Hybrid`, or `Cloud`), connect a provider (paste a single API key such as Gemini or select a local server), choose speech language (`Auto`/`English`/`Hindi`), test microphone/orb state previews, optionally pair Chrome, pick a theme, and launch.
 
 ### Configurable Assistant Name
 
@@ -448,7 +449,7 @@ Dracula/
 |   |-- gateway.py        # Hub class, WebSocket server, lifecycle
 |   |-- orchestrator.py   # Agent loop, specialist routing, contract gate, kill switch
 |   |-- providers/        # LLM provider implementations
-|   |-- tools/            # 38 allowlisted tools (232 registered across modules)
+|   |-- tools/            # 50 allowlisted tools (237 registered across 66 modules)
 |   |-- host/             # Operating-system layer (Windows, Linux, macOS)
 |   |-- doctor.py         # `dracula --doctor` self-check
 |   |-- policy.py         # Tier enforcement, taint tracking
@@ -482,6 +483,16 @@ Dracula/
 
 This is a personal project, but contributions are welcome. Please open an issue first to discuss what you would like to change.
 
+## Honest Limits & Open Gates
+
+- **Hindi & regional languages:** English commands meet the Stage 2 accuracy gate; Hindi end-to-end real-room STT accuracy (`T7.2`) remains open pending real human kitchen/room recordings, and Marathi/Bhojpuri packs carry `status: beta` awaiting native speaker review (`T2.6`).
+- **Linux Wayland:** Linux X11 is supported; Wayland runs in degraded mode (no global hotkeys, no synthetic input injection, no always-on-top guarantee — use CLI triggers `dracula push-to-talk` / `dracula kill` instead).
+- **Windows UAC / Secure Desktop:** Dracula cannot read or click elevated UAC prompts or secure-desktop screens and never attempts to bypass them.
+- **Updates (`DEC-021`):** Builds distribute strictly via manual signed/checksummed release archives (`packaging/build_windows.ps1`, `packaging/build_linux.sh`, clean removal via `scripts/uninstall.py`) with no silent background auto-updater.
+- **Human/VM checks open:** `T4.5` live orb visual inspection, `T5.5`/`T5.9` live Chrome Google/Kimi login handoff, `T7.1`–`T7.3` physical PTT/2h audio corpus, live Linux X11/Wayland desktop walkthrough, 60-minute chaos soak, and `T10.5` fresh VM install.
+
 ## License
+
+Personal use only while upstream `ankitjha67/JARVIS` has no committed `LICENSE` file (`T0.3`, `DEC-002`; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Runtime dependencies audited clean via `scripts/licence_audit.py --check`.
 
 MIT
