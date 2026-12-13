@@ -15,6 +15,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from .core.task_supervisor import spawn_tracked
+
 log = logging.getLogger(__name__)
 
 Handler = Callable[[str, str], Awaitable[str]]
@@ -113,7 +115,7 @@ class TelegramBot:
 
         await self._app.initialize()
         await self._app.start()
-        self._task = asyncio.create_task(self._poll())
+        self._task = spawn_tracked(self._poll(), name="telegram:poll")
         log.info("Telegram bot started (polling)")
 
     async def _poll(self) -> None:

@@ -166,6 +166,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "mcp_servers": {},  # name -> {"command", "args", "env"} or {"url", "headers"}
     "specialists": {},  # engine -> bool override for optional specialist workers
     "custom_providers": {},  # id -> {"label": str, "base_url": str, "needs_key": bool}
+    "advanced": {"self_repair": False},  # C2.10: LLM source repair gated off by default
 }
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")

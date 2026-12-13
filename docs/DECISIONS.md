@@ -311,3 +311,15 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Manual edits to `requirements.txt`, excluding Linux from `[tool.uv] environments`, and hardcoded `__version__`.
 
 **Revisit if:** Phase `C5.1` replaces `openwakeword` with a cross-platform Python 3.12 wake engine or PyPI publishes `cp312` `tflite-runtime` wheels.
+
+---
+
+## DEC-017 2026-12-13 Disable LLM source-code self-repair by default (Phase C2.10)
+
+**Decision:** Keep `FaultLog`, `FaultHandler`, and `Healer.recover` / `recover_all` service watchdogs active, and gate `selfheal.propose` / `selfheal.apply` behind `settings.advanced.self_repair = false` (`config.DEFAULT_SETTINGS`) ahead of eventual removal once supervisor + chaos resilience stabilizes.
+
+**Reason:** Having an LLM generate patches against the running application's own Python source is an unnecessary self-modification surface and is not a substitute for process supervision, `TaskSupervisor`, and bounded recovery.
+
+**Replaces:** Unconditional `selfheal.propose` / `apply` dispatch on `gateway.py` HUD requests.
+
+**Revisit if:** Never re-enabled automatically; `selfheal` LLM patching will be deleted once C2.1–C2.7 chaos soak metrics are confirmed.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import platform
@@ -16,7 +17,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import host, secrets, tools
+from . import host, secrets, speech, tools
 from .config import APPROVAL_TIMEOUT_S, HISTORY_WINDOW, TOOL_TIMEOUT_S
 from .core import nlu
 from .core.caps import DEFAULT_MAX_TOKENS, DEFAULT_MAX_WALL_S, RunBudget
@@ -32,6 +33,7 @@ from .core.integrations import (
     classify_route,
     dispatch_specialist,
 )
+from .core.task_supervisor import spawn_tracked
 from .errors import NeedsUser
 from .outcome_verify import OutcomeVerifier
 from .policy import Tier, canonical, decide, is_sensitive_path
@@ -184,10 +186,11 @@ class Orchestrator:
                                       code="busy"))
             return
         run = Run(uuid.uuid4().hex[:12], await self.conversation_id())
-        self._task = asyncio.create_task(self._run_guarded(run, text))
+        self._task = spawn_tracked(self._run_guarded(run, text), name=f"run:{run.id}")
 
     async def cancel(self, reason: str = "Cancelled.") -> bool:
-        """Kill switch (SEC-8): deny pending approvals, cancel the run and any specialist worker."""
+        """Kill switch (SEC-8 / C2.9): stop speech immediately, deny approvals, cancel run & workers."""
+        speech.stop()
         for pending in list(self._pending.values()):
             if not pending.future.done():
                 pending.future.set_result(("deny", False))
@@ -256,7 +259,7 @@ class Orchestrator:
             if self.state == "error" and not self.busy:
                 await self._set_state("idle")
 
-        self._recover_task = asyncio.create_task(recover())
+        self._recover_task = spawn_tracked(recover(), name="orchestrator:error-recover")
 
     def _system_prompt(self, user_text: str = "", run: Run | None = None) -> str:
         now = datetime.now().astimezone()
@@ -506,7 +509,7 @@ class Orchestrator:
                 if cap_reason:
                     await self._broadcast(msg("notice", level="warn", message=cap_reason))
                     return
-                result = await self._execute(run, call)
+                result = await self._execute(run, call, step=step)
                 messages.append(result)
                 await self._db(self.store.add_message, run.conversation_id, result)
 
@@ -542,7 +545,7 @@ class Orchestrator:
         return {"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": is_error,
                 "content": json.dumps(payload, default=str, ensure_ascii=False)}
 
-    async def _execute(self, run: Run, call: ToolCall) -> dict[str, Any]:
+    async def _execute(self, run: Run, call: ToolCall, *, step: int = 0) -> dict[str, Any]:
         tool = tools.resolve(call.name, granted=self._granted_tools(run))
         if tool is None:
             return self._tool_message(call, {"error": f"Unknown tool {call.name}."}, is_error=True)
@@ -634,16 +637,28 @@ class Orchestrator:
 
         await self._set_state("acting", summary)
         started = time.perf_counter()
+        args_hash = hashlib.sha256(json.dumps(safe_args, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        non_idempotent = frozenset({"send", "send_external", "submit", "file_delete", "spend", "install", "auth_grant", "shell", "process_kill"})
+        idempotent = not (tool.effects & non_idempotent)
+        journal_id = await self._db(
+            self.store.journal_begin,
+            run_id=run.id, step=step, tool=tool.name, args_hash=args_hash, idempotent=idempotent, summary=summary,
+        )
+        journal_state = "failed"
         try:
-            budget = TOOL_TIMEOUT_S + (getattr(args, "timeout_s", 0) or 0)
+            extra_timeout = getattr(args, "timeout_s", None)
+            base_timeout = float(getattr(tool, "timeout_s", 30.0) or TOOL_TIMEOUT_S)
+            budget = float(extra_timeout) if extra_timeout else base_timeout
             result = await run_bounded(tool.handler(args), budget)
             status, error = "ok", None
+            journal_state = "completed"
         except NeedsUser as exc:
             # T4.1: a step only the person can take. Not a failure and not a fault - the `handoff`
             # state stays until they act, because the work genuinely cannot continue without them.
             # Raised after the tool was allowed, so this is the assistant correctly declining part of
             # a task it was permitted to do, which is exactly the case that needs telling.
             result, status, error = None, "error", str(exc)
+            journal_state = "completed"
             await self._broadcast(msg("state", state="handoff", detail=str(exc)[:200]))
         except tools.ToolError as exc:
             result, status, error = None, "error", str(exc)
@@ -652,6 +667,8 @@ class Orchestrator:
             # keeps the kill switch honest (T1.6).
             result, status, error = None, "error", "The tool timed out."
         except asyncio.CancelledError:
+            journal_state = "cancelled"
+            await self._db(self.store.journal_finish, journal_id, journal_state)
             await self._db(self.store.add_audit, **audit, tier=int(tier), decision="allow", decided_by=decided_by,
                            status="cancelled", duration_ms=int((time.perf_counter() - started) * 1000))
             await self._broadcast(msg("tool.end", call_id=call.id, status="cancelled", duration_ms=0, error="Cancelled."))
@@ -659,6 +676,7 @@ class Orchestrator:
         except Exception as exc:
             log.exception("tool %s crashed", tool.name)
             result, status, error = None, "error", f"The tool failed unexpectedly ({type(exc).__name__})."
+        await self._db(self.store.journal_finish, journal_id, journal_state)
         duration = int((time.perf_counter() - started) * 1000)
 
         await self._db(self.store.add_audit, **audit, tier=int(tier), decision="allow", decided_by=decided_by,

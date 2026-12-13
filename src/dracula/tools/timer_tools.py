@@ -9,12 +9,14 @@ from typing import Any
 
 from pydantic import Field
 
+from ..core.task_supervisor import spawn_tracked
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
 log = logging.getLogger(__name__)
 
 _timers: dict[str, dict[str, Any]] = {}
+_timer_tasks: dict[str, asyncio.Task[Any]] = {}
 _next_id = 1
 
 
@@ -72,7 +74,11 @@ async def timer_set(a: TimerSetArgs) -> dict:
         except Exception:
             log.debug("timer notification failed", exc_info=True)
 
-    asyncio.create_task(_countdown())
+    _timer_tasks[tid] = spawn_tracked(
+        _countdown(),
+        name=f"timer:{tid}",
+        on_done=lambda _: _timer_tasks.pop(tid, None),
+    )
     return {"timer_id": tid, "label": a.label, "duration_s": secs,
             "message": f"Timer set for {a.duration}. I'll notify you when it's done."}
 

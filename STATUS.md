@@ -1,6 +1,6 @@
 # Status
 
-Next action: Phase C2 (`C2.1` Process supervision split & `supervisor.py`) — implement C2.1–C2.13 from `docs/plan/completion/02_IMPLEMENTATION_PLAN.md`.
+Next action: Phase C3 (`C3.1`–`C3.10` Dynamic model discovery, `gemini_native.py`, circuit breaker router, capability ladder, injection corpus, local model contract, encrypted secrets fallback).
 
 ## Completion Plan Progress (`docs/plan/completion/02_IMPLEMENTATION_PLAN.md`)
 
@@ -8,7 +8,7 @@ Next action: Phase C2 (`C2.1` Process supervision split & `supervisor.py`) — i
 |---|---|---|---|---|---|
 | C0 | Stabilization, deps, packaging & audit prep (`C0.1`–`C0.10`) | verified (local) | `pyproject.toml` + `uv.lock`, `gen_requirements.py --check`, `check_no_jarvis.py`, JSON logging, X11 hotkey validation, specialist PID isolation (`b0b0bf3`); Windows/macOS CI green on `6a8a0cb`; Linux CI failures (`851c7f1`) set aside until C6 | passed | unit-tested (CI red) |
 | C1 | Rebrand (`jarvis` → `dracula`), `core/` flatten & data migration (`C1.1`–`C1.6`) | verified (Windows) | Flattened `src/dracula/core/` (`29ffb5d`), `DRACULA_*` env + `dracula.db`/keyring migration (`c238890`), Dracula SVG/ICO/PNG & `#050505`/`#D4142E` HUD theme, `check_no_jarvis.py --strict` (`0` non-shim hits, `22` shims), archived legacy planning docs (`docs/archive/`), full T0–T10 ledger retained in `STATUS.md`, Python `1895 passed, 12 skipped, 12 deselected`, HUD `25 passed` + Vite build, Ruff clean, `dracula --doctor` `16 passed, 1 warning, 0 failed` | passed | not run |
-| C2 | Crash resistance, supervisor, `TaskSupervisor`, SQLite migrations & chaos suite | not started | — | — | — |
+| C2 | Crash resistance, supervisor, `TaskSupervisor`, SQLite migrations & chaos suite | verified (chaos suite; 60m soak open) | Stdlib `supervisor.py` (Job Object / `prctl`, HTTP + JSON pipe health, backoff, `CrashLoopBreaker` safe mode), `core/instance.py`, `crash.py`, `TaskSupervisor` (0 bare `create_task` outside `task_supervisor.py`, D-03/D-05 fixed), `Healer.recover_all` watchdogs, `store.py` (`user_version=2`, `run_journal`, `VACUUM INTO` backups, corruption restore), `core/atomic.py`, `speech.stop()` <=200ms kill switch, `DEC-017` (`advanced.self_repair=false`), `doctor.boot_check` + `--bundle`, `tests/dracula/test_phase_c2.py` & `tests/chaos/test_chaos_suite.py` (a–j); Python `1910 passed, 12 skipped, 12 deselected`, Ruff clean | passed | not run |
 | C3 | LLM router hardening, Gemini SDK adapter, circuit breaker, model discovery | not started | — | — | — |
 | C4 | Always-on-top Orb (Win32 layered / Linux GTK3), 6 orb states, cards & tray | not started | — | — | — |
 | C5 | Voice pipeline replacement (VAD, multilingual wake, API STT/TTS, barge-in) | not started | — | — | — |

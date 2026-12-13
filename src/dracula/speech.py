@@ -521,12 +521,27 @@ _play_lock = threading.Lock()
 # clip plays and False once it has finished; level is 0..1. Set by the gateway so the HUD can show
 # the reply as sound (T4.1) from the audio that is really playing rather than an invented waveform.
 _play_observer: Callable[[bool, float], None] | None = None
+_stop_playback = threading.Event()
 
 
 def set_play_observer(observer: Callable[[bool, float], None] | None) -> None:
     """Install (or clear, with None) the callback told when speech starts, moves and ends. Thread-safe."""
     global _play_observer
     _play_observer = observer
+
+
+def stop() -> None:
+    """Stop active speech playback immediately (kill switch C2.9)."""
+    from . import host
+
+    _stop_playback.set()
+    host.stop_wav()
+    obs = _play_observer
+    if obs is not None:
+        try:
+            obs(False, 0.0)
+        except Exception:
+            pass
 
 
 def play(wav: bytes) -> None:
@@ -539,6 +554,7 @@ def play(wav: bytes) -> None:
 
     observer = _play_observer
     with _play_lock:
+        _stop_playback.clear()
         levels = _levels_for(wav)
         if observer is not None:
             try:
@@ -547,7 +563,7 @@ def play(wav: bytes) -> None:
                 log.debug("play observer failed on start", exc_info=True)
         if observer is not None and levels:
             _report_during_playback(wav, levels, observer)
-        else:
+        elif not _stop_playback.is_set():
             host.play_wav(wav)
         if observer is not None:
             try:
@@ -575,7 +591,6 @@ def _report_during_playback(wav: bytes, levels: list[float], observer: Callable[
     outcome is an orb that lags its own voice - never audio that does not play.
     """
     import threading as _threading
-    import time
 
     from . import host
 
@@ -591,14 +606,16 @@ def _report_during_playback(wav: bytes, levels: list[float], observer: Callable[
     worker.start()
     step = 1.0 / LEVEL_RATE_HZ
     for level in levels:
-        if finished.is_set():
+        if finished.is_set() or _stop_playback.is_set():
             break
         try:
             observer(True, level)
         except Exception:
             log.debug("play observer failed mid-clip", exc_info=True)
-        time.sleep(step)
-    finished.wait()
+        if _stop_playback.wait(timeout=step):
+            break
+    if not _stop_playback.is_set():
+        finished.wait()
 
 
 def say(text: str, settings: dict[str, Any], fallback: Any, reply_language: str = "") -> None:

@@ -51,6 +51,12 @@ def play_wav(wav: bytes) -> None:
     winsound.PlaySound(wav, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
 
 
+def stop_wav() -> None:
+    import winsound
+
+    winsound.PlaySound(None, winsound.SND_PURGE)
+
+
 def beep(freq: int, ms: int) -> None:
     import winsound
 

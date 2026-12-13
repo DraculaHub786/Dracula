@@ -33,6 +33,7 @@ class Tool:
     sensitive: bool = False  # acts outside the machine or cannot be undone: always needs approval
     raw_schema: dict[str, Any] | None = None  # JSON Schema for tools defined elsewhere (MCP servers)
     effects: frozenset[str] = frozenset()  # what it does to the world; see T1.2
+    timeout_s: float = 30.0  # hard per-tool default timeout (C2.9)
 
     def validate(self, raw: dict[str, Any]) -> Any:
         """Parse model-supplied arguments. Raises pydantic.ValidationError for native tools."""

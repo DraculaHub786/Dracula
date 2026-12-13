@@ -7,15 +7,19 @@ the key-store test deletes its probe entry). Nothing is sent anywhere.
 from __future__ import annotations
 
 import json
+import os
 import platform
+import sqlite3
 import subprocess
 import sys
 import time
+import zipfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from . import __version__, host
-from .config import DATA_DIR, UI_DIST, env_var
+from .config import DATA_DIR, DB_PATH, LOG_PATH, UI_DIST, env_var
 from .errors import ToolError
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
@@ -328,8 +332,91 @@ def run() -> list[dict[str, Any]]:
     return results
 
 
-def main(as_json: bool = False) -> int:
+def boot_check(*, has_provider: bool | None = None) -> dict[str, Any]:
+    """Fast boot-time self-check returning explicit degraded modes (C2.11)."""
+    degraded: list[str] = []
+    checks: dict[str, tuple[str, str]] = {}
+    for name, fn in (("System voices", _voices), ("Microphone", _microphone)):
+        try:
+            st, detail = fn()
+        except Exception as exc:
+            st, detail = WARN, str(exc)
+        checks[name] = (st, detail)
+    if checks["Microphone"][0] in (FAIL, WARN):
+        degraded.append("no_mic")
+    if checks["System voices"][0] in (FAIL, WARN):
+        degraded.append("no_tts")
+    if has_provider is False:
+        degraded.append("no_provider")
+    if host.IS_LINUX and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        degraded.append("no_display")
+    return {"ok": len(degraded) == 0, "degraded_modes": degraded, "checks": checks}
+
+
+def write_bundle(dest: Path | None = None, *, include_slow_doctor: bool = True) -> Path:
+    """Write a redacted diagnostic bundle zip with logs, faults, versions, and audit headers (C2.12)."""
+    from . import secrets
+
+    bundles_dir = DATA_DIR / "bundles"
+    bundles_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    out_path = dest or (bundles_dir / f"dracula-bundle-{stamp}.zip")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    checks = run() if include_slow_doctor else []
+    faults_path = DATA_DIR / "selfheal" / "faults.json"
+    faults_text = secrets.redact(faults_path.read_text(encoding="utf-8", errors="replace")) if faults_path.is_file() else "{}"
+    log_tail = ""
+    if LOG_PATH.is_file():
+        log_tail = secrets.redact(LOG_PATH.read_text(encoding="utf-8", errors="replace")[-200_000:])
+
+    audit_rows: list[dict[str, Any]] = []
+    if DB_PATH.is_file():
+        try:
+            conn = sqlite3.connect(f"file:{DB_PATH.as_posix()}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            try:
+                rows = conn.execute(
+                    "SELECT id, ts, run_id, tool, tier, decision, decided_by, status, duration_ms, error, engine, contract_id "
+                    "FROM audit ORDER BY id DESC LIMIT 50"
+                ).fetchall()
+                audit_rows = [
+                    {**dict(r), "error": secrets.redact(r["error"]) if r["error"] else None}
+                    for r in rows
+                ]
+            finally:
+                conn.close()
+        except sqlite3.DatabaseError:
+            pass
+
+    versions = {
+        "dracula": __version__,
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "os": host.NAME,
+    }
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("versions.json", json.dumps(versions, indent=2))
+        zf.writestr("doctor.json", json.dumps({"dracula": __version__, "os": host.NAME, "checks": checks}, indent=2))
+        zf.writestr("faults.json", faults_text)
+        zf.writestr("logs/dracula.log", log_tail)
+        zf.writestr("audit_summary.json", json.dumps(audit_rows, indent=2, default=str))
+        crash_dir = DATA_DIR / "crash"
+        if crash_dir.is_dir():
+            for crash_file in sorted(crash_dir.glob("fault-*.log"))[-10:]:
+                zf.writestr(
+                    f"crash/{crash_file.name}",
+                    secrets.redact(crash_file.read_text(encoding="utf-8", errors="replace")[-100_000:]),
+                )
+    return out_path
+
+
+def main(as_json: bool = False, *, bundle: bool = False) -> int:
     """Print the report. Exit code 1 when any check failed (warnings do not fail)."""
+    if bundle:
+        path = write_bundle()
+        print(json.dumps({"bundle": str(path)}) if as_json else f"Diagnostic bundle written to {path}")
+        return 0
     results = run()
     if as_json:
         print(json.dumps({"dracula": __version__, "os": host.NAME, "checks": results}, indent=2, ensure_ascii=False))

@@ -69,11 +69,16 @@ class ClipboardHistory:
         self._running = False
         self._last_text = ""
         self._thread: threading.Thread | None = None
+        self.last_heartbeat: float = 0.0
+
+    def is_alive(self) -> bool:
+        return bool(self._running and self._thread is not None and self._thread.is_alive())
 
     def start(self) -> None:
         if self._running:
             return
         self._running = True
+        self.last_heartbeat = time.monotonic()
         self._thread = threading.Thread(target=self._monitor, name="dracula-clipboard", daemon=True)
         self._thread.start()
 
@@ -83,6 +88,7 @@ class ClipboardHistory:
     def _monitor(self) -> None:
         last_count: int | None = None
         while self._running:
+            self.last_heartbeat = time.monotonic()
             try:
                 # Where the OS counts clipboard changes (macOS), only read the text when the count moved.
                 count = host.clipboard_change_count()

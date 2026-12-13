@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import Field
 
 from .. import host
+from ..core.task_supervisor import spawn_tracked
 from ..policy import Tier
 from .registry import Args, tool
 
@@ -140,8 +141,7 @@ async def ambient_watch(a: AmbientWatchArgs) -> dict:
         if _watch_active:
             return {"already_running": True}
         _watch_active = True
-        loop = asyncio.get_running_loop()
-        _watch_task = loop.create_task(_watch_loop(a.interval_seconds))
+        _watch_task = spawn_tracked(_watch_loop(a.interval_seconds), name="ambient:watch")
         return {"started": True, "interval": a.interval_seconds}
     else:
         if not _watch_active:

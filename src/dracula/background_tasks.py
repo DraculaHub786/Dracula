@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .core.task_supervisor import spawn_tracked
+
 log = logging.getLogger(__name__)
 
 _SCHEMA = """
@@ -313,9 +315,12 @@ class TaskRunner:
         if not fn:
             log.warning("no runner for bg task %s", task_id)
             return False
-        task_handle = asyncio.create_task(self._execute(task_id, fn))
+        task_handle = spawn_tracked(
+            self._execute(task_id, fn),
+            name=f"bg:{task_id}",
+            on_done=lambda _: self._running.pop(task_id, None),
+        )
         self._running[task_id] = task_handle
-        task_handle.add_done_callback(lambda _: self._running.pop(task_id, None))
         return True
 
     async def cancel(self, task_id: str) -> bool:

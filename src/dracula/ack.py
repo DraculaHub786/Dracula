@@ -32,6 +32,7 @@ _SSFM_CREATE_FOR_WRITE = 3
 
 _speak_lock = threading.Lock()
 _chime_lock = threading.Lock()
+_voices_lock = threading.Lock()
 _chime: bytes | None = None
 _voices_cache: list[dict[str, str]] | None = None
 
@@ -79,37 +80,45 @@ def _describe(token: Any) -> dict[str, str]:
     return {"name": str(token.GetDescription()), "gender": attr("Gender").lower(), "language": attr("Language")}
 
 
+def _collect_windows_voices() -> list[dict[str, str]]:
+    seen: dict[str, dict[str, str]] = {}
+    for token in _tokens():
+        info = _describe(token)
+        # Language is a hex LCID; the low byte 0x09 is English.
+        codes = [c for c in info["language"].split(";") if c]
+        if codes and not any(int(c, 16) & 0xFF == 0x09 for c in codes):
+            continue
+        seen.setdefault(info["name"], info)
+    return sorted(seen.values(), key=lambda v: (v["gender"] != "male", v["name"]))
+
+
 def list_voices() -> list[dict[str, str]]:
     """Installed English voices, de-duplicated by name. Blocking (COM); cached after the first call."""
     global _voices_cache
     if _voices_cache is not None:
         return _voices_cache
-    if not host.IS_WINDOWS:
+    with _voices_lock:
+        if _voices_cache is not None:
+            return _voices_cache
+        if not host.IS_WINDOWS:
+            try:
+                _voices_cache = host.mac.list_voices() if host.IS_MAC else []
+            except Exception:
+                log.debug("could not list voices", exc_info=True)
+                _voices_cache = []
+            return _voices_cache
+        import pythoncom
+
+        pythoncom.CoInitialize()
         try:
-            _voices_cache = host.mac.list_voices() if host.IS_MAC else []
+            # Ensure every COM wrapper inside _tokens() is destroyed before CoUninitialize().
+            _voices_cache = _collect_windows_voices()
         except Exception:
             log.debug("could not list voices", exc_info=True)
             _voices_cache = []
+        finally:
+            pythoncom.CoUninitialize()
         return _voices_cache
-    import pythoncom
-
-    pythoncom.CoInitialize()
-    try:
-        seen: dict[str, dict[str, str]] = {}
-        for token in _tokens():
-            info = _describe(token)
-            # Language is a hex LCID; the low byte 0x09 is English.
-            codes = [c for c in info["language"].split(";") if c]
-            if codes and not any(int(c, 16) & 0xFF == 0x09 for c in codes):
-                continue
-            seen.setdefault(info["name"], info)
-        _voices_cache = sorted(seen.values(), key=lambda v: (v["gender"] != "male", v["name"]))
-    except Exception:
-        log.debug("could not list voices", exc_info=True)
-        _voices_cache = []
-    finally:
-        pythoncom.CoUninitialize()
-    return _voices_cache
 
 
 def default_voice() -> str:

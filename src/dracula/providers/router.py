@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from .. import secrets
 from ..config import ProviderSpec, all_specs
+from ..core.task_supervisor import spawn_tracked
 from . import selector
 from .anthropic_native import AnthropicProvider
 from .base import Completion, Message, Provider, ProviderError, StreamEvent, TextDelta, ToolSchema
@@ -188,7 +189,10 @@ class Router:
         if fresh:
             return
         if spec.id not in self._bench_tasks:
-            self._bench_tasks[spec.id] = asyncio.create_task(self._run_bench(spec, client, st.models, sig))
+            self._bench_tasks[spec.id] = spawn_tracked(
+                self._run_bench(spec, client, st.models, sig),
+                name=f"bench:{spec.id}",
+            )
         if not st.model:  # nothing usable yet: say so; otherwise keep serving with the previous choice
             st.state = "testing"
             st.detail = f"Testing {len(selector.shortlist(st.models))} models for tool use and speed…"

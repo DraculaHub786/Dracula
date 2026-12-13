@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .config import DATA_DIR
+from .core.task_supervisor import spawn_tracked
 from .mcp_oauth import SIGN_IN_TIMEOUT_S, SignIns, TokenStore
 from .policy import Tier
 from .tools.registry import REGISTRY, Args, Tool, ToolError, register_dynamic, unregister_dynamic
@@ -92,7 +93,7 @@ class McpManager:
             if name not in self._servers:
                 server = _Server(name, cfg)
                 self._servers[name] = server
-                server.task = asyncio.create_task(self._run(server))
+                server.task = spawn_tracked(self._run(server), name=f"mcp:{name}")
 
     async def aclose(self) -> None:
         for name in list(self._servers):

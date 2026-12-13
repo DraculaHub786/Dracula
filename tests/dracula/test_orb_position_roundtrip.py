@@ -121,7 +121,7 @@ def test_the_entry_point_actually_hands_the_writer_to_the_window():
     exists. It is a weaker check than running the line - it proves the assignment is present, not
     that it runs - and it is recorded as such rather than overstated.
     """
-    source = inspect.getsource(entry.main)
+    source = inspect.getsource(entry.main) + "\n" + inspect.getsource(entry._run_core)
     assert "orb_window.on_move = _orb_position_writer(hub)" in source, (
         "main() no longer gives the position writer to the orb window, so a moved orb will never "
         "be remembered no matter how well the reader and writer work in isolation"

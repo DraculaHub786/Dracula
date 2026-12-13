@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import DATA_DIR
+from .core.atomic import atomic_write_json
 from .secrets import redact
 
 log = logging.getLogger(__name__)
@@ -102,11 +103,7 @@ class FaultLog:
             self.repairs = list(data.get("repairs", []))[-30:]
 
     def _save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"faults": list(self.faults.values()), "repairs": self.repairs}, indent=1),
-                       encoding="utf-8")
-        tmp.replace(self.path)
+        atomic_write_json(self.path, {"faults": list(self.faults.values()), "repairs": self.repairs}, indent=1)
 
     def _changed(self) -> None:
         if self.on_change:
@@ -271,6 +268,29 @@ def verify(edits: list[dict[str, str]], work: Path, run_tests: bool = True) -> t
     return True, f"Compiles, imports and passes the test-suite ({tail}).", diff
 
 
+class ServiceWatchdog:
+    """Registered service checked periodically by `Healer.recover_all` (C2.5)."""
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        is_failed: Callable[[], tuple[bool, str]],
+        restart: Callable[[], None],
+        heartbeat: Callable[[], float] | None = None,
+        stall_after_s: float = 0.0,
+        max_restarts: int = len(RECOVER_BACKOFF_S),
+        critical: bool = False,
+    ) -> None:
+        self.name = name
+        self.is_failed = is_failed
+        self.restart = restart
+        self.heartbeat = heartbeat
+        self.stall_after_s = stall_after_s
+        self.max_restarts = max_restarts
+        self.critical = critical
+
+
 class Healer:
     """Recovery loop and the propose → verify → apply → roll back workflow for code repairs."""
 
@@ -279,10 +299,17 @@ class Healer:
         self.ask = ask  # (system, user) -> the model's reply; None when no model is available
         self._attempts: dict[str, tuple[int, float]] = {}  # service -> (restarts so far, time of the last one)
         self._busy: set[str] = set()
+        self._services: dict[str, ServiceWatchdog] = {}
+        self.safe_mode_requested: bool = False
+        self.safe_mode_reason: str = ""
+
+    def register_service(self, watchdog: ServiceWatchdog) -> None:
+        self._services[watchdog.name] = watchdog
 
     # recovery -----------------------------------------------------------------------------------------
 
-    def recover(self, name: str, failed: bool, restart: Callable[[], None], detail: str = "") -> bool:
+    def recover(self, name: str, failed: bool, restart: Callable[[], None], detail: str = "",
+                *, max_restarts: int = len(RECOVER_BACKOFF_S), critical: bool = False) -> bool:
         """Restart a failed service with back-off. Call periodically. Returns True if a restart was attempted."""
         now = time.monotonic()
         count, last = self._attempts.get(name, (0, 0.0))
@@ -290,7 +317,14 @@ class Healer:
             if count and now - last > 60:
                 self._attempts.pop(name, None)  # healthy for a minute: forget the earlier failures
             return False
-        if count >= len(RECOVER_BACKOFF_S) or now - last < RECOVER_BACKOFF_S[count]:
+        if count >= max_restarts:
+            if critical and not self.safe_mode_requested:
+                self.safe_mode_requested = True
+                self.safe_mode_reason = f"{name} exceeded {max_restarts} restarts ({detail or 'failed'})"
+                self.faults.record("ServiceExhausted", self.safe_mode_reason, source="healer")
+            return False
+        backoff = RECOVER_BACKOFF_S[min(count, len(RECOVER_BACKOFF_S) - 1)]
+        if now - last < backoff:
             return False
         self._attempts[name] = (count + 1, now)
         try:
@@ -299,8 +333,27 @@ class Healer:
             self.faults.healed(name, f"Restart {count + 1} failed: {exc}", ok=False)
             return True
         self.faults.healed(name, f"Stopped ({detail or 'unknown reason'}); restarted automatically "
-                                 f"(attempt {count + 1} of {len(RECOVER_BACKOFF_S)}).")
+                                 f"(attempt {count + 1} of {max_restarts}).")
         return True
+
+    def recover_all(self) -> list[str]:
+        """Run checks and automatic restarts across all registered service watchdogs (C2.5)."""
+        restarted: list[str] = []
+        now = time.monotonic()
+        for name, svc in list(self._services.items()):
+            failed, detail = False, ""
+            try:
+                failed, detail = svc.is_failed()
+            except Exception as exc:
+                failed, detail = True, f"probe error: {exc}"
+            if not failed and svc.heartbeat is not None and svc.stall_after_s > 0:
+                hb = svc.heartbeat()
+                if hb > 0 and now - hb > svc.stall_after_s:
+                    failed = True
+                    detail = f"heartbeat stalled ({now - hb:.1f}s > {svc.stall_after_s:.0f}s)"
+            if self.recover(name, failed, svc.restart, detail, max_restarts=svc.max_restarts, critical=svc.critical):
+                restarted.append(name)
+        return restarted
 
     # repair -------------------------------------------------------------------------------------------
 

@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from .core.task_supervisor import spawn_tracked
+
 log = logging.getLogger(__name__)
 
 
@@ -78,7 +80,7 @@ class AgentManager:
             task.status = "failed"
             task.error = "no runner registered"
             return False
-        self._asyncio_tasks[task_id] = asyncio.create_task(self._run(task, run_fn))
+        self._asyncio_tasks[task_id] = spawn_tracked(self._run(task, run_fn), name=f"agent:{task_id}")
         return True
 
     async def _run(self, task: AgentTask, runner: AgentRunner) -> None:

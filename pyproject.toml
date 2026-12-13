@@ -76,6 +76,9 @@ packages = ["src/dracula"]
 asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "chaos: fault-injection and resilience chaos tests (Phase C2.13)",
+]
 
 [tool.ruff]
 line-length = 110

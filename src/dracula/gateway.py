@@ -23,6 +23,8 @@ from pydantic import ValidationError
 from . import (
     __version__,
     ack,
+    crash,
+    doctor,
     host,
     mcp_oauth,
     protocol,
@@ -57,6 +59,7 @@ from .core import keystate, ptt
 from .core.browser import launch as chrome_launch
 from .core.browser import profiles as chrome_profiles
 from .core.browser import register as chrome_register
+from .core.task_supervisor import Backoff, TaskSupervisor, spawn_tracked
 from .errors import ToolError
 from .file_index import FileIndex
 from .mcp_client import McpManager
@@ -82,7 +85,7 @@ log = logging.getLogger(__name__)
 HOTKEYS = host.HOTKEYS
 _SETTINGS_KEYS = {"onboarding_complete", "assistant_name", "privacy_mode", "routing", "models", "voice",
                   "max_steps", "autonomy", "email", "mcp_servers", "custom_providers", "integrations",
-                  "theme", "persona", "response_style", "background"}
+                  "theme", "persona", "response_style", "background", "advanced"}
 
 
 def allowed_origins(port: int = PORT) -> set[str]:
@@ -305,6 +308,11 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
         elif key == "response_style":
             if not isinstance(value, dict) or not set(value) <= {"name", "instruction"}:
                 raise ValueError("invalid response_style")
+        elif key == "advanced":
+            if not isinstance(value, dict) or not set(value) <= {"self_repair"} or not all(
+                isinstance(v, bool) for v in value.values()
+            ):
+                raise ValueError("invalid advanced settings")
         clean[key] = value
     return clean
 
@@ -403,7 +411,11 @@ class Hub:
         self._fault_handler = selfheal.FaultHandler(self.faults)
         self.clients: set[WebSocket] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
-        self._tasks: list[asyncio.Task[None]] = []
+        self.tasks = TaskSupervisor(
+            on_fault=lambda name, exc: self.faults.record(type(exc).__name__, f"[{name}] {exc}", "", source="task")
+        )
+        self.degraded_modes: list[str] = []
+        self._startup_notices: list[str] = []
         # T4.4: an in-process observer of every server message, so the orb window sees what the HUD
         # sees without opening a second WebSocket. Called on the event loop, before any client is
         # sent to, and never allowed to break a broadcast - an orb is a viewer, not a dependency.
@@ -411,25 +423,53 @@ class Hub:
 
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
+        crash.install_loop_exception_handler(self.loop, self.faults, source="core")
         # Every spoken word - cloud voice, the Windows voice - reaches the device through
         # `speech.play`, so this is the single place to watch for it (T4.1).
         speech.set_play_observer(self._on_play)
-        self._tasks = [asyncio.create_task(self._telemetry_loop()), asyncio.create_task(self._probe_loop()),
-                       asyncio.create_task(self._heal_loop())]
+        self.tasks.spawn("telemetry", self._telemetry_loop, restart=Backoff())
+        self.tasks.spawn("probe", self._probe_loop, restart=Backoff())
+        self.tasks.spawn("heal", self._heal_loop, restart=Backoff())
         logging.getLogger().addHandler(self._fault_handler)
         settings = await asyncio.to_thread(self.store.get_settings)
+        if getattr(self.store, "recovered_from_backup", False):
+            self._startup_notices.append(self.store.recovery_detail)
+        interrupted = await asyncio.to_thread(self.store.reconcile_interrupted_runs)
+        if interrupted:
+            last = interrupted[-1]
+            what = str(last.get("summary") or last.get("tool") or "a task")
+            self._startup_notices.append(f"I was interrupted while doing {what}; I did not retry it.")
+        try:
+            boot = await asyncio.to_thread(doctor.boot_check)
+            self.degraded_modes = list(boot.get("degraded_modes") or [])
+        except Exception:
+            self.degraded_modes = []
         await self.mcp.sync(settings.get("mcp_servers") or {})
         self._apply_wake(settings)
 
         await self._start_browser_bridge()
 
         self.clipboard.start()
+        self.healer.register_service(
+            selfheal.ServiceWatchdog(
+                "Clipboard monitor",
+                is_failed=lambda: (
+                    not self.clipboard.is_alive(),
+                    "clipboard thread stopped",
+                ) if self.clipboard._running else (False, ""),
+                restart=lambda: (self.clipboard.stop(), self.clipboard.start()),
+                heartbeat=lambda: self.clipboard.last_heartbeat,
+                stall_after_s=30.0,
+            )
+        )
         self.timers.start()
-        self._tasks.append(asyncio.create_task(self.scheduler.run_loop()))
-        self._tasks.append(asyncio.create_task(self.bg_runner.run_loop()))
+        self.tasks.spawn("scheduler", self.scheduler.run_loop, restart=Backoff())
+        self.tasks.spawn("bg_runner", self.bg_runner.run_loop, restart=Backoff())
         self._init_routines()
         self._register_agent_runner()
         self._init_integrations(settings)
+        for note in self._startup_notices:
+            await self.broadcast(msg("notice", level="warn", message=note))
 
     async def _start_browser_bridge(self) -> None:
         """Open the port the extension's native host connects to, and route what arrives.
@@ -541,7 +581,7 @@ class Hub:
                 from .telegram_bot import TelegramBot
                 allowed = tg_cfg.get("allowed_users", [])
                 self.telegram = TelegramBot(tg_cfg["token"], allowed, self._on_telegram)
-                asyncio.create_task(self.telegram.start())
+                self._telegram_start_task = spawn_tracked(self.telegram.start(), name="telegram:start")
             except Exception:
                 log.warning("Telegram bot init failed", exc_info=True)
 
@@ -585,11 +625,7 @@ class Hub:
         self.timers.close()
         if self.telegram:
             await self.telegram.stop()
-        for t in self._tasks:
-            t.cancel()
-        for t in self._tasks:
-            with suppress(asyncio.CancelledError):
-                await t
+        await self.tasks.cancel_all(timeout=3.0)
         await self.bg_runner.stop()
         self.bg_engine.close()
         self.scheduler.close()
@@ -657,6 +693,7 @@ class Hub:
     async def _telemetry_loop(self) -> None:
         await asyncio.to_thread(telemetry.sample)  # prime CPU and network deltas
         while True:
+            self.tasks.heartbeat("telemetry")
             await asyncio.sleep(1.0)
             if self.clients:
                 try:
@@ -668,7 +705,11 @@ class Hub:
 
     async def _probe_loop(self) -> None:
         while True:
-            await self.refresh_providers()
+            self.tasks.heartbeat("probe")
+            try:
+                await self.refresh_providers()
+            except Exception:
+                log.exception("provider probe tick failed")
             await asyncio.sleep(30.0)
 
     async def refresh_providers(self, retest: bool = False) -> None:
@@ -689,6 +730,7 @@ class Hub:
     async def _heal_loop(self) -> None:
         """Recovery: restart services that have stopped. Code is never changed from here."""
         while True:
+            self.tasks.heartbeat("heal")
             await asyncio.sleep(5.0)
             try:
                 settings = await asyncio.to_thread(self.store.get_settings)
@@ -696,6 +738,7 @@ class Hub:
                 failed = wanted and self.wake.state == "error" and "microphone" not in self.wake.error.lower()
                 await asyncio.to_thread(self.healer.recover, "Wake word listener", failed,
                                         lambda s=settings: self._apply_wake(s), self.wake.error)
+                await asyncio.to_thread(self.healer.recover_all)
             except Exception:
                 log.debug("heal loop tick failed", exc_info=True)
 
@@ -1288,10 +1331,19 @@ class Hub:
             case protocol.ClientError():
                 self.faults.record("DisplayError", m.message, m.stack, source="display")
             case protocol.SelfHeal():
+                if m.action in ("propose", "apply"):
+                    cfg = await asyncio.to_thread(self.store.get_settings)
+                    if not bool((cfg.get("advanced") or {}).get("self_repair", False)):
+                        self.faults.update(
+                            m.fault_id,
+                            note="LLM self-repair is disabled by default (DEC-017). "
+                                 "Use automatic service recovery or enable advanced.self_repair.",
+                        )
+                        await ws.send_text(json.dumps(msg("selfheal", **self.faults.snapshot())))
+                        return
                 if m.action == "propose":
                     # Diagnosis takes a while (a model call, then the test-suite on a copy): run it in the background.
-                    task = asyncio.create_task(self.healer.propose(m.fault_id))
-                    self._tasks.append(task)
+                    self._propose_task = spawn_tracked(self.healer.propose(m.fault_id), name=f"selfheal:{m.fault_id}")
                 elif m.action == "apply":
                     await asyncio.to_thread(self.healer.apply, m.fault_id)  # reached only from the user's button
                 elif m.action == "rollback":
@@ -1328,7 +1380,13 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
-        return JSONResponse({"ok": True, "version": __version__})
+        return JSONResponse({
+            "ok": True,
+            "version": __version__,
+            "tasks": hub.tasks.snapshot(),
+            "degraded_modes": hub.degraded_modes,
+            "safe_mode": hub.healer.safe_mode_requested,
+        })
 
     @app.post("/api/control/{action}")
     async def control_trigger(action: str, request: Request) -> JSONResponse:

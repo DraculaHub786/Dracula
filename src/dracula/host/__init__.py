@@ -168,6 +168,16 @@ def play_wav(wav: bytes) -> None:
     _need("play_wav", "Audio playback")(wav)
 
 
+def stop_wav() -> None:
+    """Stop any currently playing WAV audio immediately (kill switch C2.9)."""
+    try:
+        fn = getattr(_impl, "stop_wav", None)
+        if fn:
+            fn()
+    except Exception:
+        pass
+
+
 def beep(freq: int = 1000, ms: int = 400) -> None:
     """A short alert tone. Never raises: a missing speaker must not break a timer."""
     try:

@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+import shutil
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
+CURRENT_SCHEMA_VERSION = 2
+MAX_ROTATED_BACKUPS = 7
 
 from . import audit_chain
 from .config import DEFAULT_SETTINGS, KEYRING_SERVICE, LEGACY_KEYRING_SERVICE
@@ -70,6 +77,19 @@ CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     content='messages', content_rowid='rowid'
 );
 
+CREATE TABLE IF NOT EXISTS run_journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('running','completed','failed','cancelled','interrupted')),
+    tool TEXT NOT NULL,
+    args_hash TEXT NOT NULL,
+    idempotent INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_run_journal_state ON run_journal(state, id);
+
 CREATE TRIGGER IF NOT EXISTS msg_fts_ai AFTER INSERT ON messages BEGIN
     INSERT INTO messages_fts(rowid, content_text, role)
     VALUES (new.rowid, json_extract(new.content_json, '$.content'), new.role);
@@ -105,15 +125,199 @@ class Store:
         head_store: tuple[Any, Any] | None = None,
     ) -> None:
         self._lock = threading.Lock()
-        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA foreign_keys = ON")
-        if str(path) != ":memory:":
-            self._db.execute("PRAGMA journal_mode = WAL")
-        self._db.executescript(_SCHEMA)
+        self._path = Path(path) if str(path) != ":memory:" else None
+        self.recovered_from_backup = False
+        self.recovery_detail = ""
+        if self._path is not None and self._path.exists() and self._path.stat().st_size > 0:
+            self._check_or_restore(self._path)
+        self._db = self._connect(path)
+        self._migrate()
         self._key = self._load_audit_key()
         self._head_store = head_store if head_store is not None else self._default_head_store(path)
-        self._migrate()
+        if self._path is not None:
+            self._maybe_daily_backup()
+
+    @staticmethod
+    def _connect(path: Path | str) -> sqlite3.Connection:
+        db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        if str(path) != ":memory:":
+            db.execute("PRAGMA journal_mode = WAL")
+        return db
+
+    @staticmethod
+    def _backups_dir(db_path: Path) -> Path:
+        return db_path.parent / "backups"
+
+    @classmethod
+    def _latest_valid_backup(cls, db_path: Path) -> Path | None:
+        bdir = cls._backups_dir(db_path)
+        if not bdir.is_dir():
+            return None
+        for cand in sorted(bdir.glob(f"{db_path.stem}-*.db"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                conn = sqlite3.connect(f"file:{cand.as_posix()}?mode=ro", uri=True)
+                try:
+                    ok = conn.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+                finally:
+                    conn.close()
+                if ok:
+                    return cand
+            except sqlite3.DatabaseError:
+                continue
+        return None
+
+    def _check_or_restore(self, db_path: Path) -> None:
+        ok = False
+        try:
+            probe = sqlite3.connect(str(db_path))
+            try:
+                ok = probe.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+                if not ok:
+                    ok = probe.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            finally:
+                probe.close()
+        except sqlite3.DatabaseError:
+            ok = False
+        if ok:
+            return
+        stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+        quarantine = db_path.with_name(f"{db_path.stem}.corrupt.{stamp}.db")
+        for suffix in ("", "-wal", "-shm"):
+            src = Path(f"{db_path}{suffix}")
+            if src.exists():
+                dst = Path(f"{quarantine}{suffix}")
+                try:
+                    src.replace(dst)
+                except OSError:
+                    pass
+        backup = self._latest_valid_backup(db_path)
+        if backup is not None:
+            shutil.copy2(backup, db_path)
+            self.recovered_from_backup = True
+            self.recovery_detail = (
+                f"Database integrity check failed; quarantined to {quarantine.name} and restored {backup.name}."
+            )
+            log.error(self.recovery_detail)
+        else:
+            self.recovered_from_backup = True
+            self.recovery_detail = (
+                f"Database integrity check failed; quarantined corrupt database to {quarantine.name} "
+                "and initialized a clean database."
+            )
+            log.error(self.recovery_detail)
+
+    def create_backup(self, tag: str | None = None) -> Path | None:
+        """Create a consistent SQLite backup using VACUUM INTO and keep at most MAX_ROTATED_BACKUPS."""
+        if self._path is None:
+            return None
+        bdir = self._backups_dir(self._path)
+        bdir.mkdir(parents=True, exist_ok=True)
+        stamp = tag or datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        dest = bdir / f"{self._path.stem}-{stamp}.db"
+        if dest.exists():
+            dest = bdir / f"{self._path.stem}-{stamp}-{int(time.time() * 1000)}.db"
+        with self._lock:
+            self._db.execute("VACUUM INTO ?", (str(dest),))
+        self._prune_backups(bdir, self._path.stem)
+        return dest
+
+    @staticmethod
+    def _prune_backups(bdir: Path, stem: str) -> None:
+        files = sorted(bdir.glob(f"{stem}-*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in files[MAX_ROTATED_BACKUPS:]:
+            old.unlink(missing_ok=True)
+
+    def _maybe_daily_backup(self) -> None:
+        assert self._path is not None
+        today = datetime.now(UTC).strftime("%Y%m%d")
+        bdir = self._backups_dir(self._path)
+        if bdir.is_dir() and any(bdir.glob(f"{self._path.stem}-{today}*.db")):
+            return
+        try:
+            self.create_backup(tag=today)
+        except sqlite3.DatabaseError:
+            log.debug("daily SQLite backup skipped", exc_info=True)
+
+    def _migrate(self) -> None:
+        """Versioned schema migrations using PRAGMA user_version (C2.7)."""
+        self._db.executescript(_SCHEMA)
+        version = int(self._db.execute("PRAGMA user_version").fetchone()[0])
+        if version < CURRENT_SCHEMA_VERSION and self._path is not None and self._path.exists():
+            try:
+                has_tables = bool(self._db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'"
+                ).fetchone())
+                if has_tables and version > 0:
+                    self.create_backup(tag=f"pre-v{CURRENT_SCHEMA_VERSION}")
+            except sqlite3.DatabaseError:
+                log.debug("pre-migration backup skipped", exc_info=True)
+        if version < 1:
+            columns = {r["name"] for r in self._db.execute("PRAGMA table_info(audit)").fetchall()}
+            if "mac" not in columns:
+                self._db.execute("ALTER TABLE audit ADD COLUMN mac TEXT")
+            if "engine" not in columns:
+                self._db.execute("ALTER TABLE audit ADD COLUMN engine TEXT DEFAULT 'dracula_tools'")
+            if "contract_id" not in columns:
+                self._db.execute("ALTER TABLE audit ADD COLUMN contract_id TEXT DEFAULT ''")
+            self._db.execute("PRAGMA user_version = 1")
+            version = 1
+        if version < 2:
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS run_journal ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, step INTEGER NOT NULL, "
+                "state TEXT NOT NULL CHECK (state IN ('running','completed','failed','cancelled','interrupted')), "
+                "tool TEXT NOT NULL, args_hash TEXT NOT NULL, idempotent INTEGER NOT NULL DEFAULT 0, "
+                "summary TEXT NOT NULL DEFAULT '', ts TEXT NOT NULL)"
+            )
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_run_journal_state ON run_journal(state, id)")
+            self._db.execute("PRAGMA user_version = 2")
+
+    def schema_version(self) -> int:
+        with self._lock:
+            return int(self._db.execute("PRAGMA user_version").fetchone()[0])
+
+    # -- write-ahead run journal (C2.6) ---------------------------------------------------------
+
+    def journal_begin(
+        self,
+        *,
+        run_id: str,
+        step: int,
+        tool: str,
+        args_hash: str,
+        idempotent: bool,
+        summary: str = "",
+    ) -> int:
+        ts = now_iso()
+        with self._lock:
+            cur = self._db.execute(
+                "INSERT INTO run_journal(run_id, step, state, tool, args_hash, idempotent, summary, ts) "
+                "VALUES(?, ?, 'running', ?, ?, ?, ?, ?)",
+                (run_id, step, tool, args_hash, 1 if idempotent else 0, summary[:200], ts),
+            )
+            return int(cur.lastrowid or 0)
+
+    def journal_finish(self, entry_id: int, state: str) -> None:
+        if entry_id <= 0:
+            return
+        with self._lock:
+            self._db.execute("UPDATE run_journal SET state = ? WHERE id = ?", (state, entry_id))
+
+    def reconcile_interrupted_runs(self) -> list[dict[str, Any]]:
+        """Mark any 'running' journal entries from an abrupt exit as 'interrupted'."""
+        with self._lock:
+            rows = [
+                dict(r)
+                for r in self._db.execute(
+                    "SELECT id, run_id, step, tool, args_hash, idempotent, summary, ts "
+                    "FROM run_journal WHERE state = 'running' ORDER BY id ASC"
+                ).fetchall()
+            ]
+            if rows:
+                self._db.execute("UPDATE run_journal SET state = 'interrupted' WHERE state = 'running'")
+        return rows
 
     @staticmethod
     def _keyring_get_migrated(name: str) -> str | None:
@@ -154,22 +358,6 @@ class Store:
             lambda: Store._keyring_get_migrated(audit_chain.KEYRING_USER),
             lambda value: keyring.set_password(KEYRING_SERVICE, audit_chain.KEYRING_USER, value),
         )
-
-    def _migrate(self) -> None:
-        """Bring an older database up to the current schema.
-
-        `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists, so a database
-        created before the audit chain lacks the `mac` column. Adding the column is not a rewrite
-        of history: rows that predate it stay unsealed, and `verify_audit` reports them as
-        unverifiable rather than pretending they are intact.
-        """
-        columns = {r["name"] for r in self._db.execute("PRAGMA table_info(audit)").fetchall()}
-        if "mac" not in columns:
-            self._db.execute("ALTER TABLE audit ADD COLUMN mac TEXT")
-        if "engine" not in columns:
-            self._db.execute("ALTER TABLE audit ADD COLUMN engine TEXT DEFAULT 'dracula_tools'")
-        if "contract_id" not in columns:
-            self._db.execute("ALTER TABLE audit ADD COLUMN contract_id TEXT DEFAULT ''")
 
     def close(self) -> None:
         with self._lock:

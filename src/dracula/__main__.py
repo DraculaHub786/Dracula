@@ -16,8 +16,15 @@ from typing import Any
 
 import uvicorn
 
-from . import __version__, tray
-from .config import DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs, env_var
+from . import __version__, crash, tray
+from .config import DATA_DIR, DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs, env_var
+from .core.atomic import atomic_write_json
+from .core.instance import (
+    InstanceLock,
+    control_file_path,
+    is_port_free,
+    pick_free_port,
+)
 from .gateway import Hub, create_app
 from .hotkeys import HotkeyThread
 from .protocol import msg
@@ -64,15 +71,24 @@ def _setup_logging(verbose: bool) -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="dracula", description="Dracula desktop assistant")
+def _add_runtime_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--no-window", action="store_true", help="run the core only and print the HUD URL")
     parser.add_argument("--background", action="store_true",
                         help="start without showing the window (used when starting at sign-in)")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--direct", action="store_true", help="run core + HUD directly in one process")
+    parser.add_argument("--safe-mode", action="store_true", help="disable optional subsystems for recovery")
+    parser.add_argument("--port", type=int, default=0, help="bind core HTTP/WebSocket port")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="dracula", description="Dracula desktop assistant")
+    _add_runtime_flags(parser)
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--doctor", action="store_true",
                         help="check what works on this computer and print a report, then exit")
+    parser.add_argument("--bundle", action="store_true",
+                        help="with --doctor: write a redacted diagnostic zip bundle")
     parser.add_argument("--json", action="store_true", help="with --doctor: print the report as JSON")
     sub = parser.add_subparsers(dest="command")
     audit_parser = sub.add_parser("audit", help="check the tamper-evident audit log (T1.8)")
@@ -81,25 +97,134 @@ def main() -> None:
     ptt_parser = sub.add_parser("push-to-talk", help="Wayland/CLI push-to-talk trigger (T6.5)")
     ptt_parser.add_argument("action", choices=["start", "stop"], help="start or stop push-to-talk")
     sub.add_parser("kill", help="trigger the kill switch on a running instance (T6.5)")
+    core_parser = sub.add_parser("core", help="run the Dracula core process directly (C2.1)")
+    _add_runtime_flags(core_parser)
+    shell_parser = sub.add_parser("shell", help="run the Dracula HUD window process (C2.1)")
+    shell_parser.add_argument("--background", action="store_true")
+    sub.add_parser("orb", help="run the Dracula always-on-top orb overlay process (C2.1)")
+    sub.add_parser("voice", help="run the Dracula voice worker process (C2.1)")
+    sup_parser = sub.add_parser("supervise", help="run Dracula under the multi-process supervisor (C2.1)")
+    _add_runtime_flags(sup_parser)
     args = parser.parse_args()
-    if getattr(args, "command", None) == "audit":
+    cmd = getattr(args, "command", None)
+    if cmd == "audit":
         sys.exit(_audit_verify(as_json=getattr(args, "json", False)))
-    if getattr(args, "command", None) == "push-to-talk":
+    if cmd == "push-to-talk":
         sys.exit(_send_control(f"ptt-{args.action}"))
-    if getattr(args, "command", None) == "kill":
+    if cmd == "kill":
         sys.exit(_send_control("kill"))
+    if cmd == "shell":
+        sys.exit(_run_shell(background=getattr(args, "background", False)))
+    if cmd == "orb":
+        sys.exit(_run_orb_child())
+    if cmd == "voice":
+        sys.exit(_run_voice_child())
+    if cmd == "supervise":
+        sys.exit(_run_supervisor(args))
     if args.doctor:
         from . import doctor
 
-        sys.exit(doctor.main(as_json=args.json))
+        sys.exit(doctor.main(as_json=args.json, bundle=args.bundle))
+    if cmd is None and not args.no_window and not args.direct and env_var("SUPERVISED") == "1":
+        sys.exit(_run_supervisor(args))
+    _run_core(args)
+
+
+def _run_supervisor(args: argparse.Namespace) -> int:
+    from .supervisor import Supervisor, build_default_specs, preferred_python_executable
+
+    _setup_logging(getattr(args, "verbose", False))
+    ensure_dirs()
+    if not getattr(args, "no_window", False) and tray.summon_running_copy():
+        return 0
+    requested_port = int(getattr(args, "port", 0) or PORT)
+    specs = build_default_specs(
+        data_dir=DATA_DIR,
+        port=requested_port,
+        safe_mode=bool(getattr(args, "safe_mode", False)),
+        with_shell=not bool(getattr(args, "no_window", False)),
+        python_exe=preferred_python_executable(),
+    )
+
+    def _on_safe_mode(reason: str) -> None:
+        from . import doctor
+
+        log.critical("Dracula entered SAFE MODE: %s", reason)
+        with __import__("contextlib").suppress(Exception):
+            doctor.write_bundle(include_slow_doctor=False)
+
+    log = logging.getLogger("dracula.supervisor")
+    sup = Supervisor(specs, data_dir=DATA_DIR, on_safe_mode=_on_safe_mode)
+    crash.install_hooks("supervisor", on_shutdown=sup.stop)
+    sup.run_forever()
+    return 0
+
+
+def _run_shell(*, background: bool = False) -> int:
+    _setup_logging(False)
+    crash.install_hooks("shell")
+    deadline = time.monotonic() + 15.0
+    path = _control_file()
+    info = None
+    if path.is_file():
+        with __import__("contextlib").suppress(OSError, ValueError):
+            info = json.loads(path.read_text(encoding="utf-8"))
+    while time.monotonic() < deadline and not info:
+        if path.is_file():
+            with __import__("contextlib").suppress(OSError, ValueError):
+                info = json.loads(path.read_text(encoding="utf-8"))
+        if info:
+            break
+        time.sleep(0.2)
+    if not info:
+        logging.getLogger("dracula.shell").error("core did not publish control.json in time")
+        return 1
+    from .shell import run_window
+
+    url = f"{info['url'].rstrip('/')}/#t={info['token']}"
+    window_ref: dict[str, Any] = {}
+    run_window(url, window_ref, title="Dracula", hidden=background)
+    return 0
+
+
+def _run_orb_child() -> int:
+    _setup_logging(False)
+    crash.install_hooks("orb")
+    from .core.orb import OrbHost, OrbWindow
+
+    orb_window = OrbWindow("Dracula")
+    orb_window.create(None)
+    OrbHost(orb_window).run_forever()
+    return 0
+
+
+def _run_voice_child() -> int:
+    _setup_logging(False)
+    stop = threading.Event()
+    crash.install_hooks("voice", on_shutdown=stop.set)
+    while not stop.is_set():
+        print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
+        stop.wait(timeout=2.0)
+    return 0
+
+
+def _run_core(args: argparse.Namespace) -> None:
     if not args.no_window and tray.summon_running_copy():
         return  # Dracula is already running, perhaps hidden: its window has been asked to come forward
     _setup_logging(args.verbose)
     log = logging.getLogger("dracula")
+    safe_mode = bool(getattr(args, "safe_mode", False) or env_var("SAFE_MODE") == "1")
+    requested_port = int(getattr(args, "port", 0) or PORT)
+    active_port = requested_port if is_port_free(requested_port, HOST) else pick_free_port(requested_port, HOST)
+    lock = InstanceLock(DATA_DIR)
+    if not lock.acquire(port=active_port):
+        if not args.no_window and tray.summon_running_copy():
+            return
+        log.warning("replacing existing core lock or running side-by-side on port %s", active_port)
 
     # A fixed token is honoured only for development so the Vite dev server can reconnect across restarts.
     token = env_var("TOKEN") or pysecrets.token_urlsafe(32)
-    url = f"http://{HOST}:{PORT}/#t={token}"
+    url = f"http://{HOST}:{active_port}/#t={token}"
 
     window_ref: dict[str, Any] = {}
     background: dict[str, Any] = {"quitting": False, "told": False, "icon": None}
@@ -159,16 +284,21 @@ def main() -> None:
             win.destroy()
 
     hub = Hub(token, window_control=None if args.no_window else window_control)
-    _write_control_file(token)
-    server = uvicorn.Server(uvicorn.Config(create_app(hub), host=HOST, port=PORT, log_config=None,
-                                           ws_max_size=200_000, access_log=False))
+    crash.install_hooks("core", fault_log=hub.faults, on_shutdown=lambda: setattr(server, "should_exit", True))
+    if safe_mode:
+        hub.degraded_modes = sorted({*hub.degraded_modes, "safe_mode"})
+    _write_control_file(token, port=active_port)
+    server = uvicorn.Server(uvicorn.Config(create_app(hub, port=active_port), host=HOST, port=active_port,
+                                           log_config=None, ws_max_size=200_000, access_log=False))
     server_thread = threading.Thread(target=server.run, name="dracula-core", daemon=True)
     server_thread.start()
     deadline = time.monotonic() + 15
     while not server.started and server_thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.05)
     if not server.started:
-        log.error("core failed to start on %s:%s (is another Dracula running?)", HOST, PORT)
+        log.error("core failed to start on %s:%s (is another Dracula running?)", HOST, active_port)
+        lock.release()
+        _remove_control_file()
         sys.exit(1)
 
     def bring_forward() -> None:  # used by the wake word; it sends its own ui.focus with the reason
@@ -237,7 +367,7 @@ def main() -> None:
                 tray.set_start_at_login(bool((stored.get("background") or {}).get("start_at_login")))
         except OSError:
             log.warning("could not update the sign-in entry", exc_info=True)
-    log.info("Dracula %s core listening on %s:%s", __version__, HOST, PORT)
+    log.info("Dracula %s core listening on %s:%s", __version__, HOST, active_port)
 
     try:
         if args.no_window:
@@ -274,24 +404,24 @@ def main() -> None:
             background["icon"].stop()
         hotkeys.stop()
         _remove_control_file()
+        lock.release()
         server.should_exit = True
         server_thread.join(timeout=8)
 
 
 def _control_file() -> Any:
-    from .config import DATA_DIR
-
-    return DATA_DIR / "control.json"
+    return control_file_path(DATA_DIR)
 
 
-def _write_control_file(token: str) -> None:
-    import json
-
+def _write_control_file(token: str, *, port: int = PORT) -> None:
     ensure_dirs()
     path = _control_file()
-    path.write_text(json.dumps({"url": f"http://{HOST}:{PORT}", "token": token}), encoding="utf-8")
-    if sys.platform != "win32":
-        os.chmod(path, 0o600)
+    atomic_write_json(
+        path,
+        {"url": f"http://{HOST}:{port}", "host": HOST, "port": port, "token": token, "pid": os.getpid()},
+        indent=None,
+        mode=0o600,
+    )
 
 
 def _remove_control_file() -> None:
