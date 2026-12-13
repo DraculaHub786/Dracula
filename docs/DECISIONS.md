@@ -336,3 +336,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Unbranded basic circle/3-bar orb renderer (`T4.2` v1) that lacked `orb_tokens.json` loading and the Dracula ember crescent device.
 
 **Revisit if:** frame timing profiles show Pillow 4× exceeds the 16 ms budget on low-power Linux hardware, in which case pre-rendered `design/orb/png/` sprites can be cached per state at startup.
+
+
+---
+
+## DEC-019 2026-12-13 Two-stage VAD + wake verification and API-first STT/TTS (Phase C5.1–C5.4)
+
+**Decision:** Replace continuous Whisper transcription of every microphone utterance with a **two-stage wake pipeline**: (1) `core/vad.py` (`VoiceActivityDetector`) + lightweight acoustic/openWakeWord/voiceprint spotter gates silence and non-wake speech, and (2) ONLY when a candidate fires does `wake.py` send a capped 1–2 s audio window to `SpeechToText` verification (`GeminiSpeechToText`, `OpenAIWhisperSTT` with Hinglish code-switch prompts, `DeepgramSTT`, or `LocalWhisperSTT` fallback). Elevate official API TTS (`OpenAI`/`ElevenLabs`/`Deepgram`/`Groq`) and local `piper`/`system` voices ahead of unofficial `edge_tts` in `TTS_FALLBACK_ORDER` and warn in `doctor.py` when `edge_tts` is active.
+
+**Reason:** Eliminates idle Whisper CPU burn, works cleanly on Linux Python 3.12 without `tflite-runtime`, gives accurate bilingual EN/HI/Hinglish recognition using a single `GEMINI_API_KEY` (or Groq/OpenAI/Deepgram keys), respects `privacy_mode="local"`, and enforces <=200 ms barge-in via `speech.stop()`.
+
+**Replaces:** Unconditional `edge_tts` first priority in `TTS_FALLBACK_ORDER` and continuous Whisper transcription on unverified utterances.
+
+**Revisit if:** Native-speaker audio recordings (`T7.2`) and 2h false-wake benchmarks (`T7.3`) justify shipping a compiled `dracula.onnx` default model in `packs/wake/`.

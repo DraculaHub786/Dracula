@@ -23,10 +23,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import speech
 from .config import DATA_DIR, env_var
 from .core import languages as lang
 from .core import names as _names
 from .core import text as textlib
+from .core.vad import VoiceActivityDetector
 from .voice_training import apply_corrections
 from .voiceprint import Voiceprint, trim
 
@@ -46,6 +48,7 @@ BACKED_SCORE = 0.12  # the wake model half-heard the wake phrase: the words then
 DEBUG_HEARD = env_var("WAKE_DEBUG") == "1"
 EARLY_FRAMES = 9  # ~0.7 s into an utterance, transcribe what there is so the name is caught before it ends
 RING_FRAMES = 24  # ~1.9 s of recent audio kept in memory for those checks
+WAKE_VERIFY_WINDOW_S = 2.0  # C5.1: wake verification only ever transcribes a bounded 1-2s audio window
 LISTEN_WINDOW_S = 10.0  # default: how long Dracula keeps listening after its name (Settings: 5-30 s)
 LISTEN_PAUSE_S = 2.5  # default: act sooner once the user has been quiet this long (0 = always use the full window)
 LOOKBACK_S = 6.0  # "open the calculator… Dracula": a sentence finished this recently before the name is the request
@@ -201,6 +204,24 @@ def match_wake(text: str, aliases: tuple[str, ...], hint: float,
     return woke, command
 
 
+def verify_wake_window(
+    pcm: Any,
+    transcribe_fn: Callable[[Any], str],
+    aliases: tuple[str, ...] = (),
+    names: _names.WakeNames | None = None,
+    hint: float = 0.0,
+    *,
+    corrections: dict[str, str] | None = None,
+    window_s: float = WAKE_VERIFY_WINDOW_S,
+) -> tuple[bool, str, str]:
+    """Transcribe only the trailing 1-2s wake window (`window_s`) to confirm wake + command (C5.1)."""
+    max_samples = max(1, int(SAMPLE_RATE * max(0.5, window_s)))
+    slice_pcm = pcm[-max_samples:] if hasattr(pcm, "__len__") and len(pcm) > max_samples else pcm
+    heard_text = apply_corrections(transcribe_fn(slice_pcm), corrections or {})
+    woke, cmd = match_wake(heard_text, aliases, hint, names)
+    return woke, cmd, heard_text
+
+
 def transcribe(stt: Any, pcm: Any, language: str | None = "en") -> str:
     """int16 mono 16 kHz → text. The level is normalised first because laptop array mics are very quiet.
 
@@ -346,6 +367,11 @@ class WakeListener:
         self.wake_word_on = True  # whether saying the name should wake Dracula; PTT keeps the mic open with it off
         self._ptt_active = False
         self._ptt_frames: list[Any] = []
+        self.vad = VoiceActivityDetector()
+
+    def trigger_barge_in(self) -> None:
+        """Immediately stop active TTS playback on wake/user interruption (C5.4 <= 200ms)."""
+        speech.stop()
 
     def live(self) -> dict[str, float] | None:
         """Mic level and recent best match while listening; None otherwise."""
@@ -555,7 +581,8 @@ class WakeListener:
         self._deliver(0.0, "", "ended")
 
     def _fire_early(self, score: float, source: str) -> bool:
-        """The name was just heard. Wake at once and, in listening mode, open the window for the request."""
+        """The name was just heard. Stop speech (barge-in), wake at once and open capture."""
+        self.trigger_barge_in()
         with self._fire_lock:
             now = time.monotonic()
             if now - self._last_fire <= COOLDOWN_S or self._capture_until > 0:
@@ -595,6 +622,7 @@ class WakeListener:
                     self._recent = (now, text.strip()) if len(text.split()) >= 2 else (0.0, "")
                     return
                 if fresh:
+                    self.trigger_barge_in()
                     self._last_fire = now
                     self.wakes += 1
                     deliver.append(("early", ""))
@@ -666,12 +694,17 @@ class WakeListener:
             try:
                 training = self._training
                 if kind == "early":
-                    # A quick look at the start of an utterance (or at the last moments of audio after a faint
-                    # wake-model match). Skipped while training, calibrating, listening, or right after a wake.
+                    # C5.1 two-stage verification: verify ONLY a bounded 1-2s ring window.
                     if (training is None and self._calibration is None and not self.capturing
                             and time.monotonic() - self._last_fire > COOLDOWN_S):
-                        text = apply_corrections(self._transcribe(stt, pcm), self.corrections)
-                        hit = match_wake(text, self.aliases, hint, self.wake_names)[0]
+                        hit, _cmd, text = verify_wake_window(
+                            pcm,
+                            lambda chunk: self._transcribe(stt, chunk),
+                            self.aliases,
+                            self.wake_names,
+                            hint,
+                            corrections=self.corrections,
+                        )
                         if DEBUG_HEARD:
                             log.info("debug early look: score %.2f heard %r -> %s", hint, text[:80], hit)
                         if hit:
@@ -864,8 +897,12 @@ class WakeListener:
                             partial = segmenter.partial()
                             if partial is not None:
                                 self._queue("partial", partial, 0.0)
-                    if utterance is not None:
+                    if utterance is not None and (
+                        busy or self.capturing or utt_peak >= VERIFY_SCORE or self.vad.is_speech(utterance)
+                    ):
                         self._queue("final", utterance, max(utt_peak, score))
+                        utt_peak, peeked, partial_at = 0.0, False, 0
+                    elif utterance is not None:
                         utt_peak, peeked, partial_at = 0.0, False, 0
         except Exception as exc:
             if not stop.is_set():

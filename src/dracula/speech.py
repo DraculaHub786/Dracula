@@ -14,6 +14,7 @@ edge-tts needs NO key. Piper needs no key (local ONNX models).
 
 from __future__ import annotations
 
+import base64
 import io
 import logging
 import os
@@ -23,13 +24,14 @@ import wave
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import httpx2 as httpx
 
 from . import secrets
 from .config import all_specs
 from .core import languages as lang
+from .providers import catalog
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,8 @@ class Engine:
 
 STT_ENGINES: tuple[Engine, ...] = (
     Engine("local", "On this computer (Whisper base)", "local", note="Private. Small model; can mishear accents."),
+    Engine("gemini", "Google Gemini · Audio STT", "gemini", "",
+           note="Uses your Gemini API key; supports Hindi, English & Hinglish."),
     Engine("groq", "Groq · Whisper large v3 turbo", "openai", "whisper-large-v3-turbo",
            note="FREE: 2,000 req/day. Fast and accurate."),
     Engine("openai", "OpenAI · GPT-4o mini transcribe", "openai", "gpt-4o-mini-transcribe"),
@@ -76,8 +80,6 @@ NVIDIA_SPEECH_HOST = "grpc.nvcf.nvidia.com:443"
 NVIDIA_STT_FUNCTIONS = {"parakeet-tdt-0.6b-v2": "d3fe9151-442b-4204-a70d-5fcc597fd610"}
 TTS_ENGINES: tuple[Engine, ...] = (
     Engine("system", "Windows voice (on this computer)", "local", note="Private and instant."),
-    Engine("edge_tts", "Microsoft Edge TTS (free, no key)", "edge_tts", "", "en-US-GuyNeural",
-           note="FREE: no key needed, 400+ voices, natural quality."),
     Engine("piper", "Piper TTS (local neural voice)", "piper", "en_US-lessac-medium", "",
            note="FREE: local ONNX, fast, natural. No key needed."),
     Engine("openai", "OpenAI · GPT-4o mini TTS", "openai", "gpt-4o-mini-tts", "onyx"),
@@ -90,10 +92,46 @@ TTS_ENGINES: tuple[Engine, ...] = (
     Engine("nvidia", "NVIDIA Magpie TTS (gRPC only, not HTTP)", "unavailable"),
     Engine("voicestudio", "VoiceStudio · OmniVoice TTS (local, voice cloning)", "voicestudio", "",
            note="FREE: fully local. No key needed. Install VoiceStudio separately."),
+    Engine("edge_tts", "Microsoft Edge TTS (unofficial last resort)", "edge_tts", "", "en-US-GuyNeural",
+           note="Unofficial web endpoint; used only as last resort when no API/local voice is available."),
 )
 
-STT_FALLBACK_ORDER = ["groq", "nvidia", "voicestudio", "deepgram", "openai", "assemblyai", "google_cloud", "azure", "elevenlabs", "local"]
-TTS_FALLBACK_ORDER = ["edge_tts", "piper", "voicestudio", "groq", "openai", "deepgram", "elevenlabs", "system"]
+STT_FALLBACK_ORDER = ["gemini", "groq", "nvidia", "voicestudio", "deepgram", "openai", "assemblyai", "google_cloud", "azure", "elevenlabs", "local"]
+# C5.3: official API keys / local neural voices first; unofficial edge_tts strictly last resort.
+TTS_FALLBACK_ORDER = ["openai", "elevenlabs", "deepgram", "groq", "piper", "voicestudio", "system", "edge_tts"]
+
+
+@dataclass(frozen=True)
+class STTResult:
+    text: str
+    language: str = ""
+    engine: str = ""
+    model: str = ""
+
+
+class SpeechToText(Protocol):
+    id: str
+
+    def transcribe(self, pcm: Any, settings: dict[str, Any], *, language: str = "", model: str = "") -> STTResult: ...
+
+
+class TextToSpeech(Protocol):
+    id: str
+
+    def synthesize(self, text: str, settings: dict[str, Any], *, model: str = "", voice: str = "",
+                   reply_language: str = "") -> bytes: ...
+
+
+def concise_spoken_text(text: str, max_chars: int = 240) -> str:
+    """Keep spoken replies short so detailed output lives on the HUD/card (C5.3)."""
+    clean = " ".join((text or "").split())
+    if len(clean) <= max_chars:
+        return clean
+    cutoff = clean.rfind(". ", 0, max_chars)
+    if cutoff >= 40:
+        return clean[: cutoff + 1]
+    space = clean.rfind(" ", 0, max_chars - 1)
+    return (clean[:space] if space > 40 else clean[: max_chars - 1]).rstrip(" ,;:-") + "…"
 
 
 def _engine(engines: tuple[Engine, ...], engine_id: str, settings: dict[str, Any]) -> tuple[Engine, str] | None:
@@ -128,8 +166,15 @@ def catalogue(settings: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 
 
 def to_wav(pcm: Any, rate: int = SAMPLE_RATE) -> bytes:
-    """int16 mono samples (numpy array or bytes) → a WAV file in memory."""
-    data = pcm if isinstance(pcm, bytes | bytearray) else pcm.astype("<i2").tobytes()
+    """int16 mono samples (bytes, numpy array, or int sequence) → a WAV file in memory."""
+    if isinstance(pcm, bytes | bytearray):
+        data: bytes | bytearray = pcm
+    elif hasattr(pcm, "astype"):
+        data = pcm.astype("<i2").tobytes()
+    else:
+        import struct
+
+        data = struct.pack(f"<{len(pcm)}h", *(int(x) for x in pcm))
     buf = io.BytesIO()
     with wave.open(buf, "wb") as out:
         out.setnchannels(1)
@@ -245,6 +290,33 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
     wav = to_wav(pcm)
     http = client or httpx.Client(timeout=TIMEOUT_S)
     try:
+        if engine.kind == "gemini":
+            if not key:
+                raise RuntimeError("no key saved for gemini")
+            gemini_model = model or catalog.first_fallback("gemini") or "gemini-flash-latest"
+            lang_hint = (
+                f"Expected language hint: {language}. "
+                "If speech mixes Hindi and English (Hinglish), preserve Devanagari/English words faithfully."
+                if language
+                else "Auto-detect Hindi, English, or mixed Hinglish and transcribe verbatim without commentary."
+            )
+            payload = {
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [
+                            {"text": f"Transcribe this spoken command verbatim only. {lang_hint}"},
+                            {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode("ascii")}},
+                        ],
+                    }
+                ]
+            }
+            url = f"{base.rstrip('/')}/models/{gemini_model}:generateContent"
+            r = _check(http.post(url, headers={"x-goog-api-key": key}, json=payload), "transcription")
+            data = r.json()
+            candidates = data.get("candidates") or []
+            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+            return "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
         if engine.kind == "openai":
             if not key and engine.id not in ("groq",):
                 raise RuntimeError(f"no key saved for {engine.id}")
@@ -254,6 +326,8 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
             form: dict[str, Any] = {"model": model or "whisper-1", "response_format": "json"}
             if language:
                 form["language"] = language
+                if language in ("hi", "mr", "bho"):
+                    form["prompt"] = "Transcribed desktop commands may mix Hindi and English (Hinglish)."
             r = _check(http.post(base.rstrip("/") + "/audio/transcriptions", headers=headers,
                                  files={"file": ("request.wav", wav, "audio/wav")}, data=form),
                        "transcription")
@@ -327,13 +401,14 @@ def _reply_language(settings: dict[str, Any], detected: str = "") -> str:
 
 
 def transcribe(pcm: Any, engine_id: str, settings: dict[str, Any], model: str = "",
-               client: Any = None, language: str = "") -> str:
+               client: Any = None, language: str = "", *, vad: Any = None) -> str:
     """Transcribe with automatic fallback through the chain.
 
-    `language` is an ISO 639-1 code or "" to detect. When it is not given, it comes from the
-    voice settings, so a caller that has not been taught about languages still gets the user's
-    choice rather than an English label on Hindi audio (T2.2).
+    When `vad` (a `VoiceActivityDetector`) is provided, silent/noise clips return `""` immediately
+    without touching cloud or local STT (C5.4).
     """
+    if vad is not None and not vad.is_speech(pcm):
+        return ""
     if not language:
         preference = str((settings.get("voice") or {}).get("language") or "auto")
         language = lang.engine_code(preference, model)
@@ -529,6 +604,71 @@ def set_play_observer(observer: Callable[[bool, float], None] | None) -> None:
     _play_observer = observer
 
 
+class GeminiSpeechToText:
+    """Native Gemini audio STT adapter (`SpeechToText`, C5.2)."""
+
+    id = "gemini"
+
+    def __init__(self, client: Any = None) -> None:
+        self._client = client
+
+    def transcribe(self, pcm: Any, settings: dict[str, Any], *, language: str = "", model: str = "") -> STTResult:
+        chosen_model = model or catalog.first_fallback("gemini") or "gemini-flash-latest"
+        text = transcribe(pcm, "gemini", settings, model=chosen_model, client=self._client, language=language)
+        return STTResult(text=text, language=language, engine="gemini", model=chosen_model)
+
+
+class OpenAIWhisperSTT:
+    """OpenAI / Groq Whisper-compatible `SpeechToText` adapter (C5.2)."""
+
+    def __init__(self, engine_id: str = "groq", client: Any = None) -> None:
+        self.id = engine_id
+        self._client = client
+
+    def transcribe(self, pcm: Any, settings: dict[str, Any], *, language: str = "", model: str = "") -> STTResult:
+        text = transcribe(pcm, self.id, settings, model=model, client=self._client, language=language)
+        return STTResult(text=text, language=language, engine=self.id, model=model)
+
+
+class DeepgramSTT:
+    """Deepgram `SpeechToText` adapter (C5.2)."""
+
+    id = "deepgram"
+
+    def __init__(self, client: Any = None) -> None:
+        self._client = client
+
+    def transcribe(self, pcm: Any, settings: dict[str, Any], *, language: str = "", model: str = "") -> STTResult:
+        text = transcribe(pcm, "deepgram", settings, model=model, client=self._client, language=language)
+        return STTResult(text=text, language=language, engine="deepgram", model=model)
+
+
+class LocalWhisperSTT:
+    """Local `faster-whisper` fallback adapter behind `SpeechToText` (C5.2)."""
+
+    id = "local"
+
+    def __init__(self, stt_loader: Callable[[str], Any] | None = None) -> None:
+        self._loader = stt_loader
+        self._models: dict[str, Any] = {}
+
+    def transcribe(self, pcm: Any, settings: dict[str, Any], *, language: str = "", model: str = "") -> STTResult:
+        from . import wake
+
+        chosen = model or str((settings.get("voice") or {}).get("stt_model") or lang.default_model(language or "en"))
+        stt = self._models.get(chosen)
+        if stt is None:
+            stt = (self._loader or wake.load_stt)(chosen)
+            self._models[chosen] = stt
+        text, heard = wake.transcribe_detailed(stt, pcm, language or None)
+        return STTResult(text=text, language=heard or language, engine="local", model=chosen)
+
+
+def is_playing() -> bool:
+    """True while speech output is actively playing (used for barge-in monitoring)."""
+    return _play_lock.locked()
+
+
 def stop() -> None:
     """Stop active speech playback immediately (kill switch C2.9)."""
     from . import host
@@ -618,19 +758,17 @@ def _report_during_playback(wav: bytes, levels: list[float], observer: Callable[
 
 
 def say(text: str, settings: dict[str, Any], fallback: Any, reply_language: str = "") -> None:
-    """Speak with the chosen engine without blocking; any failure falls back to the system voice.
-
-    `reply_language` is the language the words are actually in, when the caller knows it.
-    """
+    """Speak a concise summary with the chosen engine; detailed output lives on the card."""
+    spoken = concise_spoken_text(text)
     voice_cfg = settings.get("voice") or {}
     engine_id = str(voice_cfg.get("tts_engine") or "system")
-    if engine_id == "system" or not text.strip():
+    if engine_id == "system" or not spoken:
         fallback()
         return
 
     def run() -> None:
         try:
-            play(synthesize(text[:900], engine_id, settings, str(voice_cfg.get("tts_cloud_model") or ""),
+            play(synthesize(spoken, engine_id, settings, str(voice_cfg.get("tts_cloud_model") or ""),
                             str(voice_cfg.get("tts_cloud_voice") or ""), reply_language=reply_language))
         except Exception as exc:
             log.warning("cloud voice failed, using the Windows voice: %s", secrets.redact(str(exc))[:200])

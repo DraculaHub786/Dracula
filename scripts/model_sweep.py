@@ -165,9 +165,12 @@ def sweep(language: str, models: tuple[str, ...], clips: list, progress) -> tupl
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compare speech models per language (T7.4).")
+    parser = argparse.ArgumentParser(description="Compare speech models per language (T7.4 / C5.2).")
     parser.add_argument("--language", default="", help="only this language code")
     parser.add_argument("--models", default="", help="comma-separated override")
+    parser.add_argument("--backend", choices=["local", "api"], default="local",
+                        help="benchmark local faster-whisper models or configured API STT engine (C5.2)")
+    parser.add_argument("--engine", default="gemini", help="with --backend api: STT engine id (gemini, groq, openai, deepgram)")
     parser.add_argument("--quiet", action="store_true", help="no per-clip progress")
     args = parser.parse_args(argv)
     _utf8_console()
@@ -178,6 +181,29 @@ def main(argv: list[str] | None = None) -> int:
     def progress(label: str) -> None:
         if not args.quiet:
             print(f"  {label}", file=sys.stderr)
+
+    if args.backend == "api":
+        from dracula import speech
+        from dracula.store import Store
+
+        store = Store()
+        try:
+            settings = store.get_settings()
+        finally:
+            store.close()
+        for code in wanted:
+            subset = [clip for clip in clips if clip.language == code]
+            if not subset:
+                print(f"{code}: {UNMEASURED.get(code, 'no clips')}", file=sys.stderr)
+                continue
+            print(f"== {code} (API: {args.engine}) ==", file=sys.stderr)
+            report = evals.run(
+                subset,
+                transcribe=lambda pcm, clip_lang=code: speech.transcribe(pcm, args.engine, settings, language=clip_lang),
+                progress=progress,
+            )
+            print(evals.format_report(report))
+        return 0
 
     for code in wanted:
         models = tuple(m.strip() for m in args.models.split(",") if m.strip()) if args.models \

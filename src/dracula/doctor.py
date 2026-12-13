@@ -198,6 +198,30 @@ def _voices() -> Result:
     return OK, f"{len(voices)} English voices, default \"{ack.default_voice()}\""
 
 
+def _speech_tts() -> Result:
+    """Flag unofficial edge-tts when selected and report official/local TTS posture (C5.3)."""
+    from . import secrets, speech
+    from .store import Store
+
+    store = Store(DB_PATH)
+    try:
+        settings = store.get_settings()
+    finally:
+        store.close()
+    voice_cfg = settings.get("voice") or {}
+    tts_engine = str(voice_cfg.get("tts_engine") or "system")
+    if tts_engine == "edge_tts":
+        return (
+            WARN,
+            "using unofficial edge_tts fallback; set OpenAI/ElevenLabs/Deepgram key or Piper for reliable TTS",
+        )
+    if tts_engine in ("system", "piper", "voicestudio"):
+        return OK, f"local/system TTS engine ({tts_engine})"
+    if secrets.has_key(tts_engine):
+        return OK, f"official API TTS engine ({tts_engine})"
+    return WARN, f"TTS engine {tts_engine} selected without saved API key (fallback: {speech.TTS_FALLBACK_ORDER[-1]})"
+
+
 def _screen() -> Result:
     from . import vision
 
@@ -322,6 +346,7 @@ CHECKS: list[tuple[str, Callable[[], Result]]] = [
     ("Window list", _windows),
     ("Volume", _volume),
     ("System voices", _voices),
+    ("Speech TTS", _speech_tts),
     ("Screen capture", _screen),
     ("Microphone", _microphone),
     ("Accessibility", _accessibility),

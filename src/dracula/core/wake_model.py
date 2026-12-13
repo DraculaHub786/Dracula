@@ -7,6 +7,7 @@ fewer than 1 false trigger per 2 hours.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -28,6 +29,7 @@ class WakeGateReport:
     false_triggers: int
     threshold: float
     training_licences: tuple[str, ...] = ()
+    sha256: str = ""
 
     @property
     def false_triggers_per_2h(self) -> float:
@@ -104,7 +106,16 @@ def load_gate_report(path: Path) -> WakeGateReport | None:
         false_triggers=int(raw.get("false_triggers") or 0),
         threshold=float(raw.get("threshold") or 0.5),
         training_licences=tuple(str(x) for x in (raw.get("training_licences") or ())),
+        sha256=str(raw.get("sha256") or "").strip().lower(),
     )
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
 
 
 def resolve_custom_wake_model(
@@ -113,8 +124,13 @@ def resolve_custom_wake_model(
     enabled: bool = False,
     gate_report: WakeGateReport | None = None,
 ) -> Path | None:
-    """Return `dracula*.onnx` only when behind-the-flag opt-in is True AND the gate passed."""
+    """Return `dracula*.onnx` only when behind-the-flag opt-in is True, gate passed, and checksum matches."""
     if not enabled or gate_report is None or not gate_report.passed:
         return None
     candidates = sorted(models_dir.glob("dracula*.onnx"))
-    return candidates[-1] if candidates else None
+    if not candidates:
+        return None
+    picked = candidates[-1]
+    if gate_report.sha256 and file_sha256(picked) != gate_report.sha256:
+        return None
+    return picked

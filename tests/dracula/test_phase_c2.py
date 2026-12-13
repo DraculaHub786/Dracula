@@ -275,10 +275,11 @@ async def test_c29_run_budget_stops_runaway_loop(tmp_path: Path) -> None:
 
     orch = Orchestrator(store, _LoopRouter(), broadcast)
     await orch.submit("please trace diagnostic loop steps carefully")
-    for _ in range(50):
+    for _ in range(200):
         if not orch.busy:
             break
         await asyncio.sleep(0.02)
+    assert not orch.busy
     assert any("Stopped after 2 steps" in str(e.get("message", "")) for e in events if e.get("type") == "notice")
     store.close()
 
