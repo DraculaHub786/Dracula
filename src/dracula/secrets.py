@@ -9,16 +9,13 @@ import re
 import keyring
 from keyring.errors import KeyringError, PasswordDeleteError
 
-from .config import KEYRING_SERVICE, NAME_RE
+from .config import KEYRING_SERVICE, LEGACY_KEYRING_SERVICE, NAME_RE, env_var
 
 log = logging.getLogger(__name__)
 
-# Fallback for development only: JARVIS_KEY_<PROVIDER> environment variables.
-_ENV_PREFIX = "JARVIS_KEY_"
-
 
 def get_key(provider_id: str) -> str | None:
-    env = os.environ.get(_ENV_PREFIX + provider_id.upper())
+    env = env_var(f"KEY_{provider_id.upper()}")
     if env:
         return _remember(env)
     if provider_id == "gemini":
@@ -27,7 +24,17 @@ def get_key(provider_id: str) -> str | None:
             if alt:
                 return _remember(alt)
     try:
-        return _remember(keyring.get_password(KEYRING_SERVICE, provider_id) or None)
+        stored = keyring.get_password(KEYRING_SERVICE, provider_id) or None
+        if stored:
+            return _remember(stored)
+        legacy = keyring.get_password(LEGACY_KEYRING_SERVICE, provider_id) or None
+        if legacy:
+            try:
+                keyring.set_password(KEYRING_SERVICE, provider_id, legacy)
+            except KeyringError:
+                pass
+            return _remember(legacy)
+        return None
     except KeyringError as exc:
         log.warning("keyring read failed for %s: %s", provider_id, type(exc).__name__)
         return None

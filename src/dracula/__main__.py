@@ -17,7 +17,7 @@ from typing import Any
 import uvicorn
 
 from . import __version__, tray
-from .config import DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs
+from .config import DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs, env_var
 from .gateway import Hub, create_app
 from .hotkeys import HotkeyThread
 from .protocol import msg
@@ -98,7 +98,7 @@ def main() -> None:
     log = logging.getLogger("dracula")
 
     # A fixed token is honoured only for development so the Vite dev server can reconnect across restarts.
-    token = os.environ.get("JARVIS_TOKEN") or pysecrets.token_urlsafe(32)
+    token = env_var("TOKEN") or pysecrets.token_urlsafe(32)
     url = f"http://{HOST}:{PORT}/#t={token}"
 
     window_ref: dict[str, Any] = {}

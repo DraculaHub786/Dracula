@@ -7,7 +7,6 @@ the key-store test deletes its probe entry). Nothing is sent anywhere.
 from __future__ import annotations
 
 import json
-import os
 import platform
 import subprocess
 import sys
@@ -16,7 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import __version__, host
-from .config import DATA_DIR, UI_DIST
+from .config import DATA_DIR, UI_DIST, env_var
 from .errors import ToolError
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
@@ -94,12 +93,12 @@ def _keystore() -> Result:
 
     backend = type(keyring.get_keyring()).__name__
     try:
-        keyring.set_password("jarvis-doctor", "probe", "probe-value")
+        keyring.set_password("dracula-doctor", "probe", "probe-value")
         try:
-            if keyring.get_password("jarvis-doctor", "probe") != "probe-value":
+            if keyring.get_password("dracula-doctor", "probe") != "probe-value":
                 return FAIL, f"{backend}: a saved value did not read back"
         finally:
-            keyring.delete_password("jarvis-doctor", "probe")
+            keyring.delete_password("dracula-doctor", "probe")
     except KeyringError:
         return WARN, f"{backend}: no active OS keyring service; set GEMINI_API_KEY in .env or start SecretService"
     return OK, f"{backend} stores and returns keys"
@@ -107,10 +106,10 @@ def _keystore() -> Result:
 
 def _clipboard() -> Result:
     before = host.clipboard_get()
-    if before is None and os.environ.get("JARVIS_DOCTOR_WRITE") != "1":
+    if before is None and env_var("DOCTOR_WRITE") != "1":
         # Empty, or an image or file that could not be put back: leave it alone.
         return OK, "readable (write test skipped: the clipboard holds no text to restore)"
-    probe = f"jarvis-doctor-{time.time_ns()} é✓"
+    probe = f"dracula-doctor-{time.time_ns()} é✓"
     host.clipboard_set(probe)
     try:
         if host.clipboard_get() != probe:

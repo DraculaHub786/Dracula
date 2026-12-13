@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import audit_chain
-from .config import DEFAULT_SETTINGS, KEYRING_SERVICE
+from .config import DEFAULT_SETTINGS, KEYRING_SERVICE, LEGACY_KEYRING_SERVICE
 
 try:
     import keyring
@@ -116,12 +116,27 @@ class Store:
         self._migrate()
 
     @staticmethod
+    def _keyring_get_migrated(name: str) -> str | None:
+        assert keyring is not None
+        val = keyring.get_password(KEYRING_SERVICE, name)
+        if val:
+            return val
+        legacy = keyring.get_password(LEGACY_KEYRING_SERVICE, name)
+        if legacy:
+            try:
+                keyring.set_password(KEYRING_SERVICE, name, legacy)
+            except Exception:
+                pass
+            return legacy
+        return None
+
+    @staticmethod
     def _default_head_store(path: Path | str) -> tuple[Any, Any] | None:
         if keyring is None or str(path) == ":memory:":
             return None
         name = audit_chain.anchor_key_name(path)
         return (
-            lambda: keyring.get_password(KEYRING_SERVICE, name),
+            lambda: Store._keyring_get_migrated(name),
             lambda val: keyring.set_password(KEYRING_SERVICE, name, val),
         )
 
@@ -136,7 +151,7 @@ class Store:
         if keyring is None:
             return None
         return audit_chain.load_or_create_key(
-            lambda: keyring.get_password(KEYRING_SERVICE, audit_chain.KEYRING_USER),
+            lambda: Store._keyring_get_migrated(audit_chain.KEYRING_USER),
             lambda value: keyring.set_password(KEYRING_SERVICE, audit_chain.KEYRING_USER, value),
         )
 

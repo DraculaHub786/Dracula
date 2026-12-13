@@ -18,8 +18,8 @@ import urllib.request
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    sys.platform != "darwin" or os.environ.get("JARVIS_DESKTOP_TESTS") != "1",
-    reason="needs a macOS desktop session and JARVIS_DESKTOP_TESTS=1",
+    sys.platform != "darwin" or (os.environ.get("DRACULA_DESKTOP_TESTS") or os.environ.get("JARVIS_DESKTOP_TESTS")) != "1",
+    reason="needs a macOS desktop session and DRACULA_DESKTOP_TESTS=1",
 )
 
 from dracula import host
@@ -184,7 +184,7 @@ def test_the_hud_window_opens(tmp_path):
 
     if not (UI_DIST / "index.html").exists():
         pytest.skip("the HUD is not built")
-    env = {**os.environ, "JARVIS_PORT": "47899", "JARVIS_DATA_DIR": str(tmp_path / "data")}
+    env = {**os.environ, "DRACULA_PORT": "47899", "DRACULA_DATA_DIR": str(tmp_path / "data")}
     log = tmp_path / "jarvis.out"
     with log.open("w") as out:
         proc = subprocess.Popen([sys.executable, "-m", "dracula"], env=env, stdout=out, stderr=subprocess.STDOUT)

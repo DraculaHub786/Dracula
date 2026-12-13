@@ -15,7 +15,6 @@ Transcripts of speech that does not contain the wake word are discarded immediat
 from __future__ import annotations
 
 import logging
-import os
 import queue
 import re
 import sys
@@ -26,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .config import DATA_DIR
+from .config import DATA_DIR, env_var
 from .core import languages as lang
 from .core import names as _names
 from .core import text as textlib
@@ -44,9 +43,9 @@ COOLDOWN_S = 2.0  # after a wake, ignore further triggers for this long (the sam
 FINAL_WINDOW_S = 12.0  # how long after an early wake the end of that utterance may still arrive
 VERIFY_SCORE = 0.10  # a faint match on the wake model: check the last moments of audio right away
 BACKED_SCORE = 0.12  # the wake model half-heard "hey Jarvis": the words then only need to look roughly right
-# Set JARVIS_WAKE_DEBUG=1 to log what short phrases were heard as (for diagnosing a missed wake). Off by default:
+# Set DRACULA_WAKE_DEBUG=1 to log what short phrases were heard as (for diagnosing a missed wake). Off by default:
 # normally no words are ever logged.
-DEBUG_HEARD = os.environ.get("JARVIS_WAKE_DEBUG") == "1"
+DEBUG_HEARD = env_var("WAKE_DEBUG") == "1"
 EARLY_FRAMES = 9  # ~0.7 s into an utterance, transcribe what there is so the name is caught before it ends
 RING_FRAMES = 24  # ~1.9 s of recent audio kept in memory for those checks
 LISTEN_WINDOW_S = 10.0  # default: how long Jarvis keeps listening after its name (Settings: 5-30 s)

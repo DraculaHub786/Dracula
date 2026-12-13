@@ -29,7 +29,8 @@ from .config import DATA_DIR, HOST, PORT
 log = logging.getLogger(__name__)
 
 TOKEN_DIR = DATA_DIR / "mcp_oauth"
-KEYRING_SERVICE = "jarvis-mcp-oauth"
+KEYRING_SERVICE = "dracula-mcp-oauth"
+LEGACY_KEYRING_SERVICE = "jarvis-mcp-oauth"
 _USE_KEYRING = sys.platform != "win32"  # no DPAPI: the OS keyring (macOS Keychain) holds the tokens
 CALLBACK_PATH = "/oauth/mcp/callback"
 SIGN_IN_TIMEOUT_S = 300.0
@@ -42,7 +43,7 @@ def redirect_uri() -> str:
 def _protect(data: bytes) -> bytes:
     import win32crypt
 
-    return bytes(win32crypt.CryptProtectData(data, "jarvis-mcp", None, None, None, 0))
+    return bytes(win32crypt.CryptProtectData(data, "dracula-mcp", None, None, None, 0))
 
 
 def _unprotect(blob: bytes) -> bytes:
@@ -65,6 +66,13 @@ class TokenStore:
                 import keyring
 
                 raw = keyring.get_password(KEYRING_SERVICE, self._account)
+                if not raw:
+                    raw = keyring.get_password(LEGACY_KEYRING_SERVICE, self._account)
+                    if raw:
+                        try:
+                            keyring.set_password(KEYRING_SERVICE, self._account, raw)
+                        except Exception:
+                            pass
                 return dict(json.loads(raw)) if raw else {}
             return dict(json.loads(_unprotect(self.path.read_bytes())))
         except FileNotFoundError:

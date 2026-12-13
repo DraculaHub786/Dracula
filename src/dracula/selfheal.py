@@ -241,8 +241,8 @@ def verify(edits: list[dict[str, str]], work: Path, run_tests: bool = True) -> t
     copy = work / PACKAGE_DIR.name
     shutil.copytree(PACKAGE_DIR, copy, ignore=shutil.ignore_patterns("__pycache__"))
     diff = apply_edits(edits, copy)
-    env = {**os.environ, "PYTHONPATH": str(work), "PYTHONDONTWRITEBYTECODE": "1", "JARVIS_SELFHEAL_CHECK": "1",
-           "JARVIS_ROOT": str(PACKAGE_DIR.parents[1])}
+    env = {**os.environ, "PYTHONPATH": str(work), "PYTHONDONTWRITEBYTECODE": "1", "DRACULA_SELFHEAL_CHECK": "1",
+           "DRACULA_ROOT": str(PACKAGE_DIR.parents[1])}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
     def run(args: list[str], cwd: Path, timeout: int) -> tuple[bool, str]:

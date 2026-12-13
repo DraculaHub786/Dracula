@@ -102,11 +102,12 @@ def uninstall_dracula(
         actions.append(f"purge_keyring:{KEYRING_SERVICE}")
         if not dry_run:
             import keyring
-            for key_name in ("corpus_key", "learning_key", "openai", "anthropic", "gemini", "groq", "openrouter"):
-                try:
-                    keyring.delete_password(KEYRING_SERVICE, key_name)
-                except Exception:
-                    pass
+            for svc in (KEYRING_SERVICE, "jarvis"):
+                for key_name in ("corpus_key", "learning_key", "openai", "anthropic", "gemini", "groq", "openrouter"):
+                    try:
+                        keyring.delete_password(svc, key_name)
+                    except Exception:
+                        pass
 
     return actions
 

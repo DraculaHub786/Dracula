@@ -4,12 +4,38 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import sqlite3
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-# JARVIS_ROOT lets self-repair run the test-suite against a copy of the package that lives elsewhere.
-ROOT = Path(os.environ.get("JARVIS_ROOT") or Path(__file__).resolve().parents[2])
+_WARNED_LEGACY_ENV: set[str] = set()
+
+
+def env_var(suffix: str, default: str | None = None) -> str | None:
+    """Read `DRACULA_<suffix>` first, falling back to `JARVIS_<suffix>` with a one-time deprecation warning."""
+    new_name = f"DRACULA_{suffix}"
+    val = os.environ.get(new_name)
+    if val is not None and val != "":
+        return val
+    old_name = f"JARVIS_{suffix}"
+    old_val = os.environ.get(old_name)
+    if old_val is not None and old_val != "":
+        if old_name not in _WARNED_LEGACY_ENV:
+            _WARNED_LEGACY_ENV.add(old_name)
+            warnings.warn(
+                f"{old_name} is deprecated; use {new_name} instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        return old_val
+    return default
+
+
+# DRACULA_ROOT lets self-repair run the test-suite against a copy of the package that lives elsewhere.
+ROOT = Path(env_var("ROOT") or Path(__file__).resolve().parents[2])
 
 
 def load_dotenv(path: Path | None = None) -> int:
@@ -37,17 +63,20 @@ def load_dotenv(path: Path | None = None) -> int:
 
 load_dotenv()
 
-DATA_DIR = Path(os.environ.get("JARVIS_DATA_DIR", ROOT / "data"))
+DATA_DIR = Path(env_var("DATA_DIR") or (ROOT / "data"))
 UI_DIST = ROOT / "ui" / "dist"
-DB_PATH = DATA_DIR / "jarvis.db"
-LOG_PATH = DATA_DIR / "jarvis.log"
+DB_PATH = DATA_DIR / "dracula.db"
+LOG_PATH = DATA_DIR / "dracula.log"
+LEGACY_DB_NAME = "jarvis.db"
+LEGACY_LOG_NAME = "jarvis.log"
 
 HOST = "127.0.0.1"  # loopback only (SEC-2)
-PORT = int(os.environ.get("JARVIS_PORT", "47821"))
-DEV = os.environ.get("JARVIS_DEV") == "1"
+PORT = int(env_var("PORT", "47821") or "47821")
+DEV = env_var("DEV") == "1"
 DEV_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 
-KEYRING_SERVICE = "jarvis"
+KEYRING_SERVICE = "dracula"
+LEGACY_KEYRING_SERVICE = "jarvis"
 PROTOCOL_VERSION = 1
 
 APPROVAL_TIMEOUT_S = 120
@@ -160,5 +189,52 @@ def all_specs(settings: dict[str, Any]) -> list[ProviderSpec]:
     return [*PROVIDERS, *custom_specs(settings)]
 
 
+def migrate_legacy_data(data_dir: Path | None = None) -> dict[str, bool]:
+    """Copy legacy `jarvis.db` / `jarvis.log` to `dracula.db` / `dracula.log` without deleting originals (C1.3)."""
+    target = data_dir or DATA_DIR
+    migrated = {"db": False, "log": False}
+    if not target.is_dir():
+        return migrated
+
+    legacy_db = target / LEGACY_DB_NAME
+    new_db = target / "dracula.db"
+    if legacy_db.is_file() and not new_db.exists():
+        tmp_db = target / "dracula.db.tmp"
+        src = None
+        dst = None
+        try:
+            src = sqlite3.connect(f"file:{legacy_db.as_posix()}?mode=ro", uri=True)
+            rows = src.execute("PRAGMA integrity_check").fetchall()
+            if rows == [("ok",)]:
+                tmp_db.unlink(missing_ok=True)
+                dst = sqlite3.connect(str(tmp_db))
+                src.backup(dst)
+                dst.close()
+                dst = None
+                src.close()
+                src = None
+                os.replace(tmp_db, new_db)
+                migrated["db"] = True
+        except Exception:
+            warnings.warn(f"Skipping migration of {legacy_db}: integrity check or copy failed.", RuntimeWarning, stacklevel=2)
+        finally:
+            if dst is not None:
+                dst.close()
+            if src is not None:
+                src.close()
+            tmp_db.unlink(missing_ok=True)
+
+    legacy_log = target / LEGACY_LOG_NAME
+    new_log = target / "dracula.log"
+    if legacy_log.is_file() and not new_log.exists():
+        try:
+            shutil.copy2(legacy_log, new_log)
+            migrated["log"] = True
+        except OSError:
+            pass
+    return migrated
+
+
 def ensure_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    migrate_legacy_data(DATA_DIR)
