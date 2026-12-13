@@ -84,8 +84,11 @@ def _webview() -> Result:
 
     detail = f"pywebview {version('pywebview')}"
     if host.IS_MAC:
-        import AppKit  # noqa: F401 - the check is that the macOS bindings import
-        import WebKit  # noqa: F401
+        import importlib
+
+        # The check is that the macOS bindings import cleanly without IDE missing-import noise on Windows/Linux.
+        importlib.import_module("AppKit")
+        importlib.import_module("WebKit")
 
         detail += ", WKWebView available"
     return OK, detail

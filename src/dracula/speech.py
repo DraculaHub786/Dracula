@@ -490,8 +490,10 @@ def _synthesize_edge_tts(text: str, voice: str = "en-US-GuyNeural") -> bytes:
 def _synthesize_piper(text: str, model: str = "en_US-lessac-medium") -> bytes:
     """Local neural TTS using Piper (ONNX). No key needed."""
     try:
-        from piper import PiperVoice
-        voice = PiperVoice.load(model)
+        import importlib
+
+        piper_mod = importlib.import_module("piper")
+        voice = piper_mod.PiperVoice.load(model)
         buf = io.BytesIO()
         with wave.open(buf, "wb") as out:
             out.setnchannels(1)
