@@ -5,13 +5,17 @@ Isolated here so the shell can be swapped later (ADR 2).
 
 from __future__ import annotations
 
+import logging
 import sys
+import webbrowser
 from collections.abc import Callable
 from typing import Any
 
 import webview
 
 from .config import DATA_DIR, ROOT
+
+log = logging.getLogger(__name__)
 
 
 def force_foreground() -> bool:
@@ -81,31 +85,29 @@ def _force_foreground_windows() -> bool:
 def run_window(url: str, window_ref: dict[str, Any], title: str = "Dracula", hidden: bool = False,
                on_closing: Callable[[], bool] | None = None,
                on_start: Callable[[], None] | None = None) -> None:
-    """Blocks on the main thread until the window is closed.
-
-    `on_closing` is asked before any close (the HUD's button, Alt+F4, the taskbar); returning False keeps the
-    window, which is how closing becomes "hide and keep running". `hidden` starts without showing the window.
-
-    `on_start` runs once the web view's own loop is up, on a worker thread (T4.4). That ordering is the
-    point: pywebview reports the screen geometry only after `start`, and every window must already exist
-    before it, so anything that needs both - placing the orb, drawing its first frame - has to happen
-    here rather than before. It must not return until the app is closing, or pywebview treats the worker
-    as finished; the orb loop it runs is written to run forever.
-    """
-    # The web view opens a native Save As dialog for report downloads.
-    webview.settings["ALLOW_DOWNLOADS"] = True
-    window = webview.create_window(
-        title, url, width=1280, height=800, min_size=(1100, 680),
-        frameless=True, easy_drag=False, background_color="#05080D", text_select=True, hidden=hidden,
-    )
-    window_ref["win"] = window
-    if on_closing is not None:
-        window.events.closing += on_closing
-    # Web view user data would default to a folder in the user profile; keep it with the project data.
-    options: dict[str, Any] = {"private_mode": False, "storage_path": str(DATA_DIR / "webview")}
-    if sys.platform == "win32":
-        options["icon"] = str(ROOT / "assets" / "logo.ico")
-    if on_start is not None:
-        webview.start(on_start, **options)
-        return
-    webview.start(**options)
+    """Blocks on the main thread until the window is closed (Linux falls back to browser on WebView errors)."""
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        window = webview.create_window(
+            title, url, width=1280, height=800, min_size=(1100, 680),
+            frameless=True, easy_drag=False, background_color="#05080D", text_select=True, hidden=hidden,
+        )
+        window_ref["win"] = window
+        if on_closing is not None:
+            window.events.closing += on_closing
+        options: dict[str, Any] = {"private_mode": False, "storage_path": str(DATA_DIR / "webview")}
+        if sys.platform == "win32":
+            options["icon"] = str(ROOT / "assets" / "logo.ico")
+        if on_start is not None:
+            webview.start(on_start, **options)
+            return
+        webview.start(**options)
+    except Exception as exc:
+        if not sys.platform.startswith("linux"):
+            raise
+        log.warning("pywebview HUD unavailable on Linux (%s); falling back to browser HUD at %s", type(exc).__name__, url)
+        window_ref["browser_fallback"] = True
+        if not hidden:
+            webbrowser.open(url)
+        if on_start is not None:
+            on_start()

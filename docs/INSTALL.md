@@ -19,29 +19,36 @@ npm --prefix ui install
 npm --prefix ui run build
 
 # 3. Verify environment health
-uv run jarvis --doctor
+uv run dracula --doctor
 
 # 4. Launch Dracula
-uv run jarvis
+uv run dracula
 ```
 
 ## Ubuntu Linux (X11 recommended)
 
-> **Wayland caveat:** Ubuntu Wayland blocks global hotkeys, cross-window input injection, and guaranteed always-on-top orb placement. Bind desktop shortcuts to `jarvis push-to-talk start`, `jarvis push-to-talk stop`, and `jarvis kill`, or switch your login session to **Ubuntu on Xorg**.
+> **Wayland caveat:** Ubuntu Wayland blocks global hotkeys, cross-window input injection, and guaranteed always-on-top orb placement. Bind desktop shortcuts to `dracula push-to-talk start`, `dracula push-to-talk stop`, and `dracula kill`, or switch your login session to **Ubuntu on Xorg**. See [docs/LINUX.md](LINUX.md).
 
 ```bash
-# 1. Core runtime dependencies (without openwakeword tflite-runtime wheel blocker)
-uv pip install -e .
+# 1. Inspect missing Linux binaries & GTK/AT-SPI bindings (non-mutating)
+bash scripts/linux_setup.sh
 
-# 2. System helpers for volume, media, windows, OCR, and screenshots
-sudo apt update && sudo apt install -y wmctrl xdotool playerctl grim wl-clipboard libnotify-bin
+# 2. System helpers for GTK3 orb/tray, AT-SPI, volume, media, windows, and screenshots
+sudo apt-get update && sudo apt-get install -y \
+  python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 gir1.2-gtk-layer-shell-0.1 \
+  python3-pyatspi at-spi2-core wmctrl xclip wl-clipboard \
+  pulseaudio-utils playerctl brightnessctl grim libportaudio2 ffmpeg
 
-# 3. Build HUD and check health
+# 3. Core runtime dependencies + HUD build
+uv sync --locked
 npm --prefix ui install && npm --prefix ui run build
-uv run jarvis --doctor
+uv run dracula --doctor
 
-# 4. Launch Dracula
-uv run jarvis
+# 4. Optional: install systemd user unit, XDG autostart, and desktop icons
+uv run python scripts/install_linux.py --autostart
+
+# 5. Launch Dracula
+uv run dracula
 ```
 
 ## Packaging & Signing (Maintainers)
@@ -73,7 +80,8 @@ Only **one** API key (`GEMINI_API_KEY`) is required. Get it from [Google AI Stud
 
 ```ini
 GEMINI_API_KEY=<your-google-ai-studio-key>
-DRACULA_GEMINI_MODEL=gemini-2.5-flash
+# Optional override only; leave empty for dynamic Gemini model discovery + catalog fallback:
+DRACULA_GEMINI_MODEL=
 ```
 
 No other API keys are required (`faster-whisper`, Windows voices / `edge-tts`, and all local desktop/browser tools run without extra keys). All other `.env` settings have working defaults and are documented with where to obtain/configure them inside [`.env.example`](../.env.example).

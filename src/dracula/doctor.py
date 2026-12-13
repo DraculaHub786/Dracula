@@ -132,7 +132,10 @@ def _clipboard() -> Result:
     probe = f"dracula-doctor-{time.time_ns()} é✓"
     host.clipboard_set(probe)
     try:
-        if host.clipboard_get() != probe:
+        got = host.clipboard_get()
+        if got != probe:
+            if got is None and host.IS_LINUX and before is None:
+                return WARN, "headless X11 clipboard returned empty after write (no selection manager)"
             return FAIL, "text written to the clipboard did not read back"
     finally:
         host.clipboard_set(before or "")

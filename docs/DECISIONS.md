@@ -349,3 +349,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Unconditional `edge_tts` first priority in `TTS_FALLBACK_ORDER` and continuous Whisper transcription on unverified utterances.
 
 **Revisit if:** Native-speaker audio recordings (`T7.2`) and 2h false-wake benchmarks (`T7.3`) justify shipping a compiled `dracula.onnx` default model in `packs/wake/`.
+
+
+---
+
+## DEC-020 2026-12-13 Use AppImage (not Flatpak) for Linux binary distribution (Phase C6.5)
+
+**Decision:** Package standalone Linux builds using PyInstaller (`packaging/linux.spec`), `packaging/dracula.desktop`, `packaging/io.dracula.assistant.metainfo.xml`, and `packaging/icons/` wrapped as an **AppImage**, instead of shipping a Flatpak bundle.
+
+**Reason:** Dracula requires direct host access to X11 `wmctrl`/`xclip`/`python-xlib`, AT-SPI2 (`pyatspi`), PulseAudio/PipeWire (`wpctl`/`pactl`), `playerctl`, `brightnessctl`, `xdg-open`, systemd user units, and user-selected project directories — all of which Flatpak sandboxing restricts or forces behind runtime portal prompts. Maintainers build the AppImage with `packaging/build_linux.sh`.
+
+**Replaces:** Open packaging format choice in `02_IMPLEMENTATION_PLAN.md` C6.5.
+
+**Revisit if:** Linux desktop portals expose full AT-SPI2 accessibility trees and background shortcut bindings uniformly across GNOME, KDE, and wlroots.
