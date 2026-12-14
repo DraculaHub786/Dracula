@@ -21,7 +21,7 @@ sudo apt-get update && sudo apt-get install -y \
 
 ## HUD, Orb & Systemd User Service
 
-- **HUD on Linux (`C6.2`):** When native `pywebview` GTK/Qt WebKit bindings are unavailable, `dracula` automatically falls back to launching the authenticated HUD URL (`http://127.0.0.1:47821/#t=...`) in your default browser while the standalone `dracula orb` child process renders the status orb. Run `dracula --no-window` cleanly on servers/tilers.
+- **HUD & default Supervisor (`C6.2` / `R1.1`):** `dracula` launches under the multi-process `Supervisor` by default (`--direct` runs single-process for debugging). When native `pywebview` GTK/Qt WebKit bindings are unavailable, `dracula` falls back to launching the authenticated HUD URL (`http://127.0.0.1:47821/#t=...`) in your default browser while the standalone `dracula orb` child process renders the status orb. Run `dracula --no-window` cleanly on servers/tilers.
 - **Systemd user unit (`C6.3`):** Generate `~/.config/systemd/user/dracula.service` (`Restart=on-failure`, `WatchdogSec=30`) and hicolor icons via:
 
 ```bash

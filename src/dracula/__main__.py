@@ -125,7 +125,7 @@ def main() -> None:
         from . import doctor
 
         sys.exit(doctor.main(as_json=args.json, bundle=args.bundle))
-    if cmd is None and not args.no_window and not args.direct and env_var("SUPERVISED") == "1":
+    if cmd is None and not args.direct:
         sys.exit(_run_supervisor(args))
     _run_core(args)
 
@@ -135,7 +135,7 @@ def _run_supervisor(args: argparse.Namespace) -> int:
 
     _setup_logging(getattr(args, "verbose", False))
     ensure_dirs()
-    if not getattr(args, "no_window", False) and tray.summon_running_copy():
+    if not getattr(args, "no_window", False) and not getattr(args, "background", False) and tray.summon_running_copy():
         return 0
     requested_port = int(getattr(args, "port", 0) or PORT)
     specs = build_default_specs(
@@ -143,6 +143,7 @@ def _run_supervisor(args: argparse.Namespace) -> int:
         port=requested_port,
         safe_mode=bool(getattr(args, "safe_mode", False)),
         with_shell=not bool(getattr(args, "no_window", False)),
+        background=bool(getattr(args, "background", False)),
         python_exe=preferred_python_executable(),
     )
 

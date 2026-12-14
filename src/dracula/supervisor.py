@@ -339,11 +339,11 @@ class Supervisor:
                     if self._probe_http(rt.spec.health_url):
                         rt.last_heartbeat_at = now
                         rt.attempt = 0
-                    elif (now - rt.last_heartbeat_at) >= rt.spec.heartbeat_timeout_s:
+                    elif (now - max(rt.last_heartbeat_at, rt.started_at + rt.spec.startup_grace_s)) >= rt.spec.heartbeat_timeout_s:
                         unhealthy = True
                         log.warning("Child %s missed HTTP health checks; restarting", name)
                 elif rt.spec.pipe_heartbeat:
-                    if (now - rt.last_heartbeat_at) >= rt.spec.heartbeat_timeout_s:
+                    if (now - max(rt.last_heartbeat_at, rt.started_at + rt.spec.startup_grace_s)) >= rt.spec.heartbeat_timeout_s:
                         unhealthy = True
                         log.warning("Child %s missed pipe heartbeat; restarting", name)
 
@@ -385,7 +385,8 @@ class Supervisor:
 
 
 def build_default_specs(*, data_dir: Path, port: int = 47821, safe_mode: bool = False,
-                        with_shell: bool = True, python_exe: str | None = None) -> list[ChildSpec]:
+                        with_shell: bool = True, background: bool = False,
+                        python_exe: str | None = None) -> list[ChildSpec]:
     """Construct the supervised process graph for interactive Dracula launches."""
     exe = python_exe or sys.executable
     active_port = port if is_port_free(port, "127.0.0.1") else pick_free_port(port, "127.0.0.1")
@@ -400,14 +401,17 @@ def build_default_specs(*, data_dir: Path, port: int = 47821, safe_mode: bool = 
             critical=True,
             health_url=f"http://127.0.0.1:{active_port}/api/health",
             heartbeat_timeout_s=10.0,
-            startup_grace_s=15.0,
+            startup_grace_s=25.0,
         )
     ]
     if with_shell and not safe_mode:
+        shell_argv = [exe, "-m", "dracula", "shell"]
+        if background:
+            shell_argv.append("--background")
         specs.append(
             ChildSpec(
                 name="shell",
-                argv=[exe, "-m", "dracula", "shell"],
+                argv=shell_argv,
                 restart="backoff",
                 critical=False,
             )

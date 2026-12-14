@@ -21,7 +21,7 @@ npm --prefix ui run build
 # 3. Verify environment health
 uv run dracula --doctor
 
-# 4. Launch Dracula
+# 4. Launch Dracula (runs multi-process Supervisor by default; use `--direct` for single-process debug)
 uv run dracula
 ```
 
@@ -47,7 +47,7 @@ uv run dracula --doctor
 # 4. Optional: install systemd user unit, XDG autostart, and desktop icons
 uv run python scripts/install_linux.py --autostart
 
-# 5. Launch Dracula
+# 5. Launch Dracula (supervised by default; use `--direct` for single-process debug)
 uv run dracula
 ```
 
