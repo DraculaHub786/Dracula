@@ -112,3 +112,163 @@ def test_r55_local_model_doc_states_latency_accuracy_and_limits() -> None:
     assert "5.0 s" in doc
     assert "80%" in doc
     assert "7B" in doc
+
+
+# -- R6: Tool disposition audit, 5-step gated+verified run & Linux hotkey parity ---------------
+
+
+def test_r61_every_dormant_tool_is_unresolvable_and_documented() -> None:
+    """R6.1: Every tool in REGISTRY is documented in docs/TOOLS.md; dormant tools cannot resolve."""
+    from dracula import tools
+    from dracula.tools import registry
+
+    doc = (ROOT / "docs" / "TOOLS.md").read_text(encoding="utf-8")
+    for name in sorted(tools.REGISTRY):
+        assert f"`{name}`" in doc, f"{name} missing from docs/TOOLS.md"
+        if name not in registry.OFFERED and name not in registry.RESTRICTED:
+            assert tools.resolve(name) is None, f"dormant tool {name} resolved unexpectedly"
+
+
+@pytest.mark.asyncio
+async def test_r63_five_step_orchestrator_progress_gate_and_verifier_stop(tmp_path: Any) -> None:
+    """R6.3: 5-step batch emits (index, 5) progress, gates Tier 3 approval, verifies, and stops on fail."""
+    import asyncio
+    from pathlib import Path
+
+    from dracula.orchestrator import Orchestrator
+    from dracula.outcome_verify import OutcomeVerifier, VerificationResult
+    from dracula.providers.base import ToolCall
+    from dracula.providers.router import Route
+    from dracula.store import Store
+
+    store = Store(Path(tmp_path) / "r63.db")
+    events: list[dict] = []
+    turns = 0
+
+    class _FiveStepRouter(Router):
+        def __init__(self) -> None:
+            super().__init__(store.get_settings)
+
+        async def stream(self, _sys: str, _msgs: list, _schemas: list, role: str = "smart"):
+            nonlocal turns
+            turns += 1
+            yield Route("fake", "fake-model")
+            if turns == 1:
+                yield Completion(
+                    text="",
+                    tool_calls=[
+                        ToolCall("c1", "system_status", {}),
+                        ToolCall("c2", "timer_set", {"duration": "60s", "label": "Tea"}),
+                        ToolCall("c3", "timer_list", {}),
+                        ToolCall("c4", "calendar_create", {"title": "Sync", "starts_at": "2026-12-15T10:00:00Z"}),
+                        ToolCall("c5", "email_draft", {"to": ["a@example.com"], "subject": "Hi", "body": "Notes"}),
+                    ],
+                    stop="tool_use",
+                )
+            else:
+                yield Completion(text="All 5 steps verified.", tool_calls=[], stop="end")
+
+    async def _broadcast(m: dict) -> None:
+        events.append(m)
+        if m.get("type") == "approval.request":
+            orch.resolve_approval(m["approval_id"], "allow", False)
+
+    verifier = OutcomeVerifier()
+    orch = Orchestrator(store, _FiveStepRouter(), _broadcast, verifier=verifier)
+    try:
+        await orch.submit("check system status, set timer, list timers, create calendar event, and draft email")
+        for _ in range(100):
+            if not orch.busy:
+                break
+            await asyncio.sleep(0.05)
+        assert not orch.busy
+        starts = [e for e in events if e.get("type") == "tool.start"]
+        assert [(s["index"], s["total"]) for s in starts] == [(0, 5), (1, 5), (2, 5), (3, 5), (4, 5)]
+        ends = [e for e in events if e.get("type") == "tool.end"]
+        assert len(ends) == 5 and all(e["status"] == "ok" for e in ends)
+        assert any(e.get("type") == "approval.request" for e in events)
+        assert any(e.get("type") == "assistant.done" for e in events)
+
+        # Now prove fail-closed mid-batch stop when step 3 verifier returns verified=False
+        events2: list[dict] = []
+        turns = 0
+        fail_verifier = OutcomeVerifier()
+
+        async def _fail_third(tool_name: str, _args: dict, _res: Any) -> VerificationResult:
+            if tool_name == "timer_list":
+                return VerificationResult(False, 1.0, "Simulated step-3 mismatch")
+            return VerificationResult(True, 0.9, "ok")
+
+        fail_verifier.register_verifier("timer_list", _fail_third)
+
+        async def _broadcast2(m: dict) -> None:
+            events2.append(m)
+
+        orch2 = Orchestrator(store, _FiveStepRouter(), _broadcast2, verifier=fail_verifier)
+        await orch2.submit("check system status, set timer, list timers, create calendar event, and draft email")
+        for _ in range(100):
+            if not orch2.busy:
+                break
+            await asyncio.sleep(0.05)
+        assert not orch2.busy
+        starts2 = [e for e in events2 if e.get("type") == "tool.start"]
+        assert [s["tool"] for s in starts2] == ["system_status", "timer_set", "timer_list"]
+    finally:
+        store.close()
+
+
+def test_r64_linux_x11_hotkey_bindings_and_wayland_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R6.4: Linux X11 binds Ctrl+Alt+J/BackSpace via libX11; Wayland cleanly declines grabbing."""
+    import ctypes
+    from types import SimpleNamespace
+
+    from dracula import hotkeys
+    from dracula.host import _linux
+
+    # Wayland exits immediately without calling libX11
+    monkeypatch.setattr(_linux, "is_wayland", lambda: True)
+    hk_wl = hotkeys._LinuxX11Hotkeys(lambda: None, lambda: None)
+    hk_wl.start()
+    hk_wl.join(timeout=2.0)
+    assert hk_wl.registered == {"summon": False, "kill": False}
+
+    # X11 grabs keysyms 0x006A ('j') and 0xFF08 ('BackSpace') cleanly and ungrabs on stop()
+    monkeypatch.setattr(_linux, "is_wayland", lambda: False)
+    monkeypatch.setenv("DISPLAY", ":99")
+    grabs: list[tuple[str, int]] = []
+
+    class _Func:
+        def __init__(self, fn):
+            self._fn = fn
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            return self._fn(*args)
+
+    fake_x11 = SimpleNamespace(
+        XOpenDisplay=_Func(lambda _d: 12345),
+        XDefaultRootWindow=_Func(lambda _d: 99),
+        XKeysymToKeycode=_Func(lambda _d, sym: 44 if sym == 0x006A else 22),
+        XGrabKey=_Func(lambda _d, kc, m, *_a: grabs.append(("grab", kc))),
+        XUngrabKey=_Func(lambda _d, kc, m, *_a: grabs.append(("ungrab", kc))),
+        XPending=_Func(lambda _d: 0),
+        XNextEvent=_Func(lambda _d, _ev: 0),
+        XCloseDisplay=_Func(lambda _d: grabs.append(("close", 0))),
+    )
+    monkeypatch.setattr(ctypes, "CDLL", lambda _name: fake_x11)
+    hk_x11 = hotkeys._LinuxX11Hotkeys(lambda: None, lambda: None)
+    hk_x11.start()
+    for _ in range(30):
+        if all(hk_x11.registered.values()):
+            break
+        import time
+
+        time.sleep(0.02)
+    assert hk_x11.registered == {"summon": True, "kill": True}
+    hk_x11.stop()
+    hk_x11.join(timeout=2.0)
+    assert any(op == "grab" and kc == 44 for op, kc in grabs)
+    assert any(op == "ungrab" and kc == 22 for op, kc in grabs)
+    assert ("close", 0) in grabs
+

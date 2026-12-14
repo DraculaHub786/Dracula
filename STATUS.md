@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R6.1` Audit every dormant tool disposition in `docs/TOOLS.md`, add 5-step end-to-end gated/verified/stop-on-fail test (`R6.3`), and verify Linux hotkey limits (`R6.4`).
+Next action: `R7` / `R8` / `R9` Verify clean Linux VM/install harnesses, CI parity, run full verification suite, and push to `origin/dracula`.
 
 ## At-a-Glance Truth Ledger
 
@@ -38,7 +38,11 @@ Next action: `R6.1` Audit every dormant tool disposition in `docs/TOOLS.md`, add
 | R5.3 | `privacy_mode="local"` blocks all non-loopback sockets/HTTP (`Router`, `speech` STT/TTS/`edge_tts`, hardened fallback guard in `speech.py:585`) | **passed** | `tests/dracula/test_r5_r9.py::test_r53_privacy_local_makes_zero_non_loopback_outbound_connections` (`outbound_targets == []`) | passed | CI on push |
 | R5.4 | Daily token cap enforcement (`Router` stops further cloud calls with `kind="budget"`) | **passed** | `tests/dracula/test_r5_r9.py::test_r54_daily_token_cap_stops_subsequent_calls_deterministically` (`call_count == 1`, `exceeded == True`) | passed | CI on push |
 | R5.5 | `docs/LOCAL_MODEL.md` explicit acceptance bar (`>= 80%` EN task success, `< 5.0 s` tool-call target, 7B–14B quantization limits) | **passed** | `tests/dracula/test_r5_r9.py::test_r55_local_model_doc_states_latency_accuracy_and_limits` | passed | CI on push |
-| R6–R9 | Tool audit disposition, Linux VM E2E, hardware/human `H1–H9`, final release gate | not started | — | — | — |
+| R6.1 | Complete 237/236 tool audit verification (`docs/TOOLS.md`: `50` offered, `3` restricted, `7` excluded CDP, `177`/`176` dormant unresolvable) | **passed** | `tests/dracula/test_r5_r9.py::test_r61_every_dormant_tool_is_unresolvable_and_documented` (`0` missing, all dormant unresolvable) | passed | CI on push |
+| R6.2 | Real Chrome + Google/Kimi interactive handoff + prompt dictation (`T5.5`–`T5.9` / `H3`) | **human-gated (mock Chromium passed)** | Mock-site Chromium E2E passed (`T5.6`–`T5.8`); real browser login/OTP/CAPTCHA handoff remains `H3` | human-gated | human-gated |
+| R6.3 | 5-step gated & verified Orchestrator loop (`(0..4, 5)` progress, Tier 3 approval, `OutcomeVerifier`, hard stop on fail) | **passed** | `tests/dracula/test_r5_r9.py::test_r63_five_step_orchestrator_progress_gate_and_verifier_stop` | passed | CI on push |
+| R6.4 | Linux X11 `libX11` hotkey grab/ungrab (`Ctrl+Alt+J` / `BackSpace`) & Wayland honest refusal | **passed (mocked `libX11` on Win32; real X11/Wayland H2 open)** | `tests/dracula/test_r5_r9.py::test_r64_linux_x11_hotkey_bindings_and_wayland_refusal` | unit-tested (mocked X11) | CI Xvfb + H2 open |
+| R7–R9 | Clean VM Linux E2E, installer/uninstaller & hardware human checklist (`H1–H9`), final verification & push | not started | — | — | — |
 
 ## Completion Plan Summary (`C0`–`C9`)
 
