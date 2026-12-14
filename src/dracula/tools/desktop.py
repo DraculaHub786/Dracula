@@ -14,7 +14,7 @@ import psutil
 from pydantic import Field
 
 from .. import host
-from ..policy import Tier, normalise_web_url
+from ..policy import Tier
 from .registry import Args, ToolError, tool
 from .system import NoArgs
 
@@ -269,22 +269,21 @@ class UrlArgs(Args):
     url: str = Field(..., min_length=4, max_length=2000, description="http(s) URL. A bare domain is treated as https.")
 
 
-def _normalise_url(raw: str) -> str:
-    url = normalise_web_url(raw)
-    if url is None:
-        raise ToolError("Only plain http and https URLs can be opened.")
-    return url
+def _normalise_url(raw: str, *, resolve_dns: bool = False) -> str:
+    from ..core.net_guard import validate_public_url
+
+    return validate_public_url(raw, resolve_dns=resolve_dns)
 
 
 def _classify_url(a: UrlArgs) -> tuple[Tier, str]:
-    _normalise_url(a.url)
+    _normalise_url(a.url, resolve_dns=False)
     return Tier.T1, ""
 
 
 @tool("web_open", "Open a web page in the default browser.", UrlArgs, Tier.T1,
       summary=lambda a: f"Open {a.url}", classify=_classify_url)
 async def web_open(a: UrlArgs) -> dict:
-    url = _normalise_url(a.url)
+    url = _normalise_url(a.url, resolve_dns=True)
     if not await asyncio.to_thread(webbrowser.open, url):
         raise ToolError("No browser could be opened.")
     return {"opened": url}

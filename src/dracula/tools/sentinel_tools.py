@@ -76,8 +76,15 @@ def _check_one(w: dict[str, Any]) -> dict[str, Any]:
             if triggered:
                 w["_last_hash"] = current
     elif cond == "url_reachable":
+        from ..core.net_guard import resolve_and_validate_url
+
         try:
-            req = urllib.request.Request(target, method="HEAD", headers={"User-Agent": "Dracula/1.0"})
+            resolved = resolve_and_validate_url(target, resolve_dns=True)
+            req = urllib.request.Request(
+                resolved.pinned_url,
+                method="HEAD",
+                headers={"User-Agent": "Dracula/1.0", "Host": resolved.host_header},
+            )
             with urllib.request.urlopen(req, timeout=5) as resp:
                 value = resp.status
                 triggered = 200 <= resp.status < 400

@@ -16,8 +16,9 @@ from typing import Any
 from pydantic import Field
 
 from ..config import DATA_DIR
+from ..core.net_guard import validate_public_url
 from ..errors import NeedsUser
-from ..policy import Tier, normalise_web_url
+from ..policy import Tier
 from .registry import Args, ToolError, tool
 from .system import NoArgs
 
@@ -159,11 +160,8 @@ async def shutdown() -> None:
     _pw = None
 
 
-def _normalise(raw: str) -> str:
-    url = normalise_web_url(raw)
-    if url is None:
-        raise ToolError("Only plain http and https URLs can be opened.")
-    return url
+def _normalise(raw: str, *, resolve_dns: bool = False) -> str:
+    return validate_public_url(raw, resolve_dns=resolve_dns)
 
 
 async def _guard(coro: Any, what: str) -> Any:
@@ -200,11 +198,12 @@ def _classify_open(a: OpenArgs) -> tuple[Tier, str]:
       OpenArgs, Tier.T1, summary=lambda a: f"Browse to {a.url}", classify=_classify_open)
 async def browser_open(a: OpenArgs) -> dict:
     global _page
+    target_url = _normalise(a.url, resolve_dns=True)
     async with _lock:
         page = await _ensure()
         if a.new_tab:
             page = _page = await _ctx.new_page()
-        await _guard(page.goto(_normalise(a.url), wait_until="domcontentloaded", timeout=30000), "Loading the page")
+        await _guard(page.goto(target_url, wait_until="domcontentloaded", timeout=30000), "Loading the page")
         await page.bring_to_front()
         return {"url": page.url, "title": await page.title()}
 

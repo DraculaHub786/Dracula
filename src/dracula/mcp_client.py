@@ -149,7 +149,7 @@ class McpManager:
                         await self._notify()
 
                     auth = self.sign_ins.provider(server.name, cfg["url"], on_state)
-                    http = httpx2.AsyncClient(auth=auth, follow_redirects=True,
+                    http = httpx2.AsyncClient(auth=auth, follow_redirects=False,
                                               timeout=httpx2.Timeout(60.0, connect=10.0))
                     transport = streamable_http_client(cfg["url"], http_client=http)
                     first_reply = SIGN_IN_TIMEOUT_S + 30  # leave time for the user to approve in the browser

@@ -89,7 +89,9 @@ async def music_play(a: MusicPlayArgs) -> dict:
     results = await asyncio.to_thread(_ytmusic_search, a.query, 1, "song")
     if not results:
         raise ToolError(f"No results for: {a.query}")
-    url = results[0]["url"]
+    from ..core.net_guard import validate_public_url
+
+    url = validate_public_url(results[0]["url"], resolve_dns=False)
     await asyncio.to_thread(webbrowser.open, url)
     return {"playing": results[0]["title"], "artist": results[0]["artist"], "url": url}
 

@@ -45,7 +45,7 @@ def test_c7_web_tools_ssrf_and_injection(monkeypatch) -> None:
         with pytest.raises(ToolError):
             validate_public_url(bad)
 
-    assert validate_public_url("https://example.org/docs") == "https://example.org/docs"
+    assert validate_public_url("https://example.org/docs", resolve_dns=False) == "https://example.org/docs"
 
     async def _run() -> None:
         search_html = (
@@ -59,18 +59,19 @@ def test_c7_web_tools_ssrf_and_injection(monkeypatch) -> None:
         )
 
         def _handler(request: httpx.Request) -> httpx.Response:
-            if "duckduckgo" in str(request.url):
+            if "duckduckgo" in str(request.headers.get("host", "")):
                 return httpx.Response(200, text=search_html)
             return httpx.Response(200, text=page_html)
 
+        fake_dns = lambda h, p: ["93.184.216.34"]
         transport = httpx.MockTransport(_handler)
         async with httpx.AsyncClient(transport=transport) as client:
-            res = await fetch_search_results("dracula docs", limit=5, client=client)
+            res = await fetch_search_results("dracula docs", limit=5, client=client, resolver=fake_dns)
             assert res["count"] == 2
             assert res["results"][0]["url"] == "https://example.org/a"
             assert res["injection_warning"]
 
-            page = await fetch_page_text("https://example.org/a", client=client)
+            page = await fetch_page_text("https://example.org/a", client=client, resolver=fake_dns)
             assert "Hello world." in page["text"]
             assert "bad()" not in page["text"]
             assert page["injection_warning"]

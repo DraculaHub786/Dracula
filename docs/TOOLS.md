@@ -272,3 +272,16 @@ Present in upstream module imports for completeness/testing, but withheld from `
 | `youtube_play` | `youtube_tools` | `T1` | Dormant / not in `OFFERED` (`tools.resolve()` returns `None`). |
 | `youtube_search` | `youtube_tools` | `T0` | Dormant / not in `OFFERED` (`tools.resolve()` returns `None`). |
 | `youtube_transcript` | `youtube_tools` | `T0` | Dormant / not in `OFFERED` (`tools.resolve()` returns `None`). |
+
+## 5. URL-Fetching Tools & Modules SSRF Audit (`R0.1`)
+
+| Component | Target Types | Guard Applied |
+|---|---|---|
+| `web_tools.py` (`web_fetch`, `web_search`) | Arbitrary `http(s)` / DuckDuckGo search + returned result URLs | `net_guard.fetch_public_url` (`getaddrinfo` pre-validation, non-canonical IPv4/CGNAT/NAT64/IPv6-mapped rejection, validated IP pinning with `Host` + `sni_hostname`, hop-by-hop redirect validation, search result href filtering) |
+| `browser.py` (`browser_open`) | User/model `http(s)` URL | `net_guard.validate_public_url(..., resolve_dns=False)` in `_classify_open`, `resolve_dns=True` before `page.goto` |
+| `desktop.py` (`web_open`) | User/model `http(s)` URL | `net_guard.validate_public_url(..., resolve_dns=False)` in `_classify_url`, `resolve_dns=True` before `webbrowser.open` |
+| `sentinel_tools.py` (`_check_one` `url_reachable`) | Watcher URL target | `net_guard.resolve_and_validate_url(..., resolve_dns=True)` with pinned IP + `Host` header before `urllib.request.urlopen` |
+| `music_tools.py` (`music_play`, `_fetch_lyrics`) | YouTube/Spotify result URL; fixed `api.lyrics.ovh` | `net_guard.validate_public_url` before `webbrowser.open`; fixed vendor host |
+| `mcp_client.py` (`McpManager._run`) | User-configured MCP server URL | `follow_redirects=False` on HTTP client (prevents blind open-redirect SSRF) |
+| `credential_tools.py`, `weather_tools.py`, `buffer_tools.py`, `revenucat_tools.py`, `location.py` | Fixed vendor API base URLs | Hardcoded HTTPS vendor origins (`api.pwnedpasswords.com`, `api.open-meteo.com`, `api.bufferapp.com`, etc.) |
+| `homeassistant.py`, `providers/`, `imagegen_tools.py`, `supervisor.py` | Local/configured daemon endpoints | Explicit user-configured base URLs (`127.0.0.1` loopback for supervisor/SD/ComfyUI/`dracula-local`) |

@@ -55,7 +55,7 @@ def test_c8_fuzz_tool_args_and_ssrf_bounds() -> None:
                 pass
 
         try:
-            url = validate_public_url(s)
+            url = validate_public_url(s, resolve_dns=False)
             assert url.startswith(("http://", "https://"))
         except ToolError:
             pass
