@@ -4,11 +4,13 @@ This document records every registered tool in `dracula.tools.REGISTRY` alongsid
 
 ## Summary
 
-- **Total registered tools in `REGISTRY`:** 237
+<!-- BEGIN GENERATED:TOOLS_SUMMARY -->
+- **Total registered tools in `REGISTRY`:** 237 on Windows / 236 on Linux & macOS (`night_light_toggle` is Windows-only)
 - **Default offered tools (`OFFERED`):** 50
 - **Restricted tools (`RESTRICTED`, contract skill grant required):** 3
 - **Explicitly excluded legacy Chrome CDP tools:** 7
-- **Dormant / unoffered tools in `REGISTRY` (unresolvable at runtime):** 177
+- **Dormant / unoffered tools in `REGISTRY` (unresolvable at runtime):** 177 on Windows / 176 on Linux & macOS
+<!-- END GENERATED:TOOLS_SUMMARY -->
 
 ## 1. Default Offered Tools (`OFFERED`)
 

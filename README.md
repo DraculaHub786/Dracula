@@ -5,13 +5,17 @@
 <h1 align="center">Dracula</h1>
 <p align="center">
   <b>Voice-First Safety-Bounded Desktop Assistant for Windows &amp; Linux</b><br/>
-  English &amp; Hindi (+ Marathi/Bhojpuri beta) · 50 allowlisted tools (237 registered) · Task-Contract Gated
+<!-- BEGIN GENERATED:README_TAGLINE -->
+  English &amp; Hindi (+ Marathi/Bhojpuri beta) · 50 allowlisted tools (237 Windows / 236 Linux &amp; macOS registered) · Task-Contract Gated
+<!-- END GENERATED:README_TAGLINE -->
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
+<!-- BEGIN GENERATED:README_BADGE -->
   <img src="https://img.shields.io/badge/allowlisted_tools-50-green" alt="50 Allowlisted Tools"/>
+<!-- END GENERATED:README_BADGE -->
 </p>
 
 ---
@@ -52,7 +56,7 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | C8 | Security Re-Audit, Licence/Secret Scans & Expanded Fuzzing | **Verified** (Windows) | Dynamic `pyproject.toml` `licence_audit.py --check`, `scripts/security_scan.py` (0 secrets, clean `.gitignore`/history, `DEC-017`), `npm audit --omit=dev` (0 vulns), CI security gate, updated `SECURITY_CHECKLIST.md` (C2–C7 boundaries), dead-code trim (`scheduler.py`), 320-case Args/SSRF/Gemini-SSE fuzz suite |
 | C9 | Final Polish, Onboarding Flow, `DEC-021` & Release Ledger | **Verified** (Windows) | Guided 8-step HUD onboarding (including language/`Test Microphone`/orb state preview), `build_linux.sh` optional `appimagetool` AppImage step, verified `scripts/uninstall.py`, `DEC-021` (signed manual releases only), final `README.md` & `STATUS.md` truthfulness sweep |
 
-**Latest verification:** tracked in [STATUS.md](STATUS.md) — Python `2017 passed, 13 skipped, 12 deselected` (including `tests/chaos/`, `tests/providers/contract/`, `tests/dracula/test_phase_c4.py`..`test_phase_c9.py`), HUD `25 passed` + Vite build clean, Ruff clean, `check_no_jarvis.py --strict` clean, `gen_requirements.py --check` clean, `licence_audit.py --check` & `security_scan.py` clean, live Gemini v1beta model discovery + tool call + `audio/wav` STT verified, and `uv run --locked dracula --doctor` (`17 passed, 1 warning, 0 failed`; `50` offered tools, `237` registered; Chrome extension not yet loaded locally). Local archive extraction (`scripts/setup_local_specialists.py --extract-only`), `.env.example`/`.env` loader, and `requirements*.txt` manifests are in place; T5.6–T5.8 are verified against saved HTML and mock sites in Chromium; Stage 6 Linux code, Stage 7 wake gate, T10.5 installers/uninstaller, and optional specialist workers are unit-tested on Windows 11 (live Linux host/CI result pending push, 60-min chaos soak, clean VM install, `.venv-browser-use`/`.venv-ufo2` live runs, and human orb/login/2h speech checks remain manual/optional).
+**Latest verification:** tracked in [STATUS.md](STATUS.md) — full randomized `pytest`, React/Vite HUD tests & build, Ruff, `check_no_jarvis.py --strict`, `gen_requirements.py --check`, `gen_readme_counts.py --check`, `licence_audit.py --check`, `security_scan.py`, live Gemini `gemini-flash-lite-latest` model discovery + tool calls + EN/HI voice sweep (`docs/eval_voice.md`), and `dracula --doctor`. Human-gated and clean-VM/Linux checks remain explicitly labeled `human-gated` / `unavailable` in [STATUS.md](STATUS.md).
 
 ## Branding & Surface
 
@@ -76,7 +80,9 @@ Rename the assistant to anything you want from Settings or during onboarding. Th
 - **Task-Class Model Ladder**: routes `command`, `chat`, `plan`, `vision`, and `speech` tiers (`fast_local`, `fast_cloud`, `smart`, `premium`) and escalates strictly on measured validation or verifier failures
 - **Streaming responses** with token-by-token output and model attribution
 
-### Computer Control (50 Allowlisted / 237 Registered Tools across 66 modules)
+<!-- BEGIN GENERATED:README_TOOLS_HEADER -->
+### Computer Control (50 Allowlisted / 237 Windows, 236 Linux Registered Tools across 69 modules)
+<!-- END GENERATED:README_TOOLS_HEADER -->
 
 **Desktop and Windows**
 - Search and launch installed applications
@@ -298,10 +304,12 @@ Dracula
 |-- Python 3.12 Backend (FastAPI + uvicorn)
 |   |-- WebSocket Gateway (loopback only, port 47821)
 |   |-- Orchestrator (agent loop, tool dispatch)
-|   |-- Provider Router (8 providers, health tracking, fallback)
+<!-- BEGIN GENERATED:README_ARCH_COUNTS -->
+|   |-- Provider Router (9 providers, health tracking, fallback)
 |   |-- Policy Engine (tier enforcement, taint tracking)
 |   |-- Fast-Path Intent Matcher (instant commands)
-|   |-- Tool Registry (38 allowlisted / 232 registered tools across 64 modules, pydantic validation)
+|   |-- Tool Registry (50 allowlisted / 237 Windows, 236 Linux registered across 69 modules, pydantic validation)
+<!-- END GENERATED:README_ARCH_COUNTS -->
 |   |-- Background Task Engine (SQLite, checkpointing)
 |   |-- Deep Research Pipeline (5-stage with verification)
 |   |-- Routine Engine (scheduled proactive tasks)
@@ -449,7 +457,9 @@ Dracula/
 |   |-- gateway.py        # Hub class, WebSocket server, lifecycle
 |   |-- orchestrator.py   # Agent loop, specialist routing, contract gate, kill switch
 |   |-- providers/        # LLM provider implementations
-|   |-- tools/            # 50 allowlisted tools (237 registered across 66 modules)
+<!-- BEGIN GENERATED:README_STRUCT_COUNTS -->
+|   |-- tools/            # 50 allowlisted tools (237 Windows / 236 Linux registered across 69 modules)
+<!-- END GENERATED:README_STRUCT_COUNTS -->
 |   |-- host/             # Operating-system layer (Windows, Linux, macOS)
 |   |-- doctor.py         # `dracula --doctor` self-check
 |   |-- policy.py         # Tier enforcement, taint tracking

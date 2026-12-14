@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R4.1` Build `scripts/gen_readme_counts.py` and fix `test_c9_readme_tool_counts_and_honest_limits` cross-OS failure (`README.md`, `docs/TOOLS.md`).
+Next action: `R4.2` Update `.github/workflows/ci.yml` (`gen_readme_counts --check`, `chaos` suite, Linux `systemd-analyze verify`, pip/npm audit).
 
 ## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
 
@@ -21,7 +21,8 @@ Next action: `R4.1` Build `scripts/gen_readme_counts.py` and fix `test_c9_readme
 | R3.1 | Remove `hey_jarvis` default wake download/load (`wake.py`, `test_wake_model_gate.py`, `DEC-023`); default two-stage VAD + "Dracula" verification (`dracula*.onnx` stays 2h-gated `T7.3`) | **passed (code + DEC-023; 2h `dracula.onnx` training human-gated `T7.3`)** | `uv run --no-sync pytest -q tests/dracula/test_wake_model_gate.py tests/dracula/test_wake_unicode.py tests/dracula/test_phase_c5.py tests/test_capabilities.py` (refuses un-gated `dracula_v1.onnx` and implicit `hey_jarvis` download; allows `include_jarvis_alias=True`; `load_model()` gracefully falls back to `None` -> VAD+STT); Ruff clean | passed (`dracula.onnx` T7.3 human-gated) | CI on push |
 | R3.2 | Live Gemini API STT benchmark (`model_sweep.py --backend api`, `models.yaml` live `gemini-flash-lite-latest`, `speech.py` Hinglish script prompt, `packs/hi.yaml` + golden tests -> `docs/eval_voice.md`) | **passed (live Gemini API over 10 synthetic EN/HI clips; real recordings T7.2 open)** | `uv run --no-sync python scripts/model_sweep.py --backend api --engine gemini` (`en`: **0.0% WER / 100% intent (4/4)**; `hi`: **35.7% WER / 100% intent (6/6)** on `gemini-flash-lite-latest`); fixed `gemini-2.5-flash` (404) & `gemini-flash-latest` (35s timeout) in `models.yaml`; pytest (`test_nlu_packs.py`, `test_phase_c5.py`, `test_phase_c3.py`) & Ruff clean | passed (live Gemini synthetic corpus) | CI mocked tests |
 | R3.3 | Real-recording gates (`T7.2` noisy-room/Hindi recordings, `T7.3` 2h false-wake audio, `T2.6` native `mr`/`bho` speaker review — `H4`/`H5`) | **human-gated** | Requires physical human audio recordings & native Marathi/Bhojpuri review; synthetic fallback never presented as real speech proof | human-gated | human-gated |
-| R4.1–R4.5 | Cross-OS generated README/registry counts, CI truth + random-order/chaos/audit jobs, Android `com.dracula.app`, doc cleanup | not started | — | — | — |
+| R4.1 | `scripts/gen_readme_counts.py` + generated markers in `README.md`/`docs/TOOLS.md` & cross-OS `test_phase_c9.py` fix (`237` Win / `236` POSIX) | **passed** | `uv run --no-sync python scripts/gen_readme_counts.py --check` (`50 offered / 237 Win, 236 POSIX registered`), `uv run --no-sync pytest -q tests/dracula/test_phase_c9.py` & Ruff clean; stale `38/232` & `2017` removed | passed | CI on push |
+| R4.2–R4.5 | CI chaos/systemd/audit jobs, Android `com.dracula.app`, `THIRD_PARTY_NOTICES.md`, doc & `STATUS.md` cleanup | not started | — | — | — |
 | R5–R9 | Live provider matrix & privacy-local outbound test, tool disposition audit, Linux VM E2E, release prep & H1–H9 human checklist | not started | — | — | — |
 
 ## Completion Plan Progress (`docs/plan/completion/02_IMPLEMENTATION_PLAN.md`)

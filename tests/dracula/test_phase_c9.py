@@ -81,11 +81,18 @@ def test_c9_packaging_specs_and_clean_uninstall(tmp_path: Path) -> None:
 
 
 def test_c9_readme_tool_counts_and_honest_limits() -> None:
-    """C9.4: README numbers match live registry and document Hindi/Wayland/UAC/license limits."""
+    """C9.4 / R4.1: README & TOOLS.md match live registry across Windows/Linux and document limits."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     offered = len(registry.OFFERED)
     registered = len(tools.REGISTRY)
-    assert f"{offered} allowlisted tools ({registered} registered)" in readme
-    assert f"{offered} Allowlisted / {registered} Registered Tools" in readme
+    assert f"{offered} allowlisted tools" in readme
+    assert str(registered) in readme
+
+    spec = importlib.util.spec_from_file_location("gen_readme_counts", ROOT / "scripts" / "gen_readme_counts.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.main(["--check"]) == 0
+
     for limit_marker in ("Wayland", "UAC", "beta", "LICENSE"):
         assert limit_marker in readme, f"README missing honest limitation marker: {limit_marker}"
