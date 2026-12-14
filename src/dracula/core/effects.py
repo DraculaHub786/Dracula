@@ -86,7 +86,8 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
             + r"volume|mute|unmute|silence|louder|quieter|softer|play|pause|unpause|resume|next|previous|skip|"
             + r"last song|go back a track|stop music|stop playback|stop playing|lock|timer|countdown|note|screenshot|capture|"
             + r"reminder|alarm|calendar|event|schedule|draft|cancel|"
-            + r"close|minimize|minimise|maximize|maximise|restore|copy|clipboard)\b"
+            + r"close|minimize|minimise|maximize|maximise|restore|copy|clipboard|"
+            + r"badhao|badha\s*do|kam\s*karo|chalao|chala\s*do|shuru\s*karo|roko|rok\s*do|band\s*karo)\b"
         ),
         "system_change",
     ),

@@ -272,3 +272,31 @@ def test_r64_linux_x11_hotkey_bindings_and_wayland_refusal(monkeypatch: pytest.M
     assert any(op == "ungrab" and kc == 22 for op, kc in grabs)
     assert ("close", 0) in grabs
 
+
+# -- R7: Cross-platform installer artifact & clean-removal generation check ----------------------
+
+
+def test_r7_linux_installer_creates_unit_desktop_metainfo_and_icons_cleanly(tmp_path: Any) -> None:
+    """R7.3 prep: install_linux writes valid systemd unit, desktop, metainfo & hicolor icons in temp HOME."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("install_linux", ROOT / "scripts" / "install_linux.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    tmp = Path(tmp_path)
+    cfg_home = tmp / "config"
+    data_home = tmp / "share"
+    res = mod.install_linux(config_home=cfg_home, data_home=data_home, enable_autostart=True, install_icons=True)
+    unit_path = Path(res["systemd_unit"])
+    assert unit_path.is_file()
+    svc_txt = unit_path.read_text(encoding="utf-8")
+    assert "Restart=on-failure" in svc_txt and "WatchdogSec=30" in svc_txt
+    assert (cfg_home / "autostart" / "dracula.desktop").is_file()
+    assert (data_home / "applications" / "dracula.desktop").is_file()
+    assert (data_home / "metainfo" / "io.dracula.assistant.metainfo.xml").is_file()
+    assert (data_home / "icons" / "hicolor" / "256x256" / "apps" / "dracula.png").is_file()
+
+

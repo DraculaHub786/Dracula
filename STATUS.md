@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R7` / `R8` / `R9` Verify clean Linux VM/install harnesses, CI parity, run full verification suite, and push to `origin/dracula`.
+Next action: Run `H1`–`H9` human/hardware/VM verification checklist (`STATUS.md`) & monitor Linux/Windows CI on push.
 
 ## At-a-Glance Truth Ledger
 
@@ -42,7 +42,9 @@ Next action: `R7` / `R8` / `R9` Verify clean Linux VM/install harnesses, CI pari
 | R6.2 | Real Chrome + Google/Kimi interactive handoff + prompt dictation (`T5.5`–`T5.9` / `H3`) | **human-gated (mock Chromium passed)** | Mock-site Chromium E2E passed (`T5.6`–`T5.8`); real browser login/OTP/CAPTCHA handoff remains `H3` | human-gated | human-gated |
 | R6.3 | 5-step gated & verified Orchestrator loop (`(0..4, 5)` progress, Tier 3 approval, `OutcomeVerifier`, hard stop on fail) | **passed** | `tests/dracula/test_r5_r9.py::test_r63_five_step_orchestrator_progress_gate_and_verifier_stop` | passed | CI on push |
 | R6.4 | Linux X11 `libX11` hotkey grab/ungrab (`Ctrl+Alt+J` / `BackSpace`) & Wayland honest refusal | **passed (mocked `libX11` on Win32; real X11/Wayland H2 open)** | `tests/dracula/test_r5_r9.py::test_r64_linux_x11_hotkey_bindings_and_wayland_refusal` | unit-tested (mocked X11) | CI Xvfb + H2 open |
-| R7–R9 | Clean VM Linux E2E, installer/uninstaller & hardware human checklist (`H1–H9`), final verification & push | not started | — | — | — |
+| R7 | Clean-room Linux VM X11/Wayland/AppImage & Windows clean-VM installer (`H2`/`H7`; `install_linux.py` temp-dir unit/icon/desktop check passed) | **human-gated (`H2`/`H7`; install script test passed)** | `tests/dracula/test_r5_r9.py::test_r7_linux_installer_creates_unit_desktop_metainfo_and_icons_cleanly` (`systemd` unit + autostart + metainfo + hicolor icons); live Ubuntu X11/Wayland & Windows VM tests remain `H2`/`H7` | install script tested; VM H7 open | CI Xvfb on push; VM H2/H7 open |
+| R8 | Human & hardware final gates (`H1`–`H9`: visual orb, live Linux desktop, real Chrome/Kimi handoff, noisy-room audio, 2h `dracula.onnx`, 60m soak, clean VM, optional specialists, remaining API keys) | **human-gated** | All 9 physical/human gates explicitly listed below (`H1`–`H9`); none claimed passed without human execution | human-gated | human-gated |
+| R9 | Final full acceptance verification suite (randomized `pytest` `--randomly-seed=1`, Ruff, `check_no_jarvis --strict`, `gen_requirements --check`, `gen_readme_counts --check`, `licence_audit --check`, `security_scan`, HUD tests+build, `dracula --doctor`) | **passed (Windows local; Linux CI on push)** | `2071 passed, 16 skipped, 12 deselected` (`--randomly-seed=1`, `tests/test_macos_desktop.py` deselected per `DEC-009`), HUD `25 passed` + Vite build (`1.11s`), Ruff clean, `check_no_jarvis --strict` (`0` non-shim), `gen_requirements --check`, `gen_readme_counts --check`, `licence_audit --check`, `security_scan`, `dracula --doctor` (`17 passed, 2 warnings, 0 failed`) | passed | CI on push |
 
 ## Completion Plan Summary (`C0`–`C9`)
 
