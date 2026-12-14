@@ -101,6 +101,19 @@ def vault_mode() -> Literal["keyring", "encrypted_file"]:
         return "encrypted_file"
 
 
+def get_vault_value(name: str, *, data_dir: Path | None = None) -> str | None:
+    """Read an entry from the Fernet-encrypted fallback vault (`vault.enc`)."""
+    val = _vault_read_all(data_dir).get(name)
+    return val if val else None
+
+
+def set_vault_value(name: str, value: str, *, data_dir: Path | None = None) -> None:
+    """Persist an entry in the Fernet-encrypted fallback vault (`vault.enc`)."""
+    current = _vault_read_all(data_dir)
+    current[name] = value
+    _vault_write_all(current, data_dir)
+
+
 def get_key(provider_id: str) -> str | None:
     env = env_var(f"KEY_{provider_id.upper()}")
     if env:

@@ -335,28 +335,46 @@ class Store:
         return None
 
     @staticmethod
+    def _audit_secret_get(name: str, *, vault_dir: Path | None = None) -> str | None:
+        if keyring is not None:
+            try:
+                val = Store._keyring_get_migrated(name)
+                if val:
+                    return val
+            except Exception:
+                pass
+        from . import secrets
+
+        return secrets.get_vault_value(name, data_dir=vault_dir)
+
+    @staticmethod
+    def _audit_secret_set(name: str, value: str, *, vault_dir: Path | None = None) -> None:
+        if keyring is not None:
+            try:
+                keyring.set_password(KEYRING_SERVICE, name, value)
+                return
+            except Exception:
+                pass
+        from . import secrets
+
+        secrets.set_vault_value(name, value, data_dir=vault_dir)
+
+    @staticmethod
     def _default_head_store(path: Path | str) -> tuple[Any, Any] | None:
-        if keyring is None or str(path) == ":memory:":
+        if str(path) == ":memory:":
             return None
         name = audit_chain.anchor_key_name(path)
         return (
-            lambda: Store._keyring_get_migrated(name),
-            lambda val: keyring.set_password(KEYRING_SERVICE, name, val),
+            lambda: Store._audit_secret_get(name),
+            lambda val: Store._audit_secret_set(name, val),
         )
 
     @staticmethod
     def _load_audit_key() -> bytes | None:
-        """The audit MAC key from the OS credential store (T1.8), or None if unavailable.
-
-        Kept separate from the database on purpose: a key stored beside the rows it seals would
-        let anyone who can edit the file recompute the whole chain, which is exactly the
-        scenario the chain exists to detect.
-        """
-        if keyring is None:
-            return None
+        """The audit MAC key from OS keyring or encrypted-file vault fallback (T1.8 / R1.6)."""
         return audit_chain.load_or_create_key(
-            lambda: Store._keyring_get_migrated(audit_chain.KEYRING_USER),
-            lambda value: keyring.set_password(KEYRING_SERVICE, audit_chain.KEYRING_USER, value),
+            lambda: Store._audit_secret_get(audit_chain.KEYRING_USER),
+            lambda value: Store._audit_secret_set(audit_chain.KEYRING_USER, value),
         )
 
     def close(self) -> None:

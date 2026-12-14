@@ -312,6 +312,27 @@ def _trash() -> Result:
     return OK, f"deletions go to the {host.TRASH_NAME}"
 
 
+def _audit_chain(db_path: Path | None = None) -> Result:
+    """Verify audit chain sealing and WARN loudly when any rows are unsealed (R1.6)."""
+    target = db_path or DB_PATH
+    if not target.is_file():
+        return SKIP, "no audit database yet"
+    from .store import Store
+
+    st = Store(target)
+    try:
+        report = st.verify_audit()
+    finally:
+        st.close()
+    if report.first_bad_id is not None:
+        return FAIL, report.summary()
+    if report.unsealed > 0:
+        return WARN, f"{report.unsealed} of {report.total} audit row(s) are unsealed"
+    if report.total == 0:
+        return OK, "0 rows (MAC sealing ready)"
+    return OK, f"{report.sealed} sealed row(s) verified"
+
+
 def _browser_extension() -> Result:
     """Whether Chrome could launch Dracula's native host, which is what browser control needs.
 
@@ -358,6 +379,7 @@ CHECKS: list[tuple[str, Callable[[], Result]]] = [
     ("Accessibility", _accessibility),
     ("Global hotkeys", _hotkeys),
     ("Trash", _trash),
+    ("Audit chain", _audit_chain),
     ("Browser extension", _browser_extension),
 ]
 

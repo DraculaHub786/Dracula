@@ -228,3 +228,51 @@ def test_r13_default_specs_include_orb_and_voice_and_orb_shows_error_when_core_d
     asyncio.run(_probe())
     assert host.controller.state == "error"
 
+
+def test_r16_audit_chain_uses_vault_fallback_and_doctor_warns_unsealed(tmp_path: Path, monkeypatch) -> None:
+    """R1.6: keyringless environments seal audit rows via vault.enc; doctor WARNs on unsealed rows."""
+    from keyring.errors import KeyringError
+
+    from dracula import audit_chain, doctor, secrets
+    from dracula import store as store_mod
+
+    monkeypatch.setattr(secrets, "DATA_DIR", tmp_path)
+    if store_mod.keyring is not None:
+        def _deny(*args, **kwargs):
+            raise KeyringError("no SecretService")
+
+        monkeypatch.setattr(store_mod.keyring, "get_password", _deny)
+        monkeypatch.setattr(store_mod.keyring, "set_password", _deny)
+
+    db_path = tmp_path / "audit_vault.db"
+    st = Store(db_path)
+    try:
+        st.add_audit(run_id="r1", tool="system_status", args={}, tier=0, decision="allow", decided_by="policy", status="ok")
+        st.add_audit(run_id="r1", tool="windows_list", args={}, tier=0, decision="allow", decided_by="policy", status="ok")
+        rep = st.verify_audit()
+        assert rep.ok is True and rep.sealed == 2 and rep.unsealed == 0
+    finally:
+        st.close()
+    assert (tmp_path / "vault.enc").is_file()
+
+    # Re-open without keyring and confirm rows verify from vault.enc.
+    st2 = Store(db_path)
+    try:
+        rep2 = st2.verify_audit()
+        assert rep2.ok is True and rep2.sealed == 2
+        res_ok, detail_ok = doctor._audit_chain(db_path)
+        assert res_ok == doctor.OK and "2 sealed row(s)" in detail_ok
+    finally:
+        st2.close()
+
+    # Now insert an unsealed row via patched no-key loader and confirm doctor WARNs loudly.
+    monkeypatch.setattr(audit_chain, "load_or_create_key", lambda g, s: None)
+    db_unsealed = tmp_path / "unsealed.db"
+    st3 = Store(db_unsealed)
+    try:
+        st3.add_audit(run_id="r2", tool="system_status", args={}, tier=0, decision="allow", decided_by="policy", status="ok")
+    finally:
+        st3.close()
+    res_warn, detail_warn = doctor._audit_chain(db_unsealed)
+    assert res_warn == doctor.WARN and "unsealed" in detail_warn
+
