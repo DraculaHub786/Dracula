@@ -40,15 +40,26 @@ def compose(
     level: float = 0.0,
     step: tuple[int, int] | None = None,
     appear: float = 1.0,
+    with_glow: bool = False,
 ) -> bytes:
     """One frame as PNG bytes, transparent outside the circle.
 
-    This exists because the two consumers disagree about what they want: the tests want a Pillow
-    image to inspect, and the webview wants bytes it can put in a data URL. Converting here keeps the
-    encoding out of both.
+    Defaults to ``with_glow=False`` at ``scaled_size(dpi, state)`` so the Win32
+    ``pywebview`` colour-key path has no semi-transparent green halo; per-pixel
+    alpha surfaces (Linux GTK3 ARGB and Win32 layered selftest) call
+    ``render.render(..., with_glow=True)``.
     """
+    frame_size = None if with_glow else scaled_size(dpi, state)
     image: Image.Image = render.render(
-        state, t, dpi=dpi, reduced_motion=reduced_motion, level=level, step=step, appear=appear
+        state,
+        t,
+        dpi=dpi,
+        reduced_motion=reduced_motion,
+        level=level,
+        step=step,
+        appear=appear,
+        with_glow=with_glow,
+        frame_size=frame_size,
     )
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=False)

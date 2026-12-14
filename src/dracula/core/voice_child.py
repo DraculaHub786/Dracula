@@ -79,7 +79,7 @@ async def _voice_ws_loop(
             continue
 
         base_url = str(info["url"]).rstrip("/")
-        ws_url = base_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1) + "/ws"
+        ws_url = base_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1) + "/ws/voice"
         token = str(info["token"])
         try:
             async with websockets.connect(ws_url, open_timeout=5.0) as ws:
@@ -115,15 +115,35 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
     crash.install_hooks("voice", on_shutdown=stop.set)
 
     outbound: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+    last_level_emit = [0.0, -1.0]
+
+    def _on_level(level: float) -> None:
+        now = time.monotonic()
+        clamped = round(max(0.0, min(1.0, float(level))), 3)
+        if (now - last_level_emit[0]) < 0.05 and abs(clamped - last_level_emit[1]) < 0.05:
+            return
+        last_level_emit[0] = now
+        last_level_emit[1] = clamped
+        outbound.put({"type": "voice.level", "level": clamped})
 
     def _on_wake(score: float, text: str, stage: str) -> None:
-        if stage in ("final", "ptt") and text.strip():
-            outbound.put({"type": "user.message", "text": text.strip()})
+        clean = text.strip()
+        if stage in ("wake", "listening"):
+            outbound.put({"type": "voice.session", "state": "listening", "text": clean[:400]})
+        elif stage == "ended":
+            outbound.put({"type": "voice.session", "state": "ended", "text": ""})
+        elif stage in ("final", "ptt"):
+            if clean:
+                outbound.put({"type": "voice.session", "state": "final", "text": clean[:2000]})
+                outbound.put({"type": "user.message", "text": clean})
+            else:
+                outbound.put({"type": "voice.session", "state": "ended", "text": ""})
 
     def _on_status() -> None:
         pass
 
     wake = WakeListener(_on_wake, _on_status)
+    wake.on_level = _on_level
     db_file = target_dir / "dracula.db" if data_dir is not None else DB_PATH
     try:
         store = Store(db_file)

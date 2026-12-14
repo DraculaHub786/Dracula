@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R2.2` Upgrade orb design fidelity & golden tests (`render.py`, `voice_child.py` mic levels, `design/orb/png/*`).
+Next action: `R2.3` Add `--orb-selftest` Win32 layered visual selftest CLI (`__main__.py`, `STATUS.md`).
 
 ## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
 
@@ -15,7 +15,8 @@ Next action: `R2.2` Upgrade orb design fidelity & golden tests (`render.py`, `vo
 | R1.6 | Keyringless `vault.enc` fallback for audit MAC key/head & `doctor` `_audit_chain` warning | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r1_supervision.py tests/dracula/test_audit_chain.py tests/dracula/test_phase_c1.py tests/test_host.py` (`84 passed, 3 skipped`; verifies `vault.enc` seals & verifies rows when keyring raises `KeyringError` and `doctor` WARNs on unsealed rows) | passed | unit-tested (CI on push) |
 | R1.7 | 60-min soak & fault-injection runner (`scripts/soak.py`, human-gated `H6`) | **human-gated (script ready)** | `scripts/soak.py --duration-s 5 --kill-interval-s 2` (`ok: true`, `rss_growth_pct: 0.0`, `voice_kills: 2`, `voice_restarts: 2`, `audit_intact: true`, Ruff clean); full 60m `--duration-s 3600` (`H6`) awaits human run | 5s smoke passed (60m H6 open) | not run (H6 open) |
 | R2.1 | Real Linux GTK3 ARGB + input-shape / LayerShell overlay (`core/orb/linux_overlay.py`, `window.py`, `child.py`, `doctor.py`) | **passed (Win32 mocked; real GTK on Linux Xvfb)** | `uv run --no-sync pytest -q tests/dracula/test_r2_orb.py tests/dracula/test_orb_window.py tests/dracula/test_orb_transparency.py tests/dracula/test_orb_position_roundtrip.py tests/dracula/test_orb_states_reachable.py tests/dracula/test_phase_c4.py tests/dracula/test_linux_stage6.py tests/test_host.py` (`204 passed, 4 skipped`: X11 ARGB visual + Cairo `FORMAT_ARGB32` + `input_shape_combine_region`, Wayland `GtkLayerShell`, GNOME `tray_fallback`, Linux `OrbWindow` without `pywebview`, headless `EXIT_UNAVAILABLE`); Ruff clean | unit-tested (mocked GTK) | CI GTK3/Xvfb test + H2 real Wayland |
-| R2.2–R2.4 | Design fidelity golden tests, Win32 `--orb-selftest`, tray asset parity | not started | — | — | — |
+| R2.2 | Orb design fidelity (`render.py`: glow, specular, open-palm `g_hand`, tapering comet, reactive pulse), `voice_child` -> `/ws/voice` level forwarding & golden sprite/sequence tests | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r2_orb.py tests/dracula/test_orb.py tests/dracula/test_orb_transparency.py tests/dracula/test_orb_window.py tests/dracula/test_orb_position_roundtrip.py tests/dracula/test_orb_states_reachable.py tests/dracula/test_phase_c4.py tests/dracula/test_r1_supervision.py tests/test_core.py` (`270 passed, 1 skipped`: all 9 `design/orb/png/*@112.png` sprites and `appear_0..7` / `error_0..7` frames `<= 2%` premultiplied RGBA error — `0.0000`–`0.0192`, `0` `#00ff00` colour-key pixels, `/ws/voice` live `voice.level` forwarded to `/ws` orb); Ruff clean | passed | CI on push |
+| R2.3–R2.4 | Win32 `--orb-selftest`, tray asset & Windows `dracula.ico` branding parity | not started | — | — | — |
 | R3.1–R3.3 | Custom `dracula.onnx` wake model, measured EN/HI API defaults (`docs/eval_voice.md`), real-recording gates | not started | — | — | — |
 | R4.1–R4.5 | Cross-OS generated README/registry counts, CI truth + random-order/chaos/audit jobs, Android `com.dracula.app`, doc cleanup | not started | — | — | — |
 | R5–R9 | Live provider matrix & privacy-local outbound test, tool disposition audit, Linux VM E2E, release prep & H1–H9 human checklist | not started | — | — | — |

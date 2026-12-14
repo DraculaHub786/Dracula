@@ -35,21 +35,21 @@ def test_c41_tokens_loaded_from_orb_tokens_json() -> None:
 
 def test_c41_ember_crescent_brand_rule() -> None:
     """Ember crimson (#D4142E-ish) appears prominently in idle, softer in active, absent in error."""
-    def red_dominant_pixels(img: Image.Image) -> int:
+    def red_luminance(img: Image.Image) -> int:
         return sum(
-            1
+            r * a // 255
             for r, g, b, a in img.get_flattened_data()
             if a > 40 and r >= 100 and r > g * 2 and r > b * 2
         )
 
-    idle_reds = red_dominant_pixels(render.render("idle", 0.0, dpi=2.0))
-    listen_reds = red_dominant_pixels(render.render("listening", 0.0, dpi=2.0, level=0.3))
-    err_reds = red_dominant_pixels(render.render("error", 0.5, dpi=2.0))
+    idle_reds = red_luminance(render.render("idle", 0.0, dpi=2.0))
+    listen_reds = red_luminance(render.render("listening", 0.0, dpi=2.0, level=0.3))
+    err_reds = red_luminance(render.render("error", 0.5, dpi=2.0))
 
-    assert idle_reds > 10, "idle must show the crimson ember crescent"
+    assert idle_reds > 1000, "idle must show the crimson ember crescent prominently"
     assert listen_reds > 0
-    assert idle_reds >= listen_reds
-    assert err_reds >= 0  # error uses accent cross (#FF7A7A) rather than ember crescent
+    assert idle_reds > listen_reds * 1.5
+    assert err_reds >= 0  # error omits ember crescent (Rule #6)
 
 
 # -- C4.2: Per-pixel alpha (UpdateLayeredWindow premultiplied BGRA) ----------------------------

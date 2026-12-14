@@ -417,6 +417,7 @@ class Hub:
         self.healer = selfheal.Healer(self.faults, self._ask_model)
         self._fault_handler = selfheal.FaultHandler(self.faults)
         self.clients: set[WebSocket] = set()
+        self.voice_clients: set[WebSocket] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.tasks = TaskSupervisor(
             on_fault=lambda name, exc: self.faults.record(type(exc).__name__, f"[{name}] {exc}", "", source="task")
@@ -686,7 +687,7 @@ class Hub:
                 self.on_message(message)
             except Exception:
                 log.debug("the orb observer failed", exc_info=True)
-        if not self.clients:
+        if not self.clients and not (self.voice_clients and message.get("type") == "settings"):
             return
         data = json.dumps(message, default=str, ensure_ascii=False)
         for ws in list(self.clients):
@@ -694,6 +695,12 @@ class Hub:
                 await ws.send_text(data)
             except (WebSocketDisconnect, RuntimeError, OSError):
                 self.clients.discard(ws)
+        if message.get("type") == "settings" and self.voice_clients:
+            for ws in list(self.voice_clients):
+                try:
+                    await ws.send_text(data)
+                except (WebSocketDisconnect, RuntimeError, OSError):
+                    self.voice_clients.discard(ws)
 
     def call_soon(self, coro_fn: Callable[[], Any]) -> None:
         """Schedule a coroutine from another thread (hotkeys)."""
@@ -1515,6 +1522,52 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                 f"color:#ededed;display:grid;place-items:center;height:100vh;margin:0'><div><h1>{title}</h1><p>{body}</p></div>")
         return HTMLResponse(page, status_code=200 if ok else 400,
                             headers={"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
+
+    @app.websocket("/ws/voice")
+    async def ws_voice_worker(ws: WebSocket) -> None:
+        """Authenticated loopback worker channel for the isolated voice process (R1.3 / R2.2)."""
+        origin = ws.headers.get("origin")
+        host = ws.headers.get("host", "")
+        if host not in allowed_hosts(port) or (origin is not None and origin not in allowed_origins(port)):
+            await ws.close(code=4403)
+            return
+        await ws.accept()
+        try:
+            first = protocol.client_adapter.validate_json(await asyncio.wait_for(ws.receive_text(), timeout=5))
+            if not isinstance(first, protocol.Hello) or not hmac.compare_digest(first.token, hub.token):
+                raise ValueError("bad hello")
+        except (TimeoutError, ValidationError, ValueError, WebSocketDisconnect):
+            with suppress(RuntimeError):
+                await ws.close(code=4401)
+            return
+        hub.voice_clients.add(ws)
+        try:
+            await ws.send_text(json.dumps(msg("settings", settings=hub.store.get_settings()), default=str))
+            while True:
+                raw = await ws.receive_text()
+                if len(raw) > 50_000:
+                    continue
+                payload = json.loads(raw)
+                if not isinstance(payload, dict):
+                    continue
+                kind = payload.get("type")
+                if kind == "voice.level":
+                    lvl = max(0.0, min(1.0, float(payload.get("level") or 0.0)))
+                    await hub.broadcast(msg("voice.level", level=round(lvl, 3)))
+                elif kind == "voice.session":
+                    state_val = str(payload.get("state") or "")
+                    if state_val in {"listening", "final", "ended"}:
+                        text_val = str(payload.get("text") or "")[:2000]
+                        extra = {"window_s": float(payload["window_s"])} if "window_s" in payload else {}
+                        await hub.broadcast(msg("voice.session", state=state_val, text=text_val, **extra))
+                elif kind == "user.message":
+                    text_val = str(payload.get("text") or "").strip()
+                    if text_val:
+                        await hub.handle(ws, protocol.UserMessage(text=text_val))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            hub.voice_clients.discard(ws)
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:

@@ -8,8 +8,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from dracula import doctor, host
+from dracula.config import ROOT
 from dracula.core.orb import card as card_mod
 from dracula.core.orb import linux_overlay, render, window
 from dracula.core.orb.child import run_orb_child
@@ -328,3 +330,110 @@ def test_r21_real_gtk3_overlay_when_display_available() -> None:
     ov.pump_events()
     ov.hide()
     ov.destroy()
+
+
+# -- R2.2: Design fidelity golden tests & live supervised voice level plumbing --------------------
+
+
+def _premultiplied_rgba_error(a_im: Image.Image, b_im: Image.Image) -> float:
+    pa = list(a_im.get_flattened_data())
+    pb = list(b_im.get_flattened_data())
+    total = 0.0
+    for (r1, g1, b1, a1), (r2, g2, b2, a2) in zip(pa, pb):
+        p1 = (r1 * a1 / 255.0, g1 * a1 / 255.0, b1 * a1 / 255.0, float(a1))
+        p2 = (r2 * a2 / 255.0, g2 * a2 / 255.0, b2 * a2 / 255.0, float(a2))
+        total += sum(abs(x - y) for x, y in zip(p1, p2))
+    return total / (len(pa) * 4.0 * 255.0)
+
+
+@pytest.mark.parametrize(
+    ("state", "kwargs"),
+    [
+        ("idle", {}),
+        ("listening", {"level": 0.5, "t": 1.0}),
+        ("thinking", {"t": 0.9}),
+        ("acting", {"step": (2, 5), "t": 0.3}),
+        ("speaking", {"level": 0.7, "t": 0.7}),
+        ("awaiting_approval", {}),
+        ("handoff", {}),
+        ("success", {"p": 0.3}),
+        ("error", {}),
+    ],
+)
+def test_r22_golden_match_against_design_sprites(state: str, kwargs: dict[str, object]) -> None:
+    """Every orb state renders within <= 2% normalized premultiplied RGBA error vs design/orb/png."""
+    ref = Image.open(ROOT / "design" / "orb" / "png" / f"{state}@112.png").convert("RGBA")
+    actual = render.render(state, dpi=1.0, with_glow=True, **kwargs)  # type: ignore[arg-type]
+    assert actual.size == ref.size == (112, 112)
+    err = _premultiplied_rgba_error(ref, actual)
+    assert err <= 0.02, f"{state} diverged from design sprite: {err:.4f} > 0.02"
+
+
+def test_r22_golden_appear_and_error_shake_sequences() -> None:
+    """Frame sequences `appear_0..7` and `error_0..7` match design/orb/frames within <= 2%."""
+    scales = (0.30, 0.55, 0.80, 1.0, 1.06, 1.04, 1.01, 1.0)
+    for idx, sc in enumerate(scales):
+        ref = Image.open(ROOT / "design" / "orb" / "frames" / f"appear_{idx}.png").resize((112, 112), Image.Resampling.LANCZOS)
+        cur = render.render("idle", t=0.0, dpi=1.0, appear=sc, with_glow=True)
+        fade = min(1.0, idx / 3.0)
+        cur.putalpha(cur.getchannel("A").point(lambda v, q=fade: round(v * q)))
+        err = _premultiplied_rgba_error(ref, cur)
+        assert err <= 0.02, f"appear_{idx} diverged: {err:.4f}"
+
+    shakes = (0, -16, 16, -12, 12, -6, 6, 0)
+    for idx, sx in enumerate(shakes):
+        ref = Image.open(ROOT / "design" / "orb" / "frames" / f"error_{idx}.png").resize((112, 112), Image.Resampling.LANCZOS)
+        cur = render.render("error", t=0.0, dpi=1.0, shake=float(sx), with_glow=True)
+        err = _premultiplied_rgba_error(ref, cur)
+        assert err <= 0.02, f"error_{idx} diverged: {err:.4f}"
+
+
+def test_r22_listening_level_reactive_and_voice_child_ws_forwards_to_orb(tmp_path: Path) -> None:
+    """In supervised mode `/ws/voice` forwards real RMS voice.level to `/ws` orb listeners."""
+    from fastapi.testclient import TestClient
+
+    from dracula.core.orb.controller import OrbController
+    from dracula.gateway import Hub, create_app
+    from dracula.providers import Router
+    from dracula.store import Store
+
+    quiet = render.render("listening", t=0.2, level=0.05)
+    loud = render.render("listening", t=0.2, level=0.95)
+    assert quiet.tobytes() != loud.tobytes()
+
+    store = Store(tmp_path / "r22.db")
+    hub = Hub("r22-token-12345678", router=Router(store.get_settings), store=store)
+    observed: list[dict] = []
+    ctrl = OrbController()
+
+    def _on_msg(payload: dict) -> None:
+        observed.append(payload)
+        ctrl.on_event(payload)
+
+    hub.on_message = _on_msg
+    app = create_app(hub, port=47832)
+    try:
+        with TestClient(app) as client, client.websocket_connect(
+            "/ws/voice", headers={"Host": "127.0.0.1:47832"}
+        ) as ws_voice:
+            ws_voice.send_json({"type": "hello", "token": "r22-token-12345678"})
+            init = ws_voice.receive_json()
+            assert init["type"] == "settings"
+            ws_voice.send_json({"type": "voice.session", "state": "listening", "text": ""})
+            ws_voice.send_json({"type": "voice.level", "level": 0.67})
+            # Drain until in-process observer sees voice.level (delivered asynchronously on ASGI loop)
+            with client.websocket_connect("/ws", headers={"Host": "127.0.0.1:47832"}) as ws_ui:
+                ws_ui.send_json({"type": "hello", "token": "r22-token-12345678"})
+                _ready = ws_ui.receive_json()
+                ws_voice.send_json({"type": "voice.level", "level": 0.72})
+                evt = {}
+                for _ in range(6):
+                    evt = ws_ui.receive_json()
+                    if evt.get("type") == "voice.level":
+                        break
+                assert evt.get("type") == "voice.level" and evt["level"] == pytest.approx(0.72)
+                assert ctrl.state == "listening"
+                assert ctrl.level == pytest.approx(0.72)
+    finally:
+        store.close()
+
