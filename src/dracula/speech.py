@@ -582,7 +582,7 @@ def synthesize(text: str, engine_id: str, settings: dict[str, Any], model: str =
         found = _engine(TTS_ENGINES, eid, settings)
         if found is None or found[0].kind in ("unavailable",):
             continue
-        if found[0].kind not in ("local", "edge_tts", "piper", "voicestudio") and settings.get("privacy_mode") == "local":
+        if found[0].kind not in ("local", "piper", "voicestudio") and settings.get("privacy_mode") == "local":
             continue
         try:
             result = _synthesize_one(text, eid, settings, model if eid == engine_id else "",

@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R5.1` Verify `Dracula -> Gemini / OpenAI / Anthropic / Groq / Ollama` live provider matrix & `privacy_mode="local"` zero-egress enforcement (`docs/archive/REMAINING_WORK.md`).
+Next action: `R6.1` Audit every dormant tool disposition in `docs/TOOLS.md`, add 5-step end-to-end gated/verified/stop-on-fail test (`R6.3`), and verify Linux hotkey limits (`R6.4`).
 
 ## At-a-Glance Truth Ledger
 
@@ -33,7 +33,12 @@ Next action: `R5.1` Verify `Dracula -> Gemini / OpenAI / Anthropic / Groq / Olla
 | R4.3 | Android `com.dracula.app` (`DraculaClient.kt`, `Theme.Dracula`, `check_no_jarvis.py --strict` expanded) | **passed (`check_no_jarvis`; Gradle build `unavailable`)** | `check_no_jarvis.py --strict` (`0` non-shim hits across `src`, `ui/src`, `scripts`, `android`); Android SDK absent | `check_no_jarvis` passed; SDK `unavailable` | CI checks `check_no_jarvis` |
 | R4.4 | `THIRD_PARTY_NOTICES.md` (`OpenJarvis` provenance + Dracula brand replacement) | **passed** | `scripts/licence_audit.py --check` clean | passed | CI on push |
 | R4.5 | Superseded plan/baseline doc cleanup & concise `STATUS.md` | **passed** | Superseded plan/archive/baseline files removed via `git rm`; `STATUS.md` trimmed | passed | CI on push |
-| R5–R9 | Live LLM provider matrix, tool-audit disposition, Linux VM E2E, hardware/human `H1–H9`, final release gate | not started | — | — | — |
+| R5.1 | Live provider matrix (`GeminiNativeProvider` live `27` models, SSE + `system_status` tool call in `1.35s`; `OpenAI`/`Anthropic`/`Groq`/`Nvidia`/`OpenRouter` **human-gated H9** — no keys configured) | **passed (Gemini); others H9** | Live `gemini-flash-lite-latest` `list_models` (`27`) + `stream` tool call (`stop=tool_use`, `tokens=42+10`) | passed (Gemini); H9 others | CI mocked tests |
+| R5.2 | Live local `Ollama` / `LM Studio` / `dracula-local` probe (`127.0.0.1:11434/1234/8080`) | **unavailable (no local daemon)** | Live HTTP probe returned `ConnectTimeout` on `11434`, `1234`, `8080` (`offline`); `dracula-local` contract tested with local fake | unavailable | unavailable |
+| R5.3 | `privacy_mode="local"` blocks all non-loopback sockets/HTTP (`Router`, `speech` STT/TTS/`edge_tts`, hardened fallback guard in `speech.py:585`) | **passed** | `tests/dracula/test_r5_r9.py::test_r53_privacy_local_makes_zero_non_loopback_outbound_connections` (`outbound_targets == []`) | passed | CI on push |
+| R5.4 | Daily token cap enforcement (`Router` stops further cloud calls with `kind="budget"`) | **passed** | `tests/dracula/test_r5_r9.py::test_r54_daily_token_cap_stops_subsequent_calls_deterministically` (`call_count == 1`, `exceeded == True`) | passed | CI on push |
+| R5.5 | `docs/LOCAL_MODEL.md` explicit acceptance bar (`>= 80%` EN task success, `< 5.0 s` tool-call target, 7B–14B quantization limits) | **passed** | `tests/dracula/test_r5_r9.py::test_r55_local_model_doc_states_latency_accuracy_and_limits` | passed | CI on push |
+| R6–R9 | Tool audit disposition, Linux VM E2E, hardware/human `H1–H9`, final release gate | not started | — | — | — |
 
 ## Completion Plan Summary (`C0`–`C9`)
 

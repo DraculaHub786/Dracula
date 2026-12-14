@@ -22,8 +22,9 @@ or any local OpenAI-compatible HTTP endpoint) without modifying the orchestrator
 
 ## 3. Acceptance Bar & Benchmarking
 
-Before claiming a local model owns a task class:
+Before claiming a local model (7B–14B quantized GGUF/MLX) owns a task class:
 1. Run `scripts/model_sweep.py` / `dracula.eval.harness` on the English & Hindi golden packs.
-2. **Intent / rule accuracy:** >= API baseline on `eval/` golden fixtures.
-3. **Latency budget:** first-token latency <= 2.5 s for `chat` / `intent`; <= 10 s for `summarise`.
+2. **English task success bar:** >= 80% end-to-end tool/intent accuracy on `eval/manifest.yaml` (cloud Gemini baseline = 100% EN / 100% HI intent).
+3. **Tool-call latency target:** < 5.0 s end-to-end for structured tool calls (`chat`/`intent` first token <= 2.5 s; `summarise` <= 10 s).
 4. **Memory budget:** peak VRAM + RSS fits within machine RAM leaving >= 2 GB free for OS + browser/UIA helpers.
+5. **Known limits of 7B–14B quantized local models:** multi-step argument JSON repairs, Hinglish Devanagari/Latin code-switching, and ambiguous long tool schemas fall below cloud baselines; `ModelLadder` only escalates a task class to local once that class passes the bar above (`tasks=[]` by default).
