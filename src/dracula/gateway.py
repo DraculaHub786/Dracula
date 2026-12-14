@@ -1386,12 +1386,23 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
+        sup_root = Path(hub.store._path).parent if getattr(hub.store, "_path", None) else DATA_DIR
+        sup_file = sup_root / "supervisor.json"
+        sup_state: dict[str, Any] | None = None
+        if sup_file.is_file():
+            try:
+                sup_state = json.loads(sup_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                sup_state = None
         return JSONResponse({
             "ok": True,
             "version": __version__,
             "tasks": hub.tasks.snapshot(),
             "degraded_modes": hub.degraded_modes,
-            "safe_mode": hub.healer.safe_mode_requested,
+            "safe_mode": bool(
+                hub.healer.safe_mode_requested or (sup_state and sup_state.get("safe_mode"))
+            ),
+            "supervisor": sup_state,
             "circuits": hub.router.circuit_states(),
             "token_budget": hub.router.budget_snapshot(),
         })
@@ -1417,8 +1428,22 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
             cancelled = await hub.orchestrator.cancel("Stopped by kill switch.")
             return JSONResponse({"ok": True, "action": action, "cancelled": cancelled})
         if action == "summon":
+            sup_root = Path(hub.store._path).parent if getattr(hub.store, "_path", None) else DATA_DIR
+            try:
+                sup_root.mkdir(parents=True, exist_ok=True)
+                (sup_root / "summon_shell.flag").write_text("1", encoding="utf-8")
+            except OSError:
+                pass
             if hub.summon:
                 hub.summon()
+            return JSONResponse({"ok": True, "action": action})
+        if action == "exit-safe-mode":
+            sup_root = Path(hub.store._path).parent if getattr(hub.store, "_path", None) else DATA_DIR
+            try:
+                sup_root.mkdir(parents=True, exist_ok=True)
+                (sup_root / "exit_safe_mode.flag").write_text("1", encoding="utf-8")
+            except OSError as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
             return JSONResponse({"ok": True, "action": action})
         return JSONResponse({"error": f"unknown control action {action!r}"}, status_code=404)
 

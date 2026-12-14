@@ -140,12 +140,19 @@ class CrashLoopBreaker:
             self._timestamps.popleft()
         return len(self._timestamps)
 
+    def reset(self) -> None:
+        self._timestamps.clear()
+
+
+EXIT_UNAVAILABLE = 78
+
 
 @dataclass
 class ChildSpec:
     name: str
     argv: list[str]
     restart: str = "backoff"  # backoff | immediate | never
+    exit_policy: str = "always"  # always | on-failure | never
     critical: bool = True
     health_url: str | None = None
     pipe_heartbeat: bool = False
@@ -158,6 +165,8 @@ class ChildSpec:
 class _ChildRuntime:
     spec: ChildSpec
     proc: subprocess.Popen[str] | None = None
+    status: str = "starting"  # starting | running | stopped | unavailable | crashed
+    unavailable_reason: str = ""
     restarts: int = 0
     attempt: int = 0
     next_start_at: float = 0.0
@@ -188,17 +197,23 @@ class Supervisor:
         backoff: BackoffPolicy | None = None,
         breaker: CrashLoopBreaker | None = None,
         on_safe_mode: Callable[[str], None] | None = None,
+        safe_mode_recover_s: float = 300.0,
+        on_exit_safe_mode: Callable[[str], None] | None = None,
     ) -> None:
         self.data_dir = data_dir
         self.health_interval_s = health_interval_s
         self.backoff = backoff or BackoffPolicy()
         self.breaker = breaker or CrashLoopBreaker()
         self.on_safe_mode = on_safe_mode
+        self.on_exit_safe_mode = on_exit_safe_mode
+        self.safe_mode_recover_s = max(0.0, float(safe_mode_recover_s))
         self._children: dict[str, _ChildRuntime] = {s.name: _ChildRuntime(spec=s) for s in specs}
         self._stop = threading.Event()
         self._job = _windows_job_object()
         self.safe_mode = False
         self.safe_mode_reason = ""
+        self._safe_mode_entered_at: float | None = None
+        self._core_healthy_since: float | None = None
         self._last_health_check = 0.0
 
     def status_snapshot(self) -> dict[str, Any]:
@@ -209,6 +224,8 @@ class Supervisor:
                 name: {
                     "pid": rt.proc.pid if rt.proc and rt.proc.poll() is None else None,
                     "running": bool(rt.proc and rt.proc.poll() is None),
+                    "status": rt.status,
+                    "unavailable_reason": rt.unavailable_reason,
                     "restarts": rt.restarts,
                     "last_heartbeat_age_s": round(max(0.0, time.monotonic() - rt.last_heartbeat_at), 1)
                     if rt.last_heartbeat_at
@@ -244,6 +261,7 @@ class Supervisor:
                 ctypes.windll.kernel32.AssignProcessToJobObject(self._job, int(proc._handle))
         now = time.monotonic()
         rt.proc = proc
+        rt.status = "running"
         rt.started_at = now
         rt.last_heartbeat_at = now
         if spec.pipe_heartbeat and proc.stdout is not None:
@@ -291,14 +309,20 @@ class Supervisor:
             return
         self.safe_mode = True
         self.safe_mode_reason = reason
+        self._safe_mode_entered_at = time.monotonic()
+        self._core_healthy_since = None
         log.error("Entering safe mode: %s", reason)
         for name, rt in list(self._children.items()):
             if name != "core":
                 self._terminate_child(rt)
+                rt.proc = None
+                if rt.status != "unavailable":
+                    rt.status = "stopped"
                 rt.next_start_at = float("inf")
         core = self._children.get("core")
         if core is not None:
             self._terminate_child(core)
+            core.proc = None
             if "--safe-mode" not in core.spec.argv:
                 core.spec.argv = [*core.spec.argv, "--safe-mode"]
             core.next_start_at = time.monotonic()
@@ -307,20 +331,66 @@ class Supervisor:
             with contextlib.suppress(Exception):
                 self.on_safe_mode(reason)
 
+    def exit_safe_mode(self, reason: str = "User requested recovery") -> None:
+        if not self.safe_mode:
+            return
+        self.safe_mode = False
+        self.safe_mode_reason = ""
+        self._safe_mode_entered_at = None
+        self._core_healthy_since = None
+        self.breaker.reset()
+        now = time.monotonic()
+        log.info("Exiting safe mode: %s", reason)
+        core = self._children.get("core")
+        if core is not None:
+            self._terminate_child(core)
+            core.proc = None
+            core.spec.argv = [arg for arg in core.spec.argv if arg != "--safe-mode"]
+            core.attempt = 0
+            core.next_start_at = now
+        for name, rt in list(self._children.items()):
+            if name != "core" and rt.status != "unavailable":
+                rt.attempt = 0
+                rt.next_start_at = now
+        self._write_state()
+        if self.on_exit_safe_mode is not None:
+            with contextlib.suppress(Exception):
+                self.on_exit_safe_mode(reason)
+
     def start_all(self) -> None:
         for rt in self._children.values():
-            if not self.safe_mode or rt.spec.name == "core":
+            if rt.status != "unavailable" and (not self.safe_mode or rt.spec.name == "core"):
                 self._spawn_child(rt)
         self._write_state()
 
     def step(self) -> None:
-        """Run one supervision cycle (exit-code checks, heartbeats, backoff restarts)."""
+        """Run one supervision cycle (exit-code checks, heartbeats, backoff restarts, recovery)."""
         now = time.monotonic()
+
+        exit_flag = self.data_dir / "exit_safe_mode.flag"
+        if exit_flag.is_file():
+            with contextlib.suppress(OSError):
+                exit_flag.unlink()
+            if self.safe_mode:
+                self.exit_safe_mode("User requested exit from safe mode")
+                return
+
+        summon_flag = self.data_dir / "summon_shell.flag"
+        if summon_flag.is_file():
+            with contextlib.suppress(OSError):
+                summon_flag.unlink()
+            shell_rt = self._children.get("shell")
+            if shell_rt is not None and not self.safe_mode and shell_rt.status == "stopped":
+                shell_rt.attempt = 0
+                shell_rt.next_start_at = now
+
         check_health = (now - self._last_health_check) >= self.health_interval_s
         if check_health:
             self._last_health_check = now
 
         for name, rt in list(self._children.items()):
+            if rt.status == "unavailable":
+                continue
             if self.safe_mode and name != "core":
                 continue
             proc = rt.proc
@@ -332,7 +402,26 @@ class Supervisor:
             code = proc.poll()
             unhealthy = False
             if code is not None:
+                self._terminate_child(rt)
+                rt.proc = None
+                if code == EXIT_UNAVAILABLE:
+                    rt.status = "unavailable"
+                    rt.unavailable_reason = "backend unavailable (exit 78)"
+                    rt.next_start_at = float("inf")
+                    log.warning("Child %s unavailable (exit %d); disabling restarts", name, code)
+                    continue
+                if code == 0 and rt.spec.exit_policy == "on-failure":
+                    rt.status = "stopped"
+                    rt.attempt = 0
+                    rt.next_start_at = float("inf")
+                    log.info("Child %s exited cleanly (code 0, exit_policy=on-failure)", name)
+                    continue
+                if rt.spec.restart == "never" or rt.spec.exit_policy == "never":
+                    rt.status = "stopped"
+                    rt.next_start_at = float("inf")
+                    continue
                 unhealthy = True
+                rt.status = "crashed"
                 log.warning("Child %s exited with code %s", name, code)
             elif check_health and (now - rt.started_at) >= rt.spec.startup_grace_s:
                 if rt.spec.health_url:
@@ -341,16 +430,19 @@ class Supervisor:
                         rt.attempt = 0
                     elif (now - max(rt.last_heartbeat_at, rt.started_at + rt.spec.startup_grace_s)) >= rt.spec.heartbeat_timeout_s:
                         unhealthy = True
+                        rt.status = "crashed"
                         log.warning("Child %s missed HTTP health checks; restarting", name)
                 elif rt.spec.pipe_heartbeat:
                     if (now - max(rt.last_heartbeat_at, rt.started_at + rt.spec.startup_grace_s)) >= rt.spec.heartbeat_timeout_s:
                         unhealthy = True
+                        rt.status = "crashed"
                         log.warning("Child %s missed pipe heartbeat; restarting", name)
 
             if unhealthy:
                 self._terminate_child(rt)
                 rt.proc = None
                 if rt.spec.restart == "never":
+                    rt.status = "stopped"
                     rt.next_start_at = float("inf")
                     continue
                 if self.breaker.record(now):
@@ -362,6 +454,18 @@ class Supervisor:
                 rt.attempt += 1
                 delay = 0.0 if rt.spec.restart == "immediate" else self.backoff.delay(rt.attempt)
                 rt.next_start_at = now + delay
+
+        if self.safe_mode:
+            core = self._children.get("core")
+            if core is not None and core.proc is not None and core.proc.poll() is None:
+                if self._core_healthy_since is None:
+                    self._core_healthy_since = now
+                elif (now - self._core_healthy_since) >= self.safe_mode_recover_s:
+                    self.exit_safe_mode("Core remained healthy past recovery window")
+                    return
+            else:
+                self._core_healthy_since = None
+
         self._write_state()
 
     def run_forever(self, *, poll_s: float = 0.2) -> None:
@@ -413,6 +517,7 @@ def build_default_specs(*, data_dir: Path, port: int = 47821, safe_mode: bool = 
                 name="shell",
                 argv=shell_argv,
                 restart="backoff",
+                exit_policy="on-failure",
                 critical=False,
             )
         )

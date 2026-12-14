@@ -97,6 +97,7 @@ def main() -> None:
     ptt_parser = sub.add_parser("push-to-talk", help="Wayland/CLI push-to-talk trigger (T6.5)")
     ptt_parser.add_argument("action", choices=["start", "stop"], help="start or stop push-to-talk")
     sub.add_parser("kill", help="trigger the kill switch on a running instance (T6.5)")
+    sub.add_parser("exit-safe-mode", help="ask the supervisor to leave safe mode and restore children (R1.2)")
     core_parser = sub.add_parser("core", help="run the Dracula core process directly (C2.1)")
     _add_runtime_flags(core_parser)
     shell_parser = sub.add_parser("shell", help="run the Dracula HUD window process (C2.1)")
@@ -113,6 +114,11 @@ def main() -> None:
         sys.exit(_send_control(f"ptt-{args.action}"))
     if cmd == "kill":
         sys.exit(_send_control("kill"))
+    if cmd == "exit-safe-mode":
+        ensure_dirs()
+        (DATA_DIR / "exit_safe_mode.flag").write_text("1", encoding="utf-8")
+        _send_control("exit-safe-mode")
+        sys.exit(0)
     if cmd == "shell":
         sys.exit(_run_shell(background=getattr(args, "background", False)))
     if cmd == "orb":
@@ -162,8 +168,13 @@ def _run_supervisor(args: argparse.Namespace) -> int:
 
 
 def _run_shell(*, background: bool = False) -> int:
+    from .supervisor import EXIT_UNAVAILABLE
+
     _setup_logging(False)
     crash.install_hooks("shell")
+    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        logging.getLogger("dracula.shell").warning("No X11/Wayland display available; shell child marked unavailable.")
+        return EXIT_UNAVAILABLE
     deadline = time.monotonic() + 15.0
     path = _control_file()
     info = None
@@ -184,7 +195,13 @@ def _run_shell(*, background: bool = False) -> int:
 
     url = f"{info['url'].rstrip('/')}/#t={info['token']}"
     window_ref: dict[str, Any] = {}
-    run_window(url, window_ref, title="Dracula", hidden=background)
+    try:
+        run_window(url, window_ref, title="Dracula", hidden=background)
+    except Exception as exc:
+        logging.getLogger("dracula.shell").warning("HUD window backend unavailable: %s", exc)
+        return EXIT_UNAVAILABLE
+    if window_ref.get("browser_fallback"):
+        return EXIT_UNAVAILABLE
     return 0
 
 

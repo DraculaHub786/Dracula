@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R1.2` Implement per-child exit policies (`always | on-failure | never`), permanent `unavailable` child handling (`EXIT_UNAVAILABLE=78`), recoverable safe mode, and `/api/health` child status (`docs/archive/REMAINING_WORK.md`).
+Next action: `R1.3` Add `orb` (with offline-core `error` state) and real `voice` worker (`core/voice_child.py`) to supervised defaults, removing stub `_run_voice_child` and updating `test_chaos_b` (`docs/archive/REMAINING_WORK.md`).
 
 ## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
 
@@ -8,7 +8,8 @@ Next action: `R1.2` Implement per-child exit policies (`always | on-failure | ne
 |---|---|---|---|---|---|
 | R0.1 | `web_fetch` & URL SSRF guard (`core/net_guard.py`: DNS validation, non-canonical IPv4/NAT64/IPv6, IP pinning, hop-by-hop redirects) | **passed** | `uv run --no-sync pytest -q tests/dracula/test_ssrf_r01.py tests/dracula/test_phase_c7.py tests/dracula/test_phase_c8.py` against local `ThreadingHTTPServer` (`hits == []`) + fake DNS/redirect/rebind mocks; updated `docs/TOOLS.md` & `docs/SECURITY_CHECKLIST.md` | passed | unit-tested (CI pending) |
 | R1.1 | Supervisor default launch path (`__main__.py`, `supervisor.py`, `--direct` debug, docs) | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r1_supervision.py tests/dracula/test_phase_c2.py` (`11 passed`: real `python -m dracula --no-window --port ...` spawns `supervisor -> core` + `/api/health` 200; fixed `startup_grace_s` clock bug) | passed | unit-tested (CI pending) |
-| R1.2–R1.7 | Exit policies, real orb/voice children, `TaskSupervisor`, random-seed tests, keyringless audit MAC, 60m soak | not started | — | — | — |
+| R1.2 | Exit policies (`always`/`on-failure`/`never`), `EXIT_UNAVAILABLE=78`, recoverable safe mode & `/api/health` | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r1_supervision.py tests/dracula/test_phase_c2.py` (`12 passed`: exit 0 on-failure & `EXIT_UNAVAILABLE` leave breaker clean; core kill leaves `safe_mode=False`; auto-recovery timer + `/api/control/exit-safe-mode` flag exit safe mode; Ruff clean) | passed | unit-tested (CI pending) |
+| R1.3–R1.7 | Real orb/voice children, `TaskSupervisor`, random-seed tests, keyringless audit MAC, 60m soak | not started | — | — | — |
 | R2.1–R2.4 | Orb Linux GTK3/LayerShell overlay, design fidelity golden tests, Win32 `--orb-selftest`, tray asset parity | not started | — | — | — |
 | R3.1–R3.3 | Custom `dracula.onnx` wake model, measured EN/HI API defaults (`docs/eval_voice.md`), real-recording gates | not started | — | — | — |
 | R4.1–R4.5 | Cross-OS generated README/registry counts, CI truth + random-order/chaos/audit jobs, Android `com.dracula.app`, doc cleanup | not started | — | — | — |
