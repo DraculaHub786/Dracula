@@ -49,6 +49,18 @@ def is_mono_tray_preferred() -> bool:
     return any(tok in desktop for tok in ("gnome", "unity", "pantheon", "budgie"))
 
 
+def win_icon_path() -> Path:
+    """Return the Windows application icon, preferring supplied Dracula design assets (R2.4)."""
+    for candidate in (
+        ROOT / "design" / "app_icon" / "dracula.ico",
+        ROOT / "packaging" / "icons" / "dracula.ico",
+        ROOT / "assets" / "logo.ico",
+    ):
+        if candidate.is_file():
+            return candidate
+    return ROOT / "assets" / "logo.ico"
+
+
 def tray_icon_path(state: str = "idle", *, mono: bool | None = None, size: int = 32) -> Path:
     """Resolve the supplied tray PNG asset for `state` (`design/tray/tray_<state>[_mono]_<size>.png`)."""
     clean_state = state if state in TRAY_STATES else ("attention" if state in ("awaiting_approval", "handoff") else "idle")
@@ -311,7 +323,7 @@ class Tray:
             self._hwnd = win32gui.CreateWindow(_CLASS, _TITLE, 0, 0, 0, 0, 0, 0, 0, instance, None)
             try:
                 self._icon = win32gui.LoadImage(
-                    0, str(ROOT / "assets" / "logo.ico"), win32con.IMAGE_ICON, 0, 0,
+                    0, str(win_icon_path()), win32con.IMAGE_ICON, 0, 0,
                     win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE)
             except win32gui.error:
                 self._icon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)

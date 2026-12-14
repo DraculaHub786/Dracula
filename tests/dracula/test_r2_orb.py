@@ -456,3 +456,30 @@ def test_r23_orb_selftest_renders_all_states_and_exercises_win32_layered(tmp_pat
         assert rep["window"]["mode"] == "win32_layered"
         assert all(rep["window"]["states_applied"].values())
 
+
+# -- R2.4: Brand icon & packaging asset parity ---------------------------------------------------
+
+
+def test_r24_tray_shell_and_packaging_icons_match_design_assets() -> None:
+    """Tray/HUD icons load Dracula design assets and packaging icons/scripts stay in sync."""
+    from dracula import tray
+
+    win_ico = tray.win_icon_path()
+    assert win_ico == ROOT / "design" / "app_icon" / "dracula.ico"
+    assert win_ico.read_bytes() == (ROOT / "packaging" / "icons" / "dracula.ico").read_bytes()
+
+    for design_file in (ROOT / "design" / "app_icon").iterdir():
+        if design_file.is_file():
+            pkg_file = ROOT / "packaging" / "icons" / design_file.name
+            assert pkg_file.is_file(), f"missing packaging icon {pkg_file.name}"
+            assert pkg_file.read_bytes() == design_file.read_bytes()
+
+    desktop = (ROOT / "packaging" / "dracula.desktop").read_text(encoding="utf-8")
+    metainfo = (ROOT / "packaging" / "io.dracula.assistant.metainfo.xml").read_text(encoding="utf-8")
+    build_sh = (ROOT / "packaging" / "build_linux.sh").read_text(encoding="utf-8")
+    assert "Icon=dracula" in desktop
+    assert "<icon type=\"stock\">dracula</icon>" in metainfo
+    assert "dracula_icon_256.png" in build_sh
+    assert "dracula_256.png" not in build_sh
+
+

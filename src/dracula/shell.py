@@ -13,7 +13,7 @@ from typing import Any
 
 import webview
 
-from .config import DATA_DIR, ROOT
+from .config import DATA_DIR
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +97,9 @@ def run_window(url: str, window_ref: dict[str, Any], title: str = "Dracula", hid
             window.events.closing += on_closing
         options: dict[str, Any] = {"private_mode": False, "storage_path": str(DATA_DIR / "webview")}
         if sys.platform == "win32":
-            options["icon"] = str(ROOT / "assets" / "logo.ico")
+            from .tray import win_icon_path
+
+            options["icon"] = str(win_icon_path())
         if on_start is not None:
             webview.start(on_start, **options)
             return
