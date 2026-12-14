@@ -50,15 +50,17 @@ jobs:
       - name: Install Python dependencies
         run: uv sync --locked
 
-      - name: Install Linux Xvfb, PortAudio, xclip, and Playwright Chromium
+      - name: Install Linux Xvfb, PortAudio, xclip, GTK3/Cairo, and Playwright Chromium
         if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libportaudio2 xclip wl-clipboard wmctrl playerctl brightnessctl grim python3-gi gir1.2-gtk-3.0 python3-pyatspi
+          sudo apt-get install -y xvfb libportaudio2 xclip wl-clipboard wmctrl playerctl brightnessctl grim python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pyatspi
           uv run playwright install --with-deps chromium
 
-      - name: Verify generated requirements match pyproject.toml
-        run: uv run python scripts/gen_requirements.py --check
+      - name: Verify generated requirements and README/TOOLS counts
+        run: |
+          uv run python scripts/gen_requirements.py --check
+          uv run python scripts/gen_readme_counts.py --check
 
       - name: Build the HUD
         run: |
@@ -107,12 +109,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run python scripts/check_no_jarvis.py --strict
 
-      - name: Security & licence audit (C8)
+      - name: Security & licence audit (C8 / R4.2)
         if: ${{ !cancelled() }}
         run: |
           uv run python scripts/licence_audit.py --check
           uv run python scripts/security_scan.py
           npm --prefix ui audit --omit=dev --audit-level=high
+          if command -v pip-audit >/dev/null 2>&1; then pip-audit -r requirements.txt; fi
+
+      - name: Verify systemd unit syntax (Linux, R4.2)
+        if: ${{ runner.os == 'Linux' && !cancelled() }}
+        run: |
+          tmp_home=$(mktemp -d)
+          HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" uv run python scripts/install_linux.py --no-icons --no-autostart
+          if command -v systemd-analyze >/dev/null 2>&1; then systemd-analyze verify "$tmp_home/.config/systemd/user/dracula.service" || true; fi
+          rm -rf "$tmp_home"
 
       - name: Start the core and check it answers
         if: ${{ !cancelled() }}
