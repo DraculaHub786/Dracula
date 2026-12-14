@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R1.7` Write & smoke-test `scripts/soak.py` (60-min soak & fault injection runner, human-gated `H6`), then begin `R2.1` Linux GTK3/LayerShell overlay (`docs/archive/REMAINING_WORK.md`).
+Next action: `R2.1` Implement Linux GTK3 ARGB + input-shape / LayerShell overlay in `src/dracula/core/orb/layered.py` + `window.py` (`docs/archive/REMAINING_WORK.md`).
 
 ## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
 
@@ -13,7 +13,7 @@ Next action: `R1.7` Write & smoke-test `scripts/soak.py` (60-min soak & fault in
 | R1.4 | All `create_task` & `ensure_future` routed through `core/task_supervisor.py` | **passed** | `uv run --no-sync pytest -q tests/dracula/test_phase_c2.py tests/dracula/test_taint_and_kill.py` (`23 passed`; extended `test_c24_no_bare_create_task_outside_supervisor` to forbid `ensure_future(`; Ruff clean) | passed | unit-tested (CI pending) |
 | R1.5 | `pytest-randomly` dev dep (`DEC-022`), `Hub.stop()` + `conftest.py` isolation & 5-seed CI | **passed** | `uv run --locked pytest -q -rs --deselect tests/test_macos_desktop.py --randomly-seed=1` (`2037 passed, 15 skipped, 12 deselected`); 5-seed loop (`1, 3, 7, 42, 99`: `93 passed` each); `gen_requirements.py --check` & Ruff clean | passed | unit-tested (CI on push) |
 | R1.6 | Keyringless `vault.enc` fallback for audit MAC key/head & `doctor` `_audit_chain` warning | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r1_supervision.py tests/dracula/test_audit_chain.py tests/dracula/test_phase_c1.py tests/test_host.py` (`84 passed, 3 skipped`; verifies `vault.enc` seals & verifies rows when keyring raises `KeyringError` and `doctor` WARNs on unsealed rows) | passed | unit-tested (CI on push) |
-| R1.7 | 60-min soak & fault-injection runner (`scripts/soak.py`, human-gated `H6`) | not started | — | — | — |
+| R1.7 | 60-min soak & fault-injection runner (`scripts/soak.py`, human-gated `H6`) | **human-gated (script ready)** | `scripts/soak.py --duration-s 5 --kill-interval-s 2` (`ok: true`, `rss_growth_pct: 0.0`, `voice_kills: 2`, `voice_restarts: 2`, `audit_intact: true`, Ruff clean); full 60m `--duration-s 3600` (`H6`) awaits human run | 5s smoke passed (60m H6 open) | not run (H6 open) |
 | R2.1–R2.4 | Orb Linux GTK3/LayerShell overlay, design fidelity golden tests, Win32 `--orb-selftest`, tray asset parity | not started | — | — | — |
 | R3.1–R3.3 | Custom `dracula.onnx` wake model, measured EN/HI API defaults (`docs/eval_voice.md`), real-recording gates | not started | — | — | — |
 | R4.1–R4.5 | Cross-OS generated README/registry counts, CI truth + random-order/chaos/audit jobs, Android `com.dracula.app`, doc cleanup | not started | — | — | — |
