@@ -70,11 +70,16 @@ jobs:
 
       - name: Python tests
         if: ${{ runner.os != 'Linux' }}
-        run: uv run pytest -q -rs --deselect tests/test_macos_desktop.py
+        shell: bash
+        run: |
+          echo "RANDOM_SEED=${{ github.run_id }}"
+          uv run pytest -q -rs --deselect tests/test_macos_desktop.py --randomly-seed="${{ github.run_id }}"
 
       - name: Python tests (Linux Xvfb)
         if: ${{ runner.os == 'Linux' }}
-        run: xvfb-run -a -s "-screen 0 1280x800x24" uv run pytest -q -rs --deselect tests/test_macos_desktop.py
+        run: |
+          echo "RANDOM_SEED=${{ github.run_id }}"
+          xvfb-run -a -s "-screen 0 1280x800x24" uv run pytest -q -rs --deselect tests/test_macos_desktop.py --randomly-seed="${{ github.run_id }}"
 
       # DEC-009: macOS is inherited, non-gating code. This step needs Accessibility
       # permission and a live window server; its failure must not mask Windows/Linux or

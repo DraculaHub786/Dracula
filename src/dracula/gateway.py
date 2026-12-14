@@ -644,6 +644,9 @@ class Hub:
             self.browser_bridge = None
             tool_context.set_browser_bridge(None)
         await self.router.aclose()
+        if getattr(tool_context, "_hub", None) is self:
+            tool_context.bind_settings(tool_context.default_settings)
+            tool_context._hub = None  # type: ignore[attr-defined]
         self.store.close()
 
     def _track_reply(self, message: dict[str, Any]) -> None:

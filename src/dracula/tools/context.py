@@ -8,7 +8,12 @@ from typing import Any
 
 from ..config import DEFAULT_SETTINGS
 
-_settings: Callable[[], dict[str, Any]] = lambda: copy.deepcopy(DEFAULT_SETTINGS)
+
+def default_settings() -> dict[str, Any]:
+    return copy.deepcopy(DEFAULT_SETTINGS)
+
+
+_settings: Callable[[], dict[str, Any]] = default_settings
 
 # The browser bridge (T5.2). `None` until the Hub starts it, and again after it stops - which is
 # exactly the meaning the tools need: no bridge and "no browser connected" are the same situation,

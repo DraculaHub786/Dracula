@@ -375,3 +375,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Undecided updater choice in `02_IMPLEMENTATION_PLAN.md` C9.3.
 
 **Revisit if:** Upstream publishes an explicit MIT `LICENSE` file and release artifacts have an authenticated signing channel (Sparkle / MSIX / PGP-signed AppImageUpdate).
+
+
+---
+
+## DEC-022 2026-12-14 Add `pytest-randomly` to dev dependencies (R1.5)
+
+**Decision:** Add `pytest-randomly>=3.16` to `[dependency-groups] dev` in `pyproject.toml` (dev/CI only; not shipped in runtime `dependencies`).
+
+**Reason:** Fixed-order test execution hid leaked global `tools.context` settings (`test_email_tools_explain_missing_setup` failed under `--randomly-seed=1` and `=3`). Randomizing test order in CI surfaces state leaks immediately.
+
+**Replaces:** Unseeded fixed-order-only pytest runs in `ci.yml`.
+
+**Revisit if:** Never; keeping tests order-independent is permanent hygiene.
