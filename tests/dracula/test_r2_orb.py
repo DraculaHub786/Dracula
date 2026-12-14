@@ -437,3 +437,22 @@ def test_r22_listening_level_reactive_and_voice_child_ws_forwards_to_orb(tmp_pat
     finally:
         store.close()
 
+
+# -- R2.3: Visual orb selftest runner & Win32 UpdateLayeredWindow probe --------------------------
+
+
+def test_r23_orb_selftest_renders_all_states_and_exercises_win32_layered(tmp_path: Path) -> None:
+    """`run_orb_selftest` writes 9 orb PNGs + card + report.json and tests real layered apply on Win32."""
+    from dracula.core.orb import selftest
+
+    rep = selftest.run_orb_selftest(output_dir=tmp_path, live_window=(sys.platform == "win32"), hold_s=0.0)
+    assert rep["ok"] is True
+    assert (tmp_path / "report.json").is_file()
+    assert (tmp_path / "approval_card.png").is_file()
+    for st in ("idle", "listening", "thinking", "acting", "speaking", "awaiting_approval", "handoff", "success", "error"):
+        assert (tmp_path / f"orb_{st}.png").is_file()
+    if sys.platform == "win32":
+        assert rep["window"]["supported"] is True
+        assert rep["window"]["mode"] == "win32_layered"
+        assert all(rep["window"]["states_applied"].values())
+

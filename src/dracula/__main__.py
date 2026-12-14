@@ -87,6 +87,8 @@ def main() -> None:
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--doctor", action="store_true",
                         help="check what works on this computer and print a report, then exit")
+    parser.add_argument("--orb-selftest", action="store_true",
+                        help="render all orb states into layered overlay + PNG captures and exit")
     parser.add_argument("--bundle", action="store_true",
                         help="with --doctor: write a redacted diagnostic zip bundle")
     parser.add_argument("--json", action="store_true", help="with --doctor: print the report as JSON")
@@ -131,6 +133,12 @@ def main() -> None:
         from . import doctor
 
         sys.exit(doctor.main(as_json=args.json, bundle=args.bundle))
+    if args.orb_selftest:
+        from .core.orb.selftest import run_orb_selftest
+
+        rep = run_orb_selftest()
+        print(json.dumps(rep, indent=2))
+        sys.exit(0 if rep.get("ok") else 1)
     if cmd is None and not args.direct:
         sys.exit(_run_supervisor(args))
     _run_core(args)
