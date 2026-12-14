@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import speech
-from .config import DATA_DIR, env_var
+from .config import DATA_DIR, ROOT, env_var
 from .core import languages as lang
 from .core import names as _names
 from .core import text as textlib
@@ -67,41 +67,59 @@ _REQUIRED = ("melspectrogram.onnx", "embedding_model.onnx")
 WakeHandler = Callable[[float, str, str], None]
 
 
-def _model_files(*, enable_dracula_model: bool = False, gate_report_path: Path | None = None) -> tuple[Path, Path, Path] | None:
+def _model_files(
+    *,
+    enable_dracula_model: bool = False,
+    gate_report_path: Path | None = None,
+    include_jarvis_alias: bool = False,
+) -> tuple[Path, Path, Path] | None:
     if not all((MODELS_DIR / n).is_file() for n in _REQUIRED):
         return None
     if enable_dracula_model:
         from .core.wake_model import load_gate_report, resolve_custom_wake_model
 
         gate = load_gate_report(gate_report_path or (DATA_DIR / "wake_gate.yaml"))
-        custom = resolve_custom_wake_model(MODELS_DIR, enabled=True, gate_report=gate)
-        if custom is not None:
-            return custom, MODELS_DIR / _REQUIRED[0], MODELS_DIR / _REQUIRED[1]
-    word = sorted(MODELS_DIR.glob("hey_jarvis*.onnx"))
-    if not word:
-        return None
-    return word[-1], MODELS_DIR / _REQUIRED[0], MODELS_DIR / _REQUIRED[1]
+        for model_root in (MODELS_DIR, ROOT / "packs" / "wake"):
+            custom = resolve_custom_wake_model(model_root, enabled=True, gate_report=gate)
+            if custom is not None:
+                return custom, MODELS_DIR / _REQUIRED[0], MODELS_DIR / _REQUIRED[1]
+    if include_jarvis_alias:
+        word = sorted(MODELS_DIR.glob("hey_jarvis*.onnx"))
+        if word:
+            return word[-1], MODELS_DIR / _REQUIRED[0], MODELS_DIR / _REQUIRED[1]
+    return None
 
 
-def ensure_models() -> tuple[Path, Path, Path]:
-    """Fetch the three small wake-model files (about 4 MB) on first use."""
-    files = _model_files()
+def ensure_models(*, include_jarvis_alias: bool = False) -> tuple[Path, Path, Path]:
+    """Return gated custom Dracula wake model, or legacy alias model only when opted in (R3.1)."""
+    files = _model_files(enable_dracula_model=True, include_jarvis_alias=include_jarvis_alias)
     if files:
         return files
+    if not include_jarvis_alias:
+        raise RuntimeError(
+            "no gated dracula*.onnx model is installed; using two-stage VAD + 'Dracula' wake verification "
+            "(pass include_jarvis_alias=True only for explicit legacy alias opt-in)"
+        )
     from openwakeword import utils
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     utils.download_models(["hey_jarvis"], target_directory=str(MODELS_DIR))
-    files = _model_files()
+    files = _model_files(enable_dracula_model=True, include_jarvis_alias=True)
     if not files:
         raise RuntimeError("the wake-word model could not be downloaded")
     return files
 
 
-def load_model() -> Any:
-    from openwakeword.model import Model
+def load_model(*, include_jarvis_alias: bool = False) -> Any | None:
+    files = _model_files(enable_dracula_model=True, include_jarvis_alias=include_jarvis_alias)
+    if files is None:
+        return None
+    try:
+        from openwakeword.model import Model
+    except ImportError:
+        return None
 
-    word, melspec, embedding = ensure_models()
+    word, melspec, embedding = files
     return Model(wakeword_models=[str(word)], inference_framework="onnx",
                  melspec_model_path=str(melspec), embedding_model_path=str(embedding))
 
@@ -821,7 +839,7 @@ class WakeListener:
                         with self._fire_lock:
                             if self._ptt_active:
                                 self._ptt_frames.append(samples.copy())
-                    score = float(max(model.predict(samples).values()))
+                    score = float(max(model.predict(samples).values())) if model is not None else 0.0
                     self.last_score = score
                     now = time.monotonic()
                     rms_raw = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2)))

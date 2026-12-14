@@ -60,8 +60,10 @@ def test_t73_wake_model_files_respects_gate_report(tmp_path: Path, monkeypatch) 
     monkeypatch.setattr(wake, "MODELS_DIR", models_dir)
     gate_path = tmp_path / "wake_gate.yaml"
 
-    # No gate report -> hey_jarvis fallback even when flag is requested
-    selected, _, _ = wake._model_files(enable_dracula_model=True, gate_report_path=gate_path)
+    # No gate report -> refuses both un-gated dracula_v1 and implicit hey_jarvis default
+    assert wake._model_files(enable_dracula_model=True, gate_report_path=gate_path) is None
+    # Explicit opt-in alias loads hey_jarvis fallback cleanly
+    selected, _, _ = wake._model_files(enable_dracula_model=True, gate_report_path=gate_path, include_jarvis_alias=True)
     assert selected.name.startswith("hey_jarvis")
 
     # Passing gate report -> selects dracula_v1.onnx

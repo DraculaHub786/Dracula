@@ -388,3 +388,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Unseeded fixed-order-only pytest runs in `ci.yml`.
 
 **Revisit if:** Never; keeping tests order-independent is permanent hygiene.
+
+
+---
+
+## DEC-023 2026-12-14 Remove default `hey_jarvis` ONNX wake download; default to two-stage VAD + "Dracula" verification (R3.1)
+
+**Decision:** Remove automatic loading and downloading of `hey_jarvis*.onnx` from `wake._model_files()`, `wake.ensure_models()`, and `wake.load_model()` (`include_jarvis_alias=False` by default). Keep `Dracula`'s two-stage `VoiceActivityDetector` (`core/vad.py`) + bounded <= 2 s `SpeechToText` verification for `"Dracula"` / `"ड्रेकुला"` as the default wake pipeline, and load `dracula*.onnx` from `DATA_DIR / "wake"` or `packs/wake/` once a real 2-hour false-trigger gate (`wake_gate.yaml`, `T7.3`) is passed.
+
+**Reason:** Default `openwakeword` training dependencies (`openwakeword`, `torch`, `onnx`) are optional/uninstalled in standard runtime builds (`DEC-019`) and shipping an unmeasured synthetic `.onnx` placeholder without 2 hours of real background audio (`T7.2` / `T7.3`) would violate the `<1 false wake per 2 hours` gate and `AGENTS.md` §5 honesty rules. Meanwhile, silently downloading/running `hey_jarvis` as the default trigger broke Dracula's brand contract.
+
+**Replaces:** Implicit `hey_jarvis` ONNX model download/load fallback in `src/dracula/wake.py`.
+
+**Revisit if:** Real 2-hour room recordings (`T7.2`) and synthetic + real training data produce a verified `packs/wake/dracula.onnx` passing `core/wake_model.py` (`T7.3`).
