@@ -13,9 +13,18 @@ from pathlib import Path
 from starlette.testclient import TestClient
 
 from dracula.core.instance import pick_free_port
+from dracula.core.orb.child import _ws_pump
+from dracula.core.orb.window import OrbHost, OrbWindow
 from dracula.gateway import Hub, create_app
 from dracula.store import Store
-from dracula.supervisor import EXIT_UNAVAILABLE, BackoffPolicy, ChildSpec, CrashLoopBreaker, Supervisor
+from dracula.supervisor import (
+    EXIT_UNAVAILABLE,
+    BackoffPolicy,
+    ChildSpec,
+    CrashLoopBreaker,
+    Supervisor,
+    build_default_specs,
+)
 
 
 def test_r11_default_launch_uses_supervisor_subprocess(tmp_path: Path) -> None:
@@ -190,4 +199,32 @@ def test_r12_exit_policies_unavailable_and_safe_mode_recovery(tmp_path: Path) ->
         st.close()
     finally:
         sup2.stop()
+
+
+def test_r13_default_specs_include_orb_and_voice_and_orb_shows_error_when_core_down(tmp_path: Path) -> None:
+    """R1.3: default specs include core/shell/orb/voice; orb enters error when core is offline."""
+    import asyncio
+    import threading
+
+    specs = {s.name: s for s in build_default_specs(data_dir=tmp_path, with_shell=True)}
+    assert set(specs) == {"core", "shell", "orb", "voice"}
+    assert specs["core"].env and specs["core"].env.get("DRACULA_VOICE_EXTERNAL") == "1"
+    assert specs["orb"].pipe_heartbeat is True
+    assert specs["voice"].pipe_heartbeat is True
+
+    win = OrbWindow("Dracula")
+    host = OrbHost(win)
+    stop = threading.Event()
+
+    async def _probe() -> None:
+        task = asyncio.create_task(_ws_pump(host, tmp_path, stop, emit_heartbeats=False))
+        for _ in range(30):
+            if host.controller.state == "error":
+                break
+            await asyncio.sleep(0.05)
+        stop.set()
+        await asyncio.wait_for(task, timeout=3.0)
+
+    asyncio.run(_probe())
+    assert host.controller.state == "error"
 

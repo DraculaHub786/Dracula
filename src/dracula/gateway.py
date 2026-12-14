@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import json
 import logging
+import os
 import re
 import tempfile
 from collections.abc import Callable
@@ -773,20 +774,21 @@ class Hub:
         custom_name = settings.get("assistant_name") or ""
         if custom_name and custom_name not in ("Dracula", "J.A.R.V.I.S"):
             aliases.insert(0, custom_name.replace(".", "").strip())
+        self._wake_ack = (bool(voice.get("wake_ack", True)), str(voice.get("wake_reply", "Yes?")),
+                          str(voice.get("tts_voice") or ""))
+        self._ui_speaks = bool(voice.get("speak"))
+        self._dictation_keys = str(voice.get("wake_keys") or "").strip()
+        self._apply_ptt(str(voice.get("ptt_keys") or "").strip())
+        self.wake.capture_enabled = bool(voice.get("wake_listen", True)) or bool(self._dictation_keys)
+        self._voice_settings = settings
+        self.wake.wake_word_on = bool(voice.get("wake_word"))
+        if os.environ.get("DRACULA_VOICE_EXTERNAL") == "1":
+            return
         self.wake.apply(bool(voice.get("wake_word")), float(voice.get("wake_sensitivity", 0.5)),
                         aliases, str(voice.get("stt_model") or "base.en"),
                         voice.get("corrections") or {},
                         language=str(voice.get("language") or "auto"),
                         wake_name=custom_name)
-        self._wake_ack = (bool(voice.get("wake_ack", True)), str(voice.get("wake_reply", "Yes?")),
-                          str(voice.get("tts_voice") or ""))
-        self._ui_speaks = bool(voice.get("speak"))
-        # With a dictation shortcut (Wispr Flow) the window still runs: it times when to stop dictation, and its
-        # own transcript is the fallback if the dictation app delivers nothing.
-        self._dictation_keys = str(voice.get("wake_keys") or "").strip()
-        self._apply_ptt(str(voice.get("ptt_keys") or "").strip())
-        self.wake.capture_enabled = bool(voice.get("wake_listen", True)) or bool(self._dictation_keys)
-        self._voice_settings = settings
         # With push-to-talk bound, the microphone has to be running even when the wake word is off -
         # the recording comes from the wake listener's stream (a second stream on the same device
         # fails on Windows). `wake_word_on` decides whether ordinary speech may still wake Dracula.

@@ -1,0 +1,154 @@
+"""Isolated supervised Voice worker (`dracula voice`, R1.3).
+
+Owns microphone capture, VAD, wake verification, and STT outside the core gateway
+so PortAudio/ONNX crashes never bring down text chat or tool execution. Communicates
+with the running core over authenticated loopback WebSocket `/ws`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import queue
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from .. import crash, speech
+from ..config import DATA_DIR, DB_PATH, ensure_dirs
+from ..store import Store
+from ..wake import WakeListener
+from .orb.child import load_control_info
+
+log = logging.getLogger("dracula.voice.child")
+
+
+def _apply_voice_settings(wake: WakeListener, settings: dict[str, Any]) -> None:
+    voice = settings.get("voice") or {}
+    aliases = list(voice.get("wake_aliases") or [])
+    custom_name = settings.get("assistant_name") or ""
+    if custom_name and custom_name not in ("Dracula",):
+        aliases.insert(0, custom_name.replace(".", "").strip())
+
+    enabled = bool(voice.get("wake_word")) or bool(str(voice.get("ptt_keys") or "").strip())
+    wake.apply(
+        enabled,
+        float(voice.get("wake_sensitivity", 0.5)),
+        aliases,
+        str(voice.get("stt_model") or "base.en"),
+        voice.get("corrections") or {},
+        language=str(voice.get("language") or "auto"),
+        wake_name=custom_name,
+    )
+    wake.wake_word_on = bool(voice.get("wake_word"))
+    wake.capture_enabled = bool(voice.get("wake_listen", True))
+    wake.listen_window = float(voice.get("listen_window_s", 10))
+    wake.listen_pause = float(voice.get("listen_pause_s", 2.5))
+
+    engine = str(voice.get("stt_engine") or "local")
+    if engine != "local" and settings.get("privacy_mode") != "local":
+        model = str(voice.get("stt_cloud_model") or "")
+        wake.request_stt = lambda pcm: speech.transcribe(pcm, engine, settings, model)
+    else:
+        wake.request_stt = None
+
+
+async def _voice_ws_loop(
+    data_dir: Path,
+    outbound: queue.SimpleQueue[dict[str, Any]],
+    wake: WakeListener,
+    stop: threading.Event,
+    *,
+    emit_heartbeats: bool,
+) -> None:
+    import websockets
+
+    last_hb = 0.0
+    while not stop.is_set():
+        if emit_heartbeats and (time.monotonic() - last_hb) >= 1.5:
+            last_hb = time.monotonic()
+            print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
+
+        info = load_control_info(data_dir=data_dir, timeout_s=1.0)
+        if not info:
+            await asyncio.sleep(0.25)
+            continue
+
+        base_url = str(info["url"]).rstrip("/")
+        ws_url = base_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1) + "/ws"
+        token = str(info["token"])
+        try:
+            async with websockets.connect(ws_url, open_timeout=5.0) as ws:
+                await ws.send(json.dumps({"type": "hello", "token": token}))
+                while not stop.is_set():
+                    if emit_heartbeats and (time.monotonic() - last_hb) >= 1.5:
+                        last_hb = time.monotonic()
+                        print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
+
+                    while not outbound.empty():
+                        payload = outbound.get_nowait()
+                        await ws.send(json.dumps(payload))
+
+                    try:
+                        raw = await asyncio.wait_for(ws.recv(), timeout=0.4)
+                    except TimeoutError:
+                        continue
+                    msg_obj = json.loads(raw)
+                    if isinstance(msg_obj, dict) and msg_obj.get("type") == "settings":
+                        cfg = msg_obj.get("settings")
+                        if isinstance(cfg, dict):
+                            _apply_voice_settings(wake, cfg)
+        except Exception as exc:
+            log.debug("voice child ws reconnect (%s)", type(exc).__name__)
+            await asyncio.sleep(0.5)
+
+
+def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = True) -> int:
+    """Run real supervised voice worker: WakeListener/VAD/STT + loopback WS + pipe heartbeat."""
+    ensure_dirs()
+    target_dir = data_dir or DATA_DIR
+    stop = threading.Event()
+    crash.install_hooks("voice", on_shutdown=stop.set)
+
+    outbound: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+
+    def _on_wake(score: float, text: str, stage: str) -> None:
+        if stage in ("final", "ptt") and text.strip():
+            outbound.put({"type": "user.message", "text": text.strip()})
+
+    def _on_status() -> None:
+        pass
+
+    wake = WakeListener(_on_wake, _on_status)
+    db_file = target_dir / "dracula.db" if data_dir is not None else DB_PATH
+    try:
+        store = Store(db_file)
+        try:
+            settings = store.get_settings()
+        finally:
+            store.close()
+        _apply_voice_settings(wake, settings)
+    except Exception as exc:
+        log.warning("voice child could not load initial settings: %s", exc)
+
+    try:
+        asyncio.run(
+            _voice_ws_loop(
+                target_dir,
+                outbound,
+                wake,
+                stop,
+                emit_heartbeats=emit_heartbeats,
+            )
+        )
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        with contextlib.suppress(Exception):
+            wake.stop()
+    return 0

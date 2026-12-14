@@ -215,12 +215,9 @@ def _run_orb_child() -> int:
 
 def _run_voice_child() -> int:
     _setup_logging(False)
-    stop = threading.Event()
-    crash.install_hooks("voice", on_shutdown=stop.set)
-    while not stop.is_set():
-        print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
-        stop.wait(timeout=2.0)
-    return 0
+    from .core.voice_child import run_voice_child
+
+    return run_voice_child(data_dir=DATA_DIR, emit_heartbeats=True)
 
 
 def _run_core(args: argparse.Namespace) -> None:

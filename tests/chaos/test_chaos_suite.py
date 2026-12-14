@@ -99,39 +99,65 @@ def test_chaos_a_kill_core_mid_run_and_f_port_taken(tmp_path: Path) -> None:
 
 
 def test_chaos_b_kill_voice_child_restarts_without_breaking_core(tmp_path: Path) -> None:
-    """(b) Kill voice pipe child -> supervisor restarts it while fake core stays untouched."""
-    voice_script = tmp_path / "voice_hb.py"
-    voice_script.write_text(
-        "import json, time\nwhile True:\n    print(json.dumps({'type':'heartbeat'}), flush=True)\n    time.sleep(0.2)\n",
-        encoding="utf-8",
-    )
-    core_script = tmp_path / "stay_alive.py"
-    core_script.write_text("import time; time.sleep(30)\n", encoding="utf-8")
+    """(b) Kill real `dracula voice` child -> supervisor restarts it while real core stays up."""
+    import os
+
+    free_port = instance.pick_free_port(47940, "127.0.0.1", span=40)
+    child_env = {**os.environ, "DRACULA_DATA_DIR": str(tmp_path), "DRACULA_VOICE_EXTERNAL": "1"}
     specs = [
-        ChildSpec("core", [sys.executable, str(core_script)], restart="backoff", critical=True),
+        ChildSpec(
+            "core",
+            [sys.executable, "-m", "dracula", "core", "--no-window", "--port", str(free_port)],
+            restart="backoff",
+            exit_policy="always",
+            critical=True,
+            health_url=f"http://127.0.0.1:{free_port}/api/health",
+            startup_grace_s=25.0,
+            heartbeat_timeout_s=10.0,
+            env=child_env,
+        ),
         ChildSpec(
             "voice",
-            [sys.executable, str(voice_script)],
+            [sys.executable, "-m", "dracula", "voice"],
             restart="immediate",
+            exit_policy="always",
             critical=False,
             pipe_heartbeat=True,
+            startup_grace_s=20.0,
+            heartbeat_timeout_s=10.0,
+            env=child_env,
         ),
     ]
-    sup = Supervisor(specs, data_dir=tmp_path, health_interval_s=0.2, breaker=CrashLoopBreaker(max_crashes=5))
+    sup = Supervisor(
+        specs,
+        data_dir=tmp_path,
+        health_interval_s=0.3,
+        breaker=CrashLoopBreaker(window_s=60.0, max_crashes=5),
+    )
     sup.start_all()
     try:
+        health1 = _wait_health(f"http://127.0.0.1:{free_port}/api/health", timeout_s=25.0)
+        assert health1 and health1["ok"] is True
         core_pid = sup._children["core"].proc.pid  # type: ignore[union-attr]
         voice_pid1 = sup._children["voice"].proc.pid  # type: ignore[union-attr]
+
+        # Kill the real voice child process abruptly.
         sup._children["voice"].proc.kill()  # type: ignore[union-attr]
-        sup._children["voice"].proc.wait(timeout=3.0)  # type: ignore[union-attr]
-        for _ in range(30):
+        sup._children["voice"].proc.wait(timeout=5.0)  # type: ignore[union-attr]
+
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
             sup.step()
             vp = sup._children["voice"].proc
-            if vp and vp.poll() is None and vp.pid != voice_pid1:
+            if vp is not None and vp.poll() is None and vp.pid != voice_pid1:
                 break
-            time.sleep(0.05)
+            time.sleep(0.1)
+
         assert sup._children["core"].proc.pid == core_pid  # type: ignore[union-attr]
         assert sup._children["voice"].restarts >= 1
+        assert sup.safe_mode is False
+        health2 = _wait_health(f"http://127.0.0.1:{free_port}/api/health", timeout_s=10.0)
+        assert health2 and health2["ok"] is True
     finally:
         sup.stop()
 

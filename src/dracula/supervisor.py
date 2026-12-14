@@ -490,6 +490,7 @@ class Supervisor:
 
 def build_default_specs(*, data_dir: Path, port: int = 47821, safe_mode: bool = False,
                         with_shell: bool = True, background: bool = False,
+                        with_orb: bool | None = None, with_voice: bool = True,
                         python_exe: str | None = None) -> list[ChildSpec]:
     """Construct the supervised process graph for interactive Dracula launches."""
     exe = python_exe or sys.executable
@@ -497,15 +498,18 @@ def build_default_specs(*, data_dir: Path, port: int = 47821, safe_mode: bool = 
     core_argv = [exe, "-m", "dracula", "core", "--no-window", "--port", str(active_port)]
     if safe_mode:
         core_argv.append("--safe-mode")
+    core_env = {"DRACULA_VOICE_EXTERNAL": "1"} if (with_voice and not safe_mode) else None
     specs = [
         ChildSpec(
             name="core",
             argv=core_argv,
             restart="backoff",
+            exit_policy="always",
             critical=True,
             health_url=f"http://127.0.0.1:{active_port}/api/health",
             heartbeat_timeout_s=10.0,
             startup_grace_s=25.0,
+            env=core_env,
         )
     ]
     if with_shell and not safe_mode:
@@ -519,6 +523,33 @@ def build_default_specs(*, data_dir: Path, port: int = 47821, safe_mode: bool = 
                 restart="backoff",
                 exit_policy="on-failure",
                 critical=False,
+            )
+        )
+    enable_orb = with_shell if with_orb is None else with_orb
+    if enable_orb and not safe_mode:
+        specs.append(
+            ChildSpec(
+                name="orb",
+                argv=[exe, "-m", "dracula", "orb"],
+                restart="backoff",
+                exit_policy="always",
+                critical=False,
+                pipe_heartbeat=True,
+                heartbeat_timeout_s=10.0,
+                startup_grace_s=20.0,
+            )
+        )
+    if with_voice and not safe_mode:
+        specs.append(
+            ChildSpec(
+                name="voice",
+                argv=[exe, "-m", "dracula", "voice"],
+                restart="backoff",
+                exit_policy="always",
+                critical=False,
+                pipe_heartbeat=True,
+                heartbeat_timeout_s=12.0,
+                startup_grace_s=20.0,
             )
         )
     return specs

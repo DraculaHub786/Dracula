@@ -36,12 +36,31 @@ def load_control_info(data_dir: Path | None = None, timeout_s: float = 10.0) -> 
     return None
 
 
-async def _ws_pump(orb_host: OrbHost, ws_url: str, token: str, stop: threading.Event, *, emit_heartbeats: bool) -> None:
+async def _ws_pump(
+    orb_host: OrbHost,
+    data_dir: Path,
+    stop: threading.Event,
+    *,
+    emit_heartbeats: bool,
+) -> None:
     import websockets
 
     last_hb = 0.0
     last_state = orb_host.controller.state
     while not stop.is_set():
+        if emit_heartbeats and (time.monotonic() - last_hb) >= 1.5:
+            last_hb = time.monotonic()
+            print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
+
+        info = load_control_info(data_dir=data_dir, timeout_s=1.0)
+        if not info:
+            orb_host.on_event({"type": "error", "message": "Core offline", "code": "core_down"})
+            await asyncio.sleep(0.5)
+            continue
+
+        base_url = str(info["url"]).rstrip("/")
+        ws_url = base_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1) + "/ws"
+        token = str(info["token"])
         try:
             async with websockets.connect(ws_url, open_timeout=5.0) as ws:
                 await ws.send(json.dumps({"type": "hello", "token": token}))
@@ -58,11 +77,15 @@ async def _ws_pump(orb_host: OrbHost, ws_url: str, token: str, stop: threading.E
                         new_state = orb_host.on_event(msg_obj)
                         if new_state != last_state:
                             last_state = new_state
-                            announcement = announce_state(new_state, str(msg_obj.get("detail") or msg_obj.get("message") or ""))
+                            announcement = announce_state(
+                                new_state,
+                                str(msg_obj.get("detail") or msg_obj.get("message") or ""),
+                            )
                             if announcement:
                                 log.info("accessibility live-region: %s", announcement)
         except Exception as exc:
             log.debug("orb child ws reconnect (%s)", type(exc).__name__)
+            orb_host.on_event({"type": "error", "message": "Core disconnected", "code": "core_down"})
             if emit_heartbeats and (time.monotonic() - last_hb) >= 1.5:
                 last_hb = time.monotonic()
                 print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
@@ -71,31 +94,19 @@ async def _ws_pump(orb_host: OrbHost, ws_url: str, token: str, stop: threading.E
 
 def run_orb_child(*, data_dir: Path | None = None, emit_heartbeats: bool = True) -> int:
     """Start the standalone orb window connected to the running Dracula core over loopback `/ws`."""
+    target_dir = data_dir or DATA_DIR
     reduced = os_reduced_motion()
     orb_window = OrbWindow("Dracula")
     orb_window.create(None)
     orb_host = OrbHost(orb_window, reduced_motion=reduced)
 
     stop = threading.Event()
-    info = load_control_info(data_dir=data_dir, timeout_s=5.0)
 
-    if info:
-        base_url = str(info["url"]).rstrip("/")
-        ws_url = base_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1) + "/ws"
-        token = str(info["token"])
+    def _bg() -> None:
+        with contextlib.suppress(Exception):
+            asyncio.run(_ws_pump(orb_host, target_dir, stop, emit_heartbeats=emit_heartbeats))
 
-        def _bg() -> None:
-            with contextlib.suppress(Exception):
-                asyncio.run(_ws_pump(orb_host, ws_url, token, stop, emit_heartbeats=emit_heartbeats))
-
-        threading.Thread(target=_bg, name="dracula-orb-ws", daemon=True).start()
-    elif emit_heartbeats:
-        def _hb_only() -> None:
-            while not stop.is_set():
-                print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
-                stop.wait(1.5)
-
-        threading.Thread(target=_hb_only, name="dracula-orb-hb", daemon=True).start()
+    threading.Thread(target=_bg, name="dracula-orb-ws", daemon=True).start()
 
     try:
         if orb_window.available and sys.platform == "win32":
