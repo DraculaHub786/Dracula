@@ -1,4 +1,4 @@
-package com.jarvis.app
+package com.dracula.app
 
 import android.Manifest
 import android.content.Context
@@ -48,27 +48,27 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 // Theme-aware color palette
-data class JarvisPalette(
+data class DraculaPalette(
     val bg: Color, val surface: Color, val accent: Color, val accentDim: Color,
     val text: Color, val textDim: Color, val user: Color, val assistant: Color,
     val error: Color, val success: Color
 )
 
-val IonPalette = JarvisPalette(
+val IonPalette = DraculaPalette(
     bg = Color(0xFF0A0E17), surface = Color(0xFF111827),
     accent = Color(0xFF00D4FF), accentDim = Color(0xFF0094B3),
     text = Color(0xFFD6ECFF), textDim = Color(0xFF7A90A3),
     user = Color(0xFF1A2332), assistant = Color(0xFF0D1520),
     error = Color(0xFFFF4466), success = Color(0xFF00FF88)
 )
-val HolographicPalette = JarvisPalette(
+val HolographicPalette = DraculaPalette(
     bg = Color(0xFF060913), surface = Color(0xFF0B1120),
     accent = Color(0xFF00F0FF), accentDim = Color(0xFF0266FF),
     text = Color(0xFFE0E2F1), textDim = Color(0xFFB9CACB),
     user = Color(0xFF0F172A), assistant = Color(0xFF0B1120),
     error = Color(0xFFFF2A6D), success = Color(0xFF00F5A0)
 )
-val SovereignPalette = JarvisPalette(
+val SovereignPalette = DraculaPalette(
     bg = Color(0xFF08080A), surface = Color(0xFF131317),
     accent = Color(0xFFF2CA50), accentDim = Color(0xFFD4AF37),
     text = Color(0xFFE4E1E7), textDim = Color(0xFF99907C),
@@ -83,7 +83,7 @@ val LocalPalette = compositionLocalOf { IonPalette }
 class MainActivity : ComponentActivity() {
 
     private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val jarvis = JarvisClient(clientScope)
+    private val dracula = DraculaClient(clientScope)
     private var speechRecognizer: SpeechRecognizer? = null
     private lateinit var prefs: SharedPreferences
 
@@ -95,12 +95,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = getSharedPreferences("jarvis_connection", Context.MODE_PRIVATE)
+        prefs = getSharedPreferences("dracula_connection", Context.MODE_PRIVATE)
         val host = prefs.getString("host", "192.168.1.100") ?: "192.168.1.100"
         val port = prefs.getInt("port", 47821)
         setContent {
-            JarvisApp(
-                jarvis = jarvis,
+            DraculaApp(
+                dracula = dracula,
                 onVoiceClick = ::onVoiceClick,
                 savedHost = host,
                 savedPort = port,
@@ -109,16 +109,16 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
-        jarvis.connect(host, port)
+        dracula.connect(host, port)
     }
 
     override fun onResume() {
         super.onResume()
-        if (jarvis.state.value != ConnectionState.CONNECTED &&
-            jarvis.state.value != ConnectionState.CONNECTING) {
+        if (dracula.state.value != ConnectionState.CONNECTED &&
+            dracula.state.value != ConnectionState.CONNECTING) {
             val host = prefs.getString("host", "192.168.1.100") ?: "192.168.1.100"
             val port = prefs.getInt("port", 47821)
-            jarvis.connect(host, port)
+            dracula.connect(host, port)
         }
     }
 
@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull() ?: return
-                    if (text.isNotBlank()) jarvis.send(text)
+                    if (text.isNotBlank()) dracula.send(text)
                 }
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
@@ -159,24 +159,24 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         speechRecognizer?.destroy()
-        jarvis.disconnect()
+        dracula.disconnect()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JarvisApp(
-    jarvis: JarvisClient,
+fun DraculaApp(
+    dracula: DraculaClient,
     onVoiceClick: () -> Unit,
     savedHost: String,
     savedPort: Int,
     onSaveConnection: (String, Int) -> Unit
 ) {
-    val connectionState by jarvis.state.collectAsState()
-    val messages by jarvis.messages.collectAsState()
-    val agentState by jarvis.agentState.collectAsState()
-    val error by jarvis.error.collectAsState()
-    val theme by jarvis.theme.collectAsState()
+    val connectionState by dracula.state.collectAsState()
+    val messages by dracula.messages.collectAsState()
+    val agentState by dracula.agentState.collectAsState()
+    val error by dracula.error.collectAsState()
+    val theme by dracula.theme.collectAsState()
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -200,7 +200,7 @@ fun JarvisApp(
             onDismiss = { showSettings = false },
             onConnect = { host, port ->
                 onSaveConnection(host, port)
-                jarvis.connect(host, port)
+                dracula.connect(host, port)
                 showSettings = false
             }
         )
@@ -214,20 +214,20 @@ fun JarvisApp(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StatusDot(connectionState, agentState)
                         Spacer(Modifier.width(10.dp))
-                        Text("JARVIS", color = c.accent, fontSize = 20.sp,
+                        Text("DRACULA", color = c.accent, fontSize = 20.sp,
                             fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
                             letterSpacing = 4.sp)
                     }
                 },
                 actions = {
-                    IconButton(onClick = { jarvis.newConversation() }) {
+                    IconButton(onClick = { dracula.newConversation() }) {
                         Icon(Icons.Default.Add, "New conversation", tint = c.textDim)
                     }
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Default.Settings, "Connection settings", tint = c.textDim)
                     }
                     if (connectionState != ConnectionState.CONNECTED) {
-                        IconButton(onClick = { jarvis.connect(savedHost, savedPort) }) {
+                        IconButton(onClick = { dracula.connect(savedHost, savedPort) }) {
                             Icon(Icons.Default.Refresh, "Reconnect", tint = c.accent)
                         }
                     }
@@ -290,7 +290,7 @@ fun JarvisApp(
                         value = inputText,
                         onValueChange = { inputText = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Ask Jarvis...", color = c.textDim) },
+                        placeholder = { Text("Ask Dracula...", color = c.textDim) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = c.text,
                             unfocusedTextColor = c.text,
@@ -306,7 +306,7 @@ fun JarvisApp(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = {
                             if (inputText.isNotBlank() && connectionState == ConnectionState.CONNECTED) {
-                                jarvis.send(inputText.trim())
+                                dracula.send(inputText.trim())
                                 inputText = ""
                                 focusManager.clearFocus()
                             }
@@ -318,7 +318,7 @@ fun JarvisApp(
                     // Send / Cancel button
                     if (agentState == "thinking" || agentState == "acting") {
                         IconButton(
-                            onClick = { jarvis.cancel() },
+                            onClick = { dracula.cancel() },
                             modifier = Modifier.size(44.dp).clip(CircleShape)
                                 .background(c.error.copy(alpha = 0.2f))
                         ) {
@@ -328,7 +328,7 @@ fun JarvisApp(
                         IconButton(
                             onClick = {
                                 if (inputText.isNotBlank() && connectionState == ConnectionState.CONNECTED) {
-                                    jarvis.send(inputText.trim())
+                                    dracula.send(inputText.trim())
                                     inputText = ""
                                     focusManager.clearFocus()
                                 }
@@ -457,7 +457,7 @@ fun ConnectionSettingsSheet(
             )
 
             Text(
-                "Enter your desktop's local IP and Jarvis port. The app will auto-reconnect if the connection drops.",
+                "Enter your desktop's local IP and Dracula port. The app will auto-reconnect if the connection drops.",
                 color = c.textDim, fontSize = 12.sp, lineHeight = 16.sp
             )
 
@@ -533,7 +533,7 @@ fun MessageBubble(msg: ChatMessage) {
             Column(modifier = Modifier.padding(12.dp)) {
                 if (!isUser) {
                     Text(
-                        if (isStreaming) "JARVIS ..." else "JARVIS",
+                        if (isStreaming) "DRACULA ..." else "DRACULA",
                         color = c.accent,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -598,10 +598,10 @@ fun EmptyState() {
         modifier = Modifier.fillMaxWidth().padding(vertical = 80.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("J", color = c.accent, fontSize = 64.sp,
+        Text("D", color = c.accent, fontSize = 64.sp,
             fontWeight = FontWeight.Thin, fontFamily = FontFamily.Monospace)
         Spacer(Modifier.height(16.dp))
-        Text("JARVIS READY", color = c.textDim,
+        Text("DRACULA READY", color = c.textDim,
             fontSize = 14.sp, letterSpacing = 4.sp, fontFamily = FontFamily.Monospace)
         Spacer(Modifier.height(8.dp))
         Text("Tap the mic or type a command", color = c.textDim.copy(alpha = 0.5f),

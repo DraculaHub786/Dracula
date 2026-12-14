@@ -9,9 +9,9 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="Jarvis"
+        android:label="Dracula"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Jarvis"
+        android:theme="@style/Theme.Dracula"
         android:usesCleartextTraffic="true">
 
         <activity

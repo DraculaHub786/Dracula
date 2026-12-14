@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R4.3` Rename `android/` package `com.jarvis.app` -> `com.dracula.app` (`DraculaClient.kt`) and extend `scripts/check_no_jarvis.py --strict` to `android/`.
+Next action: `R4.4` Update `THIRD_PARTY_NOTICES.md` with donor and inspiration provenance notes.
 
 ## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
 
@@ -23,7 +23,8 @@ Next action: `R4.3` Rename `android/` package `com.jarvis.app` -> `com.dracula.a
 | R3.3 | Real-recording gates (`T7.2` noisy-room/Hindi recordings, `T7.3` 2h false-wake audio, `T2.6` native `mr`/`bho` speaker review — `H4`/`H5`) | **human-gated** | Requires physical human audio recordings & native Marathi/Bhojpuri review; synthetic fallback never presented as real speech proof | human-gated | human-gated |
 | R4.1 | `scripts/gen_readme_counts.py` + generated markers in `README.md`/`docs/TOOLS.md` & cross-OS `test_phase_c9.py` fix (`237` Win / `236` POSIX) | **passed** | `uv run --no-sync python scripts/gen_readme_counts.py --check` (`50 offered / 237 Win, 236 POSIX registered`), `uv run --no-sync pytest -q tests/dracula/test_phase_c9.py` & Ruff clean; stale `38/232` & `2017` removed | passed | CI on push |
 | R4.2 | CI workflow updates (`python3-gi-cairo`, `gen_readme_counts --check`, Linux `systemd-analyze verify`, `npm audit` + `pip-audit`) | **passed (YAML parsed + local checks; CI runner triggers on push)** | `yaml.safe_load('.github/workflows/ci.yml')` clean; `gen_readme_counts --check`, `gen_requirements --check`, `licence_audit --check`, `security_scan.py` & `npm audit` pass locally | passed (local checks) | CI on push |
-| R4.3–R4.5 | Android `com.dracula.app`, `THIRD_PARTY_NOTICES.md`, doc & `STATUS.md` cleanup | not started | — | — | — |
+| R4.3 | Android companion package rename (`com.dracula.app`, `DraculaClient.kt`, `Theme.Dracula`, `check_no_jarvis.py --strict` expanded to `android/`) | **passed (`check_no_jarvis --strict`); Gradle build unavailable (no Android SDK)** | `uv run --no-sync python scripts/check_no_jarvis.py --strict` (`0` non-shim hits across `src`, `ui/src`, `scripts`, `android`), `tests/dracula/test_phase_c1.py` (`7 passed`), Ruff clean; Android SDK absent locally | passed (`check_no_jarvis`; Gradle build `unavailable`) | CI checks `check_no_jarvis --strict` |
+| R4.4–R4.5 | `THIRD_PARTY_NOTICES.md` provenance & doc/`STATUS.md` cleanup | not started | — | — | — |
 | R5–R9 | Live provider matrix & privacy-local outbound test, tool disposition audit, Linux VM E2E, release prep & H1–H9 human checklist | not started | — | — | — |
 
 ## Completion Plan Progress (`docs/plan/completion/02_IMPLEMENTATION_PLAN.md`)

@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCAN_DIRS = ("src", "ui/src", "scripts")
-EXTENSIONS = {".py", ".ts", ".tsx", ".css", ".html", ".json"}
+SCAN_DIRS = ("src", "ui/src", "scripts", "android")
+EXTENSIONS = {".py", ".ts", ".tsx", ".css", ".html", ".json", ".kt", ".kts", ".xml"}
 PATTERN = re.compile(r"\bjarvis\b", re.IGNORECASE)
 SHIM_MARKERS = ("legacy-migration-shim", "legacy-wake-compat")
 

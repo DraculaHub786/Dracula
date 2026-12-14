@@ -1,4 +1,4 @@
-package com.jarvis.app
+package com.dracula.app
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -16,7 +16,7 @@ data class ChatMessage(
     val timestamp: Long = System.currentTimeMillis()
 )
 
-class JarvisClient(private val scope: CoroutineScope) {
+class DraculaClient(private val scope: CoroutineScope) {
 
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
