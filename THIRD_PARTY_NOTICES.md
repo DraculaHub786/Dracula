@@ -145,7 +145,7 @@ bundled fonts (`@fontsource/*`), which are SIL Open Font License 1.1.
 
 | Asset | Source | Licence |
 |---|---|---|
-| `assets/logo.svg`, `assets/logo.ico` | JARVIS, by its author | covered by the JARVIS entry above |
+| `assets/logo.svg`, `assets/logo.ico` | Replaced with Dracula brand assets (`design/app_icon/dracula.ico`) in C1/R2.4 | Dracula repository assets |
 | `screenshots/*.png` | JARVIS | covered by the JARVIS entry above |
 | Fonts bundled by the HUD (`@fontsource/*`) | Google Fonts, via npm | SIL Open Font License 1.1 |
 
@@ -166,4 +166,5 @@ bundled fonts (`@fontsource/*`), which are SIL Open Font License 1.1.
 | `browser-use` (`1.0.12`) | MIT | Optional isolated worker only (`.venv-browser-use`, `DEC-013`); not installed in core `pyproject.toml` | `src/dracula/core/integrations/{browser_use.py,workers/browser_use_worker.py}` |
 | `UFO` / `UFO²` | MIT | Optional Windows-only isolated worker (`.venv-ufo2` + `external/UFO`, `DEC-014`); not installed in core `pyproject.toml` | `src/dracula/core/integrations/{ufo2.py,workers/ufo2_worker.py}` |
 | `ULTRON-main` | Reference archive | Design reference only (`strip_declaration_meta`, URL trailing punctuation); zero external runtime dependency | `src/dracula/tools/registry.py`, `src/dracula/policy.py` |
+| `OpenJarvis` | Reference only (Apache-2.0 upstream inspiration) | Architectural reference only for supervision, Task-Class Model Ladder, and local model capability contract; zero external runtime code copied or imported | `src/dracula/supervisor.py`, `src/dracula/model_ladder.py`, `src/dracula/providers/local_model.py` |
 | `01` (`0.0.14`) | **AGPL** | **Rejected (`DEC-012`)**; zero code copied or imported | Evaluated in `docs/DECISIONS.md` |

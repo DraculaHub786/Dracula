@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R4.4` Update `THIRD_PARTY_NOTICES.md` with donor and inspiration provenance notes.
+Next action: `R4.5` Audit superseded docs in `docs/` (keeping test-referenced files) and trim `STATUS.md` into concise one-glance status + ledger.
 
 ## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
 
@@ -24,7 +24,8 @@ Next action: `R4.4` Update `THIRD_PARTY_NOTICES.md` with donor and inspiration p
 | R4.1 | `scripts/gen_readme_counts.py` + generated markers in `README.md`/`docs/TOOLS.md` & cross-OS `test_phase_c9.py` fix (`237` Win / `236` POSIX) | **passed** | `uv run --no-sync python scripts/gen_readme_counts.py --check` (`50 offered / 237 Win, 236 POSIX registered`), `uv run --no-sync pytest -q tests/dracula/test_phase_c9.py` & Ruff clean; stale `38/232` & `2017` removed | passed | CI on push |
 | R4.2 | CI workflow updates (`python3-gi-cairo`, `gen_readme_counts --check`, Linux `systemd-analyze verify`, `npm audit` + `pip-audit`) | **passed (YAML parsed + local checks; CI runner triggers on push)** | `yaml.safe_load('.github/workflows/ci.yml')` clean; `gen_readme_counts --check`, `gen_requirements --check`, `licence_audit --check`, `security_scan.py` & `npm audit` pass locally | passed (local checks) | CI on push |
 | R4.3 | Android companion package rename (`com.dracula.app`, `DraculaClient.kt`, `Theme.Dracula`, `check_no_jarvis.py --strict` expanded to `android/`) | **passed (`check_no_jarvis --strict`); Gradle build unavailable (no Android SDK)** | `uv run --no-sync python scripts/check_no_jarvis.py --strict` (`0` non-shim hits across `src`, `ui/src`, `scripts`, `android`), `tests/dracula/test_phase_c1.py` (`7 passed`), Ruff clean; Android SDK absent locally | passed (`check_no_jarvis`; Gradle build `unavailable`) | CI checks `check_no_jarvis --strict` |
-| R4.4–R4.5 | `THIRD_PARTY_NOTICES.md` provenance & doc/`STATUS.md` cleanup | not started | — | — | — |
+| R4.4 | `THIRD_PARTY_NOTICES.md` provenance updated (`OpenJarvis` inspiration + Dracula asset replacement note) | **passed** | `uv run --no-sync python scripts/licence_audit.py --check` (`0` disallowed AGPL/GPL packages; `THIRD_PARTY_NOTICES.md` reviewed) | passed | CI on push |
+| R4.5 | Superseded plan/audit doc cleanup & `STATUS.md` concise formatting | not started | — | — | — |
 | R5–R9 | Live provider matrix & privacy-local outbound test, tool disposition audit, Linux VM E2E, release prep & H1–H9 human checklist | not started | — | — | — |
 
 ## Completion Plan Progress (`docs/plan/completion/02_IMPLEMENTATION_PLAN.md`)
