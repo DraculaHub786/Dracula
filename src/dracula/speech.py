@@ -293,13 +293,19 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
         if engine.kind == "gemini":
             if not key:
                 raise RuntimeError("no key saved for gemini")
-            gemini_model = model or catalog.first_fallback("gemini") or "gemini-flash-latest"
-            lang_hint = (
-                f"Expected language hint: {language}. "
-                "If speech mixes Hindi and English (Hinglish), preserve Devanagari/English words faithfully."
-                if language
-                else "Auto-detect Hindi, English, or mixed Hinglish and transcribe verbatim without commentary."
-            )
+            gemini_model = model or catalog.first_fallback("gemini") or "gemini-flash-lite-latest"
+            if language in ("hi", "mr", "bho"):
+                lang_hint = (
+                    f"Expected language hint: {language}. Write Hindi/Indic words in Devanagari script, "
+                    "and keep spoken English words or app names (like Chrome, volume, WhatsApp) in Latin script verbatim."
+                )
+            elif language:
+                lang_hint = (
+                    f"Expected language hint: {language}. "
+                    "If speech mixes Hindi and English (Hinglish), preserve Devanagari/English words faithfully."
+                )
+            else:
+                lang_hint = "Auto-detect Hindi, English, or mixed Hinglish and transcribe verbatim without commentary."
             payload = {
                 "contents": [
                     {

@@ -72,7 +72,7 @@ templates:
     # The number of spellings is not infinite and these are the ones measured, not imagined. A
     # phonetic matcher would generalise further; it is deliberately not here, because a slot that
     # matches "anything close to आवाज़" is a slot that matches the wrong command.
-    patterns: ["आवाज़ कम करो", "आवाज़ कम कर दो", "आवाज कम करो", "volume kam karo",
+    patterns: ["आवाज़ कम करो", "आवाज़ कम कर दो", "आवाज कम करो", "volume kam karo", "volume कम करो",
                "वॉल्यूम कम करो", "वाल्यूम कम करो", "वाल्युम कम करो", "आवाज़ धीमी करो"]
     const: {change: -10}
     spoken: "आवाज़ कम कर रहा हूँ।"
@@ -92,7 +92,7 @@ templates:
   # -- मीडिया / media -------------------------------------------------------------------------
   - id: media_play
     tool: media_control
-    patterns: ["चलाओ", "गाना चलाओ", "संगीत चलाओ", "play karo", "गाना शुरू करो"]
+    patterns: ["चलाओ", "गाना चलाओ", "gaana chalao", "gana chalao", "संगीत चलाओ", "play karo", "गाना शुरू करो"]
     const: {action: play_pause}
     spoken: "चला रहा हूँ।"
 
@@ -117,7 +117,7 @@ templates:
   # -- मशीन / machine state ---------------------------------------------------------------------
   - id: lock
     tool: power_lock
-    patterns: ["स्क्रीन लॉक करो", "लॉक करो", "कंप्यूटर लॉक करो", "lock karo", "स्क्रीन बंद करो"]
+    patterns: ["स्क्रीन लॉक करो", "लॉक करो", "कंप्यूटर लॉक करो", "lock karo", "screen lock karo", "स्क्रीन बंद करो"]
     spoken: "स्क्रीन लॉक कर रहा हूँ।"
 
   - id: system_status
