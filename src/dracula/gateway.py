@@ -695,7 +695,7 @@ class Hub:
     def call_soon(self, coro_fn: Callable[[], Any]) -> None:
         """Schedule a coroutine from another thread (hotkeys)."""
         if self.loop and self.loop.is_running():
-            self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(coro_fn()))
+            self.loop.call_soon_threadsafe(lambda: self.tasks.spawn_once("call_soon", coro_fn()))
 
     async def _telemetry_loop(self) -> None:
         await asyncio.to_thread(telemetry.sample)  # prime CPU and network deltas

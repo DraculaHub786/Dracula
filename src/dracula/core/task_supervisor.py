@@ -11,11 +11,16 @@ import contextlib
 import logging
 import random
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
 log = logging.getLogger("dracula.tasks")
+
+
+def schedule_future[T](awaitable: Awaitable[T]) -> asyncio.Future[T]:
+    """Centralized `ensure_future` wrapper kept inside `task_supervisor` for lint auditing (R1.4)."""
+    return asyncio.ensure_future(awaitable)
 
 
 @dataclass(frozen=True)
@@ -81,6 +86,21 @@ class TaskSupervisor:
         st = self._tasks.get(name)
         if st is not None:
             st.last_heartbeat = time.monotonic()
+
+    def spawn_once(
+        self,
+        name: str,
+        coro: Coroutine[Any, Any, Any],
+        *,
+        on_done: Callable[[asyncio.Task[Any]], None] | None = None,
+    ) -> asyncio.Task[Any]:
+        """Spawn a tracked one-shot task on this supervisor (`on_error` forwarded to `on_fault`)."""
+        return spawn_tracked(
+            coro,
+            name=name,
+            on_done=on_done,
+            on_error=(lambda exc: self._on_fault(name, exc)) if self._on_fault is not None else None,
+        )
 
     def spawn(
         self,

@@ -1,6 +1,6 @@
 # Status
 
-Next action: `R1.4` Route remaining `asyncio.ensure_future` calls (`gateway.py`, `core/execute.py`) through `TaskSupervisor` and extend the lint test (`test_phase_c2.py`) (`docs/archive/REMAINING_WORK.md`).
+Next action: `R1.5` Add `pytest-randomly` dev dependency, fix global `tool_context` / settings state leaks across tests, and verify 5 random seeds + kill-switch specialist worker (`docs/archive/REMAINING_WORK.md`).
 
 ## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
 
@@ -10,7 +10,8 @@ Next action: `R1.4` Route remaining `asyncio.ensure_future` calls (`gateway.py`,
 | R1.1 | Supervisor default launch path (`__main__.py`, `supervisor.py`, `--direct` debug, docs) | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r1_supervision.py tests/dracula/test_phase_c2.py` (`11 passed`: real `python -m dracula --no-window --port ...` spawns `supervisor -> core` + `/api/health` 200; fixed `startup_grace_s` clock bug) | passed | unit-tested (CI pending) |
 | R1.2 | Exit policies (`always`/`on-failure`/`never`), `EXIT_UNAVAILABLE=78`, recoverable safe mode & `/api/health` | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r1_supervision.py tests/dracula/test_phase_c2.py` (`12 passed`: exit 0 on-failure & `EXIT_UNAVAILABLE` leave breaker clean; core kill leaves `safe_mode=False`; auto-recovery timer + `/api/control/exit-safe-mode` flag exit safe mode; Ruff clean) | passed | unit-tested (CI pending) |
 | R1.3 | Supervised `orb` (error when core down) & real `core/voice_child.py` (`DRACULA_VOICE_EXTERNAL`) | **passed** | `uv run --no-sync pytest -q tests/dracula/test_r1_supervision.py tests/dracula/test_phase_c4.py` (`28 passed`) & `tests/chaos/test_chaos_suite.py` (`test_chaos_b` kills real `dracula voice` child while real `dracula core` stays healthy; Ruff clean) | passed | unit-tested (CI pending) |
-| R1.4–R1.7 | `TaskSupervisor` `ensure_future` audit, random-seed isolation, keyringless audit MAC, 60m soak | not started | — | — | — |
+| R1.4 | All `create_task` & `ensure_future` routed through `core/task_supervisor.py` | **passed** | `uv run --no-sync pytest -q tests/dracula/test_phase_c2.py tests/dracula/test_taint_and_kill.py` (`23 passed`; extended `test_c24_no_bare_create_task_outside_supervisor` to forbid `ensure_future(`; Ruff clean) | passed | unit-tested (CI pending) |
+| R1.5–R1.7 | Random-seed isolation, keyringless audit MAC, 60m soak | not started | — | — | — |
 | R2.1–R2.4 | Orb Linux GTK3/LayerShell overlay, design fidelity golden tests, Win32 `--orb-selftest`, tray asset parity | not started | — | — | — |
 | R3.1–R3.3 | Custom `dracula.onnx` wake model, measured EN/HI API defaults (`docs/eval_voice.md`), real-recording gates | not started | — | — | — |
 | R4.1–R4.5 | Cross-OS generated README/registry counts, CI truth + random-order/chaos/audit jobs, Android `com.dracula.app`, doc cleanup | not started | — | — | — |

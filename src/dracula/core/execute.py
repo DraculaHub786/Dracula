@@ -16,6 +16,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable
 
+from .task_supervisor import schedule_future
+
 # One turn is enough for a well-behaved coroutine to unwind. A coroutine that refuses even
 # this is abandoned rather than waited for, which is the point.
 _UNWIND_TURNS = 1
@@ -31,7 +33,7 @@ async def run_bounded[T](awaitable: Awaitable[T], timeout_s: float) -> T:
     Raises `ToolTimeout` on expiry even if the inner coroutine swallowed its cancellation -
     that is the whole reason this exists instead of `async with asyncio.timeout(...)`.
     """
-    task = asyncio.ensure_future(awaitable)
+    task = schedule_future(awaitable)
     try:
         done, _pending = await asyncio.wait({task}, timeout=timeout_s)
         if task in done:

@@ -127,9 +127,9 @@ def test_c24_no_bare_create_task_outside_supervisor() -> None:
         if rel == "src/dracula/core/task_supervisor.py":
             continue
         text = path.read_text(encoding="utf-8")
-        if "create_task(" in text:
+        if "create_task(" in text or "ensure_future(" in text:
             hits.append(rel)
-    assert hits == [], f"Unsupervised create_task calls found in: {hits}"
+    assert hits == [], f"Unsupervised create_task/ensure_future calls found in: {hits}"
 
 
 @pytest.mark.asyncio
