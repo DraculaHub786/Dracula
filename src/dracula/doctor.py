@@ -33,12 +33,15 @@ def _platform() -> Result:
     if host.IS_MAC and platform.machine() != "arm64":
         return WARN, detail + " - Intel Macs are not supported yet (no PyTorch wheels)"
     if host.IS_LINUX:
+        from .core.orb.linux_overlay import probe_overlay_mode
+
         sess = host.linux.session_type()
+        overlay_mode, _overlay_detail = probe_overlay_mode(session_type=sess)
         if sess == "wayland":
-            return WARN, f"{detail}, session=Wayland - {_wayland_summary()}"
+            return WARN, f"{detail}, session=Wayland, orb_overlay={overlay_mode} - {_wayland_summary()}"
         if sess == "x11":
-            return OK, f"{detail}, session=X11"
-        return WARN, f"{detail}, session={sess} - no graphical display detected"
+            return OK, f"{detail}, session=X11, orb_overlay={overlay_mode}"
+        return WARN, f"{detail}, session={sess}, orb_overlay={overlay_mode} - no graphical display detected"
     if not (host.IS_WINDOWS or host.IS_MAC):
         return WARN, detail + " - unsupported platform"
     return OK, detail
@@ -75,14 +78,24 @@ def _hud() -> Result:
 def _webview() -> Result:
     from importlib.metadata import version
 
+    overlay_suffix = ""
+    if host.IS_LINUX:
+        from .core.orb.linux_overlay import probe_overlay_mode
+
+        overlay_mode, _ = probe_overlay_mode(session_type=host.linux.session_type())
+        overlay_suffix = f", orb_overlay={overlay_mode}"
+
     try:
         import webview  # noqa: F401 - importing it is the check: a broken install raises here
     except Exception as exc:
         if host.IS_LINUX:
-            return WARN, f"pywebview unavailable on Linux ({type(exc).__name__}); use orb/tray/cards or --no-window"
+            return WARN, (
+                f"pywebview unavailable on Linux ({type(exc).__name__}); "
+                f"orb uses native GTK3{overlay_suffix}; HUD uses browser/tray or --no-window"
+            )
         raise
 
-    detail = f"pywebview {version('pywebview')}"
+    detail = f"pywebview {version('pywebview')}{overlay_suffix}"
     if host.IS_MAC:
         import importlib
 

@@ -1,0 +1,330 @@
+"""R2 Orb visual fidelity, Linux GTK3/LayerShell overlay & brand consistency tests."""
+
+from __future__ import annotations
+
+import builtins
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from dracula import doctor, host
+from dracula.core.orb import card as card_mod
+from dracula.core.orb import linux_overlay, render, window
+from dracula.core.orb.child import run_orb_child
+from dracula.supervisor import EXIT_UNAVAILABLE
+
+
+class _FakeWindow:
+    def __init__(self, *, type=None) -> None:
+        self.type = type
+        self.decorated = True
+        self.app_paintable = False
+        self.skip_taskbar = False
+        self.skip_pager = False
+        self.keep_above = False
+        self.accept_focus = True
+        self.focus_on_map = True
+        self.resizable = True
+        self.visual = None
+        self.size = (0, 0)
+        self.pos = (0, 0)
+        self.events = 0
+        self.signals: dict[str, object] = {}
+        self.input_regions: list[object] = []
+        self.draw_queued = 0
+        self.shown = False
+        self.destroyed = False
+
+    def set_title(self, _title: str) -> None:
+        pass
+
+    def set_decorated(self, val: bool) -> None:
+        self.decorated = val
+
+    def set_app_paintable(self, val: bool) -> None:
+        self.app_paintable = val
+
+    def set_skip_taskbar_hint(self, val: bool) -> None:
+        self.skip_taskbar = val
+
+    def set_skip_pager_hint(self, val: bool) -> None:
+        self.skip_pager = val
+
+    def set_keep_above(self, val: bool) -> None:
+        self.keep_above = val
+
+    def set_accept_focus(self, val: bool) -> None:
+        self.accept_focus = val
+
+    def set_focus_on_map(self, val: bool) -> None:
+        self.focus_on_map = val
+
+    def set_resizable(self, val: bool) -> None:
+        self.resizable = val
+
+    def set_type_hint(self, _hint: object) -> None:
+        pass
+
+    def get_screen(self) -> object:
+        return SimpleNamespace(get_rgba_visual=lambda: "rgba-visual")
+
+    def set_visual(self, visual: object) -> None:
+        self.visual = visual
+
+    def set_default_size(self, w: int, h: int) -> None:
+        self.size = (w, h)
+
+    def resize(self, w: int, h: int) -> None:
+        self.size = (w, h)
+
+    def move(self, x: int, y: int) -> None:
+        self.pos = (x, y)
+
+    def get_position(self) -> tuple[int, int]:
+        return self.pos
+
+    def add_events(self, mask: int) -> None:
+        self.events |= mask
+
+    def connect(self, name: str, cb: object) -> None:
+        self.signals[name] = cb
+
+    def input_shape_combine_region(self, region: object) -> None:
+        self.input_regions.append(region)
+
+    def queue_draw(self) -> None:
+        self.draw_queued += 1
+
+    def show_all(self) -> None:
+        self.shown = True
+
+    def hide(self) -> None:
+        self.shown = False
+
+    def destroy(self) -> None:
+        self.destroyed = True
+
+
+class _FakeCairo:
+    FORMAT_ARGB32 = 0
+    OPERATOR_SOURCE = 1
+    OPERATOR_OVER = 2
+
+    class Region:
+        def __init__(self, rect=None) -> None:
+            self.rect = rect
+
+    class RectangleInt:
+        def __init__(self, x: int, y: int, w: int, h: int) -> None:
+            self.x, self.y, self.width, self.height = x, y, w, h
+
+    class ImageSurface:
+        @staticmethod
+        def create_for_data(buf: bytearray, fmt: int, w: int, h: int, stride: int) -> SimpleNamespace:
+            return SimpleNamespace(buf=bytes(buf), fmt=fmt, w=w, h=h, stride=stride)
+
+
+def _fake_gtk_gdk(*, init_ok: bool = True):
+    gtk = SimpleNamespace(
+        WindowType=SimpleNamespace(TOPLEVEL=0),
+        Window=_FakeWindow,
+        init_check=lambda _argv=None: (init_ok, []),
+        events_pending=lambda: False,
+        main_iteration_do=lambda _block=False: False,
+    )
+    gdk = SimpleNamespace(
+        WindowTypeHint=SimpleNamespace(UTILITY=4),
+        EventMask=SimpleNamespace(
+            BUTTON_PRESS_MASK=1,
+            BUTTON_RELEASE_MASK=2,
+            POINTER_MOTION_MASK=4,
+            ENTER_NOTIFY_MASK=8,
+            LEAVE_NOTIFY_MASK=16,
+        ),
+        Display=SimpleNamespace(
+            get_default=lambda: SimpleNamespace(
+                get_primary_monitor=lambda: SimpleNamespace(
+                    get_geometry=lambda: SimpleNamespace(x=0, y=0, width=1920, height=1080)
+                )
+            )
+        ),
+    )
+    return gtk, gdk, _FakeCairo()
+
+
+def test_r21_gtk_x11_overlay_visual_input_shape_and_draw() -> None:
+    gtk, gdk, cairo_mod = _fake_gtk_gdk()
+    ov = linux_overlay.GtkOrbOverlay(
+        "Dracula",
+        gtk=gtk,
+        gdk=gdk,
+        cairo_mod=cairo_mod,
+        session_type="x11",
+    )
+    assert ov.create(84, 84, 1800, 960) is True
+    assert ov.mode == "x11_gtk_argb"
+    assert ov.window.visual == "rgba-visual"
+    assert ov.window.decorated is False
+    assert ov.window.keep_above is True
+    assert ov.window.accept_focus is False
+
+    # Initial input shape is click-through (empty cairo.Region)
+    assert len(ov.window.input_regions) == 1
+    assert ov.window.input_regions[-1].rect is None
+
+    # Card interaction switches to full rectangle input shape
+    assert ov.set_click_through(False) is True
+    rect = ov.window.input_regions[-1].rect
+    assert rect is not None and (rect.width, rect.height) == (84, 84)
+
+    # Rendering an orb frame populates an ARGB32 surface and queues draw
+    frame = render.render("listening", 0.1, level=0.4)
+    assert ov.set_image(frame) is True
+    assert ov._surface.w == frame.width and ov._surface.h == frame.height
+    assert ov.window.draw_queued >= 1
+
+    # Simulated draw callback clears with OPERATOR_SOURCE and composites surface with OPERATOR_OVER
+    ops: list[tuple[str, tuple[float, ...]]] = []
+
+    class _FakeContext:
+        def set_operator(self, op: int) -> None:
+            ops.append(("op", (float(op),)))
+
+        def set_source_rgba(self, r: float, g: float, b: float, a: float) -> None:
+            ops.append(("rgba", (r, g, b, a)))
+
+        def set_source_surface(self, _surf: object, x: float, y: float) -> None:
+            ops.append(("surface", (float(x), float(y))))
+
+        def paint(self) -> None:
+            ops.append(("paint", ()))
+
+    ov._on_draw(ov.window, _FakeContext())
+    assert ("op", (float(cairo_mod.OPERATOR_SOURCE),)) in ops
+    assert ("op", (float(cairo_mod.OPERATOR_OVER),)) in ops
+
+
+def test_r21_wayland_layershell_and_gnome_tray_fallback() -> None:
+    gtk, gdk, cairo_mod = _fake_gtk_gdk()
+    ls_calls: list[tuple[str, object]] = []
+    layer_shell = SimpleNamespace(
+        Layer=SimpleNamespace(OVERLAY=3),
+        KeyboardMode=SimpleNamespace(NONE=0),
+        Edge=SimpleNamespace(RIGHT=1, BOTTOM=2),
+        is_supported=lambda: True,
+        init_for_window=lambda w: ls_calls.append(("init", w)),
+        set_layer=lambda _w, layer: ls_calls.append(("layer", layer)),
+        set_keyboard_mode=lambda _w, km: ls_calls.append(("kb", km)),
+        set_exclusive_zone=lambda _w, z: ls_calls.append(("zone", z)),
+        set_anchor=lambda _w, edge, val: ls_calls.append(("anchor", (edge, val))),
+        set_margin=lambda _w, edge, px: ls_calls.append(("margin", (edge, px))),
+    )
+    ov_ls = linux_overlay.GtkOrbOverlay(
+        "Dracula",
+        gtk=gtk,
+        gdk=gdk,
+        cairo_mod=cairo_mod,
+        layer_shell=layer_shell,
+        session_type="wayland",
+    )
+    assert ov_ls.create(84, 84, 100, 100) is True
+    assert ov_ls.mode == "wayland_layershell"
+    assert ("layer", 3) in ls_calls and ("kb", 0) in ls_calls
+
+    # GNOME/Mutter: LayerShell not supported -> explicit tray_fallback telemetry
+    gnome_ls = SimpleNamespace(is_supported=lambda: False)
+    mode, detail = linux_overlay.probe_overlay_mode(
+        session_type="wayland",
+        gtk_module=gtk,
+        gdk_module=gdk,
+        cairo_module=cairo_mod,
+        layer_shell_module=gnome_ls,
+    )
+    assert mode == "tray_fallback"
+    assert "tray fallback" in detail.lower()
+
+
+def test_r21_orb_window_uses_gtk_on_linux_without_pywebview(monkeypatch: pytest.MonkeyPatch) -> None:
+    gtk, gdk, cairo_mod = _fake_gtk_gdk()
+
+    monkeypatch.setattr(window.sys, "platform", "linux")
+    monkeypatch.setattr(linux_overlay, "_load_gtk_stack", lambda **_k: (gtk, gdk, None, cairo_mod, None))
+    monkeypatch.setattr(linux_overlay, "_detect_linux_session", lambda _s=None: "x11")
+
+    orig_import = builtins.__import__
+
+    def _forbid_webview(name: str, *args, **kwargs):
+        if name == "webview" or name.startswith("webview."):
+            raise AssertionError("pywebview must not be imported for Linux orb overlay")
+        return orig_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _forbid_webview)
+
+    orb = window.OrbWindow("Dracula")
+    screen = linux_overlay.primary_screen()
+    assert screen is not None and screen.width == 1920
+    assert orb.create(screen) is True
+    assert orb.available is True
+    assert orb._overlay_mode == "x11_gtk_argb"
+    assert orb.apply_key() is True
+
+    orb.render("idle", t=0.1)
+    assert orb._linux_overlay.window.shown is True
+    assert orb._linux_overlay._click_through is True
+
+    card = card_mod.ApprovalCard(
+        approval_id="c1",
+        tool="file_delete",
+        summary="Delete temp.txt",
+        args={"path": "temp.txt"},
+        tier=2,
+    )
+    orb.render_card(card)
+    assert orb._linux_overlay._click_through is False
+    assert orb._linux_overlay._width == card_mod.CARD_WIDTH_PX
+    orb.destroy()
+
+
+def test_r21_headless_linux_orb_child_exits_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(window.sys, "platform", "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(linux_overlay, "_detect_linux_session", lambda _s=None: "headless")
+    assert run_orb_child(data_dir=tmp_path, emit_heartbeats=False) == EXIT_UNAVAILABLE
+
+
+def test_r21_doctor_reports_linux_overlay_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(host, "IS_LINUX", True)
+    monkeypatch.setattr(host, "IS_WINDOWS", False)
+    monkeypatch.setattr(host, "IS_MAC", False)
+    monkeypatch.setattr(host, "linux", SimpleNamespace(session_type=lambda: "wayland"), raising=False)
+    monkeypatch.setattr(linux_overlay, "probe_overlay_mode", lambda **_k: ("tray_fallback", "GNOME fallback"))
+
+    st, detail = doctor._platform()
+    assert st == doctor.WARN
+    assert "orb_overlay=tray_fallback" in detail
+
+    monkeypatch.setattr(host, "linux", SimpleNamespace(session_type=lambda: "x11"), raising=False)
+    monkeypatch.setattr(linux_overlay, "probe_overlay_mode", lambda **_k: ("x11_gtk_argb", "X11 ARGB"))
+    st_x11, detail_x11 = doctor._platform()
+    assert st_x11 == doctor.OK
+    assert "orb_overlay=x11_gtk_argb" in detail_x11
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Real GTK3/Xvfb probe runs on Linux only")
+def test_r21_real_gtk3_overlay_when_display_available() -> None:
+    mode, _detail = linux_overlay.probe_overlay_mode()
+    if mode == "unavailable":
+        pytest.skip("No X11/Wayland display or GTK3 bindings in this Linux shell")
+    ov = linux_overlay.GtkOrbOverlay("Dracula-Real")
+    assert ov.create(68, 68, 20, 20) is True
+    assert ov.set_image(render.render("idle", 0.0)) is True
+    assert ov.set_click_through(True) is True
+    assert ov.set_click_through(False) is True
+    ov.show()
+    ov.pump_events()
+    ov.hide()
+    ov.destroy()

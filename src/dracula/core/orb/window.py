@@ -306,10 +306,12 @@ def origin(saved: tuple[int, int] | None, screen: Any, *, dpi: float = DEFAULT_D
 def primary_screen() -> Any | None:
     """The screen to place the orb on, or None before pywebview has begun.
 
-    `webview.screens` is populated by `webview.start()`, which runs only after every window must
-    already exist. So placement is deferred: the window is created wherever pywebview puts it, hidden,
-    and `reposition` moves it once the loop is up.
+    On Linux the GTK3/Gdk overlay probes the display directly without pywebview.
     """
+    if sys.platform.startswith("linux"):
+        from .linux_overlay import primary_screen as linux_primary_screen
+
+        return linux_primary_screen()
     try:
         import webview
 
@@ -378,6 +380,8 @@ class OrbWindow:
         self._drag_window: tuple[int, int] | None = None
         self._dragging = False
         self._drag_handle = DragHandleController()
+        self._linux_overlay: Any = None
+        self._overlay_mode: str = ""
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -385,20 +389,38 @@ class OrbWindow:
         """Create the window, hidden. Returns whether it exists.
 
         `on_top` is unconditional: the orb must be visible over a maximised browser, which is exactly
-        where a person is when they ask it something. `shadow=False` and `transparent=True` keep the
-        frame to the circle rather than a rectangle around it.
+        where a person is when they ask it something. On Linux uses native GTK3 ARGB/LayerShell
+        instead of pywebview.
         """
         self._saved = saved
-        try:
-            import webview
-        except ImportError:  # pragma: no cover - pywebview is a hard dependency, belt and braces
-            log.warning("pywebview is not installed, so there is no orb window")
-            return False
         side = scaled_size(self.dpi, "listening")
         try:
             x, y = origin(saved, screen, dpi=self.dpi)
         except ValueError:
             x, y = None, None  # placed by `reposition` once the loop knows the screen
+
+        if sys.platform.startswith("linux"):
+            from .linux_overlay import GtkOrbOverlay
+
+            overlay = GtkOrbOverlay(self.name, drag_controller=self._drag_handle)
+            if not overlay.create(side, side, x, y):
+                self._linux_overlay = None
+                self._overlay_mode = overlay.mode
+                self.window = None
+                self.available = False
+                return False
+            overlay.on_move = lambda *_pos: self.remember()
+            self._linux_overlay = overlay
+            self._overlay_mode = overlay.mode
+            self.window = overlay
+            self.available = True
+            return True
+
+        try:
+            import webview
+        except ImportError:  # pragma: no cover - pywebview is a hard dependency, belt and braces
+            log.warning("pywebview is not installed, so there is no orb window")
+            return False
         try:
             self.window = webview.create_window(
                 # `min_size` is passed explicitly because pywebview's default is (200, 100): an 84 px
@@ -575,6 +597,8 @@ class OrbWindow:
         if not self.available:
             return False
         effective = bool(enabled) and self._drag_handle.click_through
+        if self._linux_overlay is not None:
+            return bool(self._linux_overlay.set_click_through(effective))
         try:
             hwnd = int(self.window.native.Handle.ToInt32())
         except Exception:
@@ -597,6 +621,8 @@ class OrbWindow:
         """
         if not self.available:
             return False
+        if self._linux_overlay is not None:
+            return True
         try:
             hwnd = int(self.window.native.Handle.ToInt32())
         except Exception:
@@ -660,6 +686,12 @@ class OrbWindow:
             log.debug("the orb window was already gone", exc_info=True)
         self.available = False
         self.window = None
+        self._linux_overlay = None
+
+    def pump_events(self) -> None:
+        """Drain native GUI events when hosted by the Linux GTK3 overlay."""
+        if self._linux_overlay is not None:
+            self._linux_overlay.pump_events()
 
     # -- drawing --------------------------------------------------------------------------------
 
@@ -677,11 +709,21 @@ class OrbWindow:
         # DEC-011: an orb is a garnish and must not block the desktop beneath it. The state is set
         # here, not only in the host, so a direct render of any orb state is click-through too.
         self.set_click_through(True)
-        try:
-            self.window.evaluate_js(f"window.setFrame({data_url(self._frame(state, level, step, reduced_motion, t))!r})")
-        except Exception:
-            log.debug("the orb frame could not be drawn", exc_info=True)
-            return
+        if self._linux_overlay is not None:
+            try:
+                from .render import render as render_orb
+
+                img = render_orb(state, t, dpi=self.dpi, reduced_motion=reduced_motion, level=level, step=step)
+                self._linux_overlay.set_image(img)
+            except Exception:
+                log.debug("the GTK orb frame could not be drawn", exc_info=True)
+                return
+        else:
+            try:
+                self.window.evaluate_js(f"window.setFrame({data_url(self._frame(state, level, step, reduced_motion, t))!r})")
+            except Exception:
+                log.debug("the orb frame could not be drawn", exc_info=True)
+                return
         if visible_for(state):
             self.show()
         else:
@@ -699,15 +741,19 @@ class OrbWindow:
         # The card's buttons must receive the mouse. DEC-011 keeps the orb click-through; the one
         # moment that must not be is when this window is asking a question.
         self.set_click_through(False)
-        from . import compose_card
+        from . import card_render, compose_card
         from .card import CARD_WIDTH_PX
         from .card_render import height_for
 
         try:
-            height = height_for(approval, dpi=self.dpi)
-            width_px = round(CARD_WIDTH_PX * self.dpi)
-            self.window.resize(width_px, height)
-            self.window.evaluate_js(f"window.setFrame({data_url(compose_card(approval, dpi=self.dpi))!r})")
+            if self._linux_overlay is not None:
+                img = card_render.render_card(approval, dpi=self.dpi)
+                self._linux_overlay.set_image(img)
+            else:
+                height = height_for(approval, dpi=self.dpi)
+                width_px = round(CARD_WIDTH_PX * self.dpi)
+                self.window.resize(width_px, height)
+                self.window.evaluate_js(f"window.setFrame({data_url(compose_card(approval, dpi=self.dpi))!r})")
         except Exception:
             log.exception("the approval card could not be shown")
             return
@@ -841,6 +887,8 @@ class OrbHost:
         deadline = None if max_seconds is None else time.monotonic() + max_seconds
         while True:
             time.sleep(FRAME_INTERVAL_S)
+            if hasattr(self.window, "pump_events"):
+                self.window.pump_events()
             self.tick()
             if deadline is not None and time.monotonic() >= deadline:
                 return

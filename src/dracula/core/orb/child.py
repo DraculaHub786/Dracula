@@ -15,6 +15,7 @@ from typing import Any
 
 from ...config import DATA_DIR
 from ...core.instance import control_file_path
+from ...supervisor import EXIT_UNAVAILABLE
 from .layered import announce_state, os_reduced_motion
 from .window import OrbHost, OrbWindow
 
@@ -98,6 +99,9 @@ def run_orb_child(*, data_dir: Path | None = None, emit_heartbeats: bool = True)
     reduced = os_reduced_motion()
     orb_window = OrbWindow("Dracula")
     orb_window.create(None)
+    if sys.platform.startswith("linux") and not orb_window.available:
+        log.warning("Linux orb overlay unavailable (%s); exiting cleanly", orb_window._overlay_mode or "headless")
+        return EXIT_UNAVAILABLE
     orb_host = OrbHost(orb_window, reduced_motion=reduced)
 
     stop = threading.Event()
