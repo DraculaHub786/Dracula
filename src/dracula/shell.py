@@ -5,6 +5,7 @@ Isolated here so the shell can be swapped later (ADR 2).
 
 from __future__ import annotations
 
+import importlib
 import logging
 import sys
 import webbrowser
@@ -29,12 +30,12 @@ def force_foreground() -> bool:
 
 def _activate_macos() -> bool:
     try:
-        from AppKit import NSApplication
-        from PyObjCTools import AppHelper
+        ns_application = importlib.import_module("AppKit").NSApplication
+        app_helper = importlib.import_module("PyObjCTools.AppHelper")
     except ImportError:
         return False
     # AppKit may only be touched from the main thread; the wake word and hotkeys call from others.
-    AppHelper.callAfter(lambda: NSApplication.sharedApplication().activateIgnoringOtherApps_(True))
+    app_helper.callAfter(lambda: ns_application.sharedApplication().activateIgnoringOtherApps_(True))
     return True
 
 

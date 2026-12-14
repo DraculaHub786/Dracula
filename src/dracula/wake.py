@@ -12,6 +12,7 @@ Transcripts of speech that does not contain the wake word are discarded immediat
 
 from __future__ import annotations
 
+import importlib
 import logging
 import queue
 import re
@@ -100,7 +101,7 @@ def ensure_models(*, include_jarvis_alias: bool = False) -> tuple[Path, Path, Pa
             "no gated dracula*.onnx model is installed; using two-stage VAD + 'Dracula' wake verification "
             "(pass include_jarvis_alias=True only for explicit legacy alias opt-in)"
         )
-    from openwakeword import utils
+    utils = importlib.import_module("openwakeword.utils")
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     utils.download_models(["hey_jarvis"], target_directory=str(MODELS_DIR))
@@ -115,13 +116,13 @@ def load_model(*, include_jarvis_alias: bool = False) -> Any | None:
     if files is None:
         return None
     try:
-        from openwakeword.model import Model
+        model_cls = importlib.import_module("openwakeword.model").Model
     except ImportError:
         return None
 
     word, melspec, embedding = files
-    return Model(wakeword_models=[str(word)], inference_framework="onnx",
-                 melspec_model_path=str(melspec), embedding_model_path=str(embedding))
+    return model_cls(wakeword_models=[str(word)], inference_framework="onnx",
+                     melspec_model_path=str(melspec), embedding_model_path=str(embedding))
 
 
 def load_stt(name: str = STT_MODEL) -> Any:
