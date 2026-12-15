@@ -637,4 +637,54 @@ def test_gateway_supervised_window_control_and_shutdown(
         store.close()
 
 
+def test_gateway_external_voice_worker_status_and_ptt_forwarding(tmp_path: Path) -> None:
+    """External `/ws/voice` workers populate `integrations()['wake']` and receive forwarded PTT triggers."""
+    from fastapi.testclient import TestClient
+
+    from dracula.gateway import Hub, create_app
+    from dracula.store import Store
+
+    store = Store(tmp_path / "dracula.db")
+    tok = "v" * 32
+    hub = Hub(tok, store=store)
+    try:
+        with TestClient(create_app(hub, port=47833), base_url="http://127.0.0.1:47833") as client:
+            with client.websocket_connect(
+                "/ws/voice",
+                headers={"origin": "http://127.0.0.1:47833", "host": "127.0.0.1:47833"},
+            ) as ws_voice:
+                ws_voice.send_json({"type": "hello", "token": tok})
+                init = ws_voice.receive_json()
+                assert init["type"] == "settings"
+
+                ws_voice.send_json(
+                    {
+                        "type": "wake.status",
+                        "status": {"state": "listening", "device": "TestMic", "speech": "ready", "silent": False},
+                    }
+                )
+                # Trigger PTT start & stop over HTTP and confirm forwarding reaches `/ws/voice`.
+                r_start = client.post(
+                    "/api/control/ptt-start",
+                    headers={"Authorization": f"Bearer {tok}", "Host": "127.0.0.1:47833"},
+                )
+                assert r_start.status_code == 200
+                assert r_start.json()["active"] is True
+                cmd1 = ws_voice.receive_json()
+                assert cmd1["type"] == "ptt.start"
+
+                r_stop = client.post(
+                    "/api/control/ptt-stop",
+                    headers={"Authorization": f"Bearer {tok}", "Host": "127.0.0.1:47833"},
+                )
+                assert r_stop.status_code == 200
+                cmd2 = ws_voice.receive_json()
+                assert cmd2["type"] == "ptt.stop"
+
+                assert hub._external_wake_status is not None
+                assert hub._external_wake_status["state"] == "listening"
+    finally:
+        store.close()
+
+
 

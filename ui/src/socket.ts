@@ -60,6 +60,21 @@ export async function downloadWorkbook(id: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function triggerControl(action: 'ptt-start' | 'ptt-stop' | 'kill' | 'summon'): Promise<{ ok: boolean; active?: boolean }> {
+  const base = import.meta.env.DEV ? `http://127.0.0.1:${CORE_PORT}` : '';
+  try {
+    const response = await fetch(`${base}/api/control/${action}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token ?? ''}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (!response.ok) return { ok: false };
+    return (await response.json()) as { ok: boolean; active?: boolean };
+  } catch {
+    return { ok: false };
+  }
+}
+
 /** Returns false when the core is not connected, so callers can keep the user's input. */
 export function send(msg: ClientMessage): boolean {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;

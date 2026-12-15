@@ -42,15 +42,40 @@ def _parse_retry_after(headers: httpx.Headers | None) -> float | None:
         return None
 
 
+_STRIP_SCHEMA_KEYS = frozenset({"$schema", "additionalProperties", "title", "default"})
+
+
 def _clean_schema(schema: Any) -> Any:
-    """Strip JSON Schema fields Gemini's Schema subset rejects (`$schema`, `additionalProperties`)."""
+    """Normalise JSON Schema into Gemini `v1beta` Schema without dropping property names like `title`."""
     if isinstance(schema, list):
         return [_clean_schema(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
+
+    # Collapse Pydantic Optional[T] (`anyOf: [T, {"type": "null"}]`) to Gemini's `nullable: True`.
+    raw_any_of = schema.get("anyOf")
+    if isinstance(raw_any_of, list):
+        non_null = [
+            branch for branch in raw_any_of
+            if not (isinstance(branch, dict) and branch.get("type") == "null" and len(branch) <= 2)
+        ]
+        if len(non_null) == 1 and isinstance(non_null[0], dict):
+            merged = dict(non_null[0])
+            for k, v in schema.items():
+                if k != "anyOf" and k not in merged:
+                    merged[k] = v
+            merged["nullable"] = True
+            return _clean_schema(merged)
+
     cleaned: dict[str, Any] = {}
     for k, v in schema.items():
-        if k in ("$schema", "additionalProperties", "title", "default"):
+        if k in _STRIP_SCHEMA_KEYS:
+            continue
+        if k == "properties" and isinstance(v, dict):
+            cleaned["properties"] = {
+                prop_name: _clean_schema(prop_schema)
+                for prop_name, prop_schema in v.items()
+            }
             continue
         cleaned[k] = _clean_schema(v)
     return cleaned

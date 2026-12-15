@@ -18,10 +18,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import crash, speech
+from .. import ack, crash, speech
 from ..config import DATA_DIR, DB_PATH, ensure_dirs
+from ..core import names as _names
 from ..store import Store
-from ..wake import WakeListener
+from ..wake import WakeListener, find_wake, normalise_phrase
 from .orb.child import load_control_info
 
 log = logging.getLogger("dracula.voice.child")
@@ -64,6 +65,7 @@ async def _voice_ws_loop(
     stop: threading.Event,
     *,
     emit_heartbeats: bool,
+    on_command: Any = None,
 ) -> None:
     import websockets
 
@@ -84,6 +86,7 @@ async def _voice_ws_loop(
         try:
             async with websockets.connect(ws_url, open_timeout=5.0) as ws:
                 await ws.send(json.dumps({"type": "hello", "token": token}))
+                outbound.put({"type": "wake.status", "status": wake.status()})
                 while not stop.is_set():
                     if emit_heartbeats and (time.monotonic() - last_hb) >= 1.5:
                         last_hb = time.monotonic()
@@ -94,14 +97,19 @@ async def _voice_ws_loop(
                         await ws.send(json.dumps(payload))
 
                     try:
-                        raw = await asyncio.wait_for(ws.recv(), timeout=0.4)
+                        raw = await asyncio.wait_for(ws.recv(), timeout=0.1)
                     except TimeoutError:
                         continue
                     msg_obj = json.loads(raw)
-                    if isinstance(msg_obj, dict) and msg_obj.get("type") == "settings":
-                        cfg = msg_obj.get("settings")
-                        if isinstance(cfg, dict):
-                            _apply_voice_settings(wake, cfg)
+                    if isinstance(msg_obj, dict):
+                        if msg_obj.get("type") == "settings":
+                            cfg = msg_obj.get("settings")
+                            if isinstance(cfg, dict):
+                                _apply_voice_settings(wake, cfg)
+                                if callable(on_command):
+                                    on_command(msg_obj)
+                        elif callable(on_command):
+                            on_command(msg_obj)
         except Exception as exc:
             log.debug("voice child ws reconnect (%s)", type(exc).__name__)
             await asyncio.sleep(0.5)
@@ -116,6 +124,8 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
 
     outbound: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
     last_level_emit = [0.0, -1.0]
+    last_settings: dict[str, Any] = {}
+    wake_ack_on = [True]
 
     def _on_level(level: float) -> None:
         now = time.monotonic()
@@ -128,22 +138,104 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
 
     def _on_wake(score: float, text: str, stage: str) -> None:
         clean = text.strip()
-        if stage in ("wake", "listening"):
+        if stage == "early":
+            if wake_ack_on[0]:
+                ack.chime()
+            outbound.put(
+                {
+                    "type": "voice.session",
+                    "state": "listening",
+                    "text": "",
+                    "window_s": wake.listen_window,
+                    "focus": True,
+                }
+            )
+        elif stage in ("wake", "listening", "partial"):
             outbound.put({"type": "voice.session", "state": "listening", "text": clean[:400]})
         elif stage == "ended":
             outbound.put({"type": "voice.session", "state": "ended", "text": ""})
         elif stage in ("final", "ptt"):
             if clean:
                 outbound.put({"type": "voice.session", "state": "final", "text": clean[:2000]})
-                outbound.put({"type": "user.message", "text": clean})
             else:
                 outbound.put({"type": "voice.session", "state": "ended", "text": ""})
 
     def _on_status() -> None:
-        pass
+        outbound.put({"type": "wake.status", "status": wake.status()})
 
     wake = WakeListener(_on_wake, _on_status)
     wake.on_level = _on_level
+
+    def _ensure_mic_open() -> bool:
+        if wake.state == "listening":
+            return True
+        if wake.state == "off":
+            voice_cfg = last_settings.get("voice") or {}
+            custom_name = last_settings.get("assistant_name") or ""
+            aliases = list(voice_cfg.get("wake_aliases") or [])
+            if custom_name and custom_name not in ("Dracula",):
+                aliases.insert(0, custom_name.replace(".", "").strip())
+            wake.apply(
+                True,
+                float(voice_cfg.get("wake_sensitivity", 0.5)),
+                aliases,
+                str(voice_cfg.get("stt_model") or "base.en"),
+                voice_cfg.get("corrections") or {},
+                language=str(voice_cfg.get("language") or "auto"),
+                wake_name=custom_name,
+            )
+            wake.wake_word_on = bool(voice_cfg.get("wake_word"))
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            if wake.state == "listening":
+                return True
+            if wake.state == "error":
+                return False
+            time.sleep(0.05)
+        return wake.state == "listening"
+
+    def _on_command(msg_obj: dict[str, Any]) -> None:
+        kind = msg_obj.get("type")
+        if kind == "settings":
+            cfg = msg_obj.get("settings")
+            if isinstance(cfg, dict):
+                last_settings.clear()
+                last_settings.update(cfg)
+                wake_ack_on[0] = bool((cfg.get("voice") or {}).get("wake_ack", True))
+                _on_status()
+            return
+        if kind == "ptt.start":
+            def _start() -> None:
+                if _ensure_mic_open() and wake.begin_ptt():
+                    outbound.put({"type": "voice.session", "state": "listening", "text": "", "focus": True})
+                else:
+                    outbound.put({"type": "voice.session", "state": "ended", "text": ""})
+            threading.Thread(target=_start, name="dracula-voice-ptt", daemon=True).start()
+            return
+        if kind == "ptt.stop":
+            wake.end_ptt()
+            return
+        if kind == "wake.calibrate":
+            custom = str(last_settings.get("assistant_name") or "")
+            wake_names = _names.WakeNames.from_setting(custom)
+
+            def _cal_done(heard: list[str]) -> None:
+                aliases = tuple(wake.aliases or ())
+                items = [
+                    {
+                        "text": t[:120],
+                        "recognised": find_wake(t, aliases, wake_names)[0],
+                        "alias": " ".join(normalise_phrase(t).split()[:3]),
+                    }
+                    for t in heard
+                ]
+                outbound.put({"type": "wake.calibration", "state": "done", "items": items})
+
+            if _ensure_mic_open() and wake.calibrate(_cal_done):
+                outbound.put({"type": "wake.calibration", "state": "listening", "items": []})
+            else:
+                outbound.put({"type": "wake.calibration", "state": "unavailable", "items": []})
+
     db_file = target_dir / "dracula.db" if data_dir is not None else DB_PATH
     try:
         store = Store(db_file)
@@ -151,6 +243,8 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
             settings = store.get_settings()
         finally:
             store.close()
+        last_settings.update(settings)
+        wake_ack_on[0] = bool((settings.get("voice") or {}).get("wake_ack", True))
         _apply_voice_settings(wake, settings)
     except Exception as exc:
         log.warning("voice child could not load initial settings: %s", exc)
@@ -163,6 +257,7 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
                 wake,
                 stop,
                 emit_heartbeats=emit_heartbeats,
+                on_command=_on_command,
             )
         )
     except KeyboardInterrupt:

@@ -196,11 +196,16 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
 
 function VoiceLanguageStep({ onNext }: { onNext: () => void }) {
   const current = useHud((s) => s.settings?.voice?.language ?? 'auto');
+  const currentWake = useHud((s) => s.settings?.voice?.wake_word);
+  const onboarded = useHud((s) => s.settings?.onboarding_complete);
+  const assistantName = (useHud((s) => s.settings?.assistant_name) || 'Dracula').replace(/\./g, '');
   const wake = useHud((s) => s.integrations?.wake);
   const [selected, setSelected] = useState<string>(current);
+  const [wakeOn, setWakeOn] = useState<boolean>(onboarded ? (currentWake ?? true) : true);
   const [previewState, setPreviewState] = useState<'idle' | 'listening' | 'acting' | 'awaiting_approval'>('listening');
   const commit = () => {
     patch({ voice: { language: selected } });
+    patch({ voice: { wake_word: wakeOn } });
     onNext();
   };
   return (
@@ -220,10 +225,18 @@ function VoiceLanguageStep({ onNext }: { onNext: () => void }) {
         ))}
       </div>
       <div className="ob-provider-section">
-        <p className="ob-key-hint">
-          Mic / Wake status: <strong>{wake?.state ?? 'ready'}</strong> ({wake?.device || 'system default'})
-          {' · '}Orb state preview: <strong>{previewState}</strong>
-        </p>
+        <div className="ob-provider">
+          <div className="ob-provider__head">
+            <span className="ob-provider__name">Listen for &ldquo;{assistantName}&rdquo; wake word</span>
+            <button type="button" className={`btn${wakeOn ? ' btn--primary' : ''}`} onClick={() => setWakeOn((v) => !v)}>
+              {wakeOn ? 'Enabled' : 'Off'}
+            </button>
+          </div>
+          <p className="ob-key-hint">
+            Mic / Wake status: <strong>{wake?.state ?? 'ready'}</strong> ({wake?.device || 'system default'})
+            {' · '}Orb state preview: <strong>{previewState}</strong>
+          </p>
+        </div>
         <div className="ob-cards">
           {(['idle', 'listening', 'acting', 'awaiting_approval'] as const).map((st) => (
             <button key={st} type="button" className={`btn${previewState === st ? ' btn--primary' : ''}`}

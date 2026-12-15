@@ -132,3 +132,24 @@ def test_c8_fuzz_redaction_and_security_hygiene() -> None:
         "calendar_create",
     ):
         assert marker in checklist, f"{marker} missing from docs/SECURITY_CHECKLIST.md"
+
+
+def test_gemini_clean_schema_preserves_title_property_and_collapses_nullable() -> None:
+    """`_clean_schema` must not strip parameter names like `title` inside `properties`."""
+    from dracula.providers.gemini_native import _clean_schema
+    from dracula.tools.registry import REGISTRY, default_allowlist
+
+    cal = _clean_schema(REGISTRY["calendar_create"].schema()["parameters"])
+    assert "title" in cal["properties"]
+    assert "title" in cal["required"]
+
+    email = _clean_schema(REGISTRY["email_list"].schema()["parameters"])
+    assert email["properties"]["search"]["type"] == "string"
+    assert email["properties"]["search"]["nullable"] is True
+    assert "anyOf" not in email["properties"]["search"]
+
+    for name in sorted(default_allowlist()):
+        cleaned = _clean_schema(REGISTRY[name].schema()["parameters"])
+        props = set((cleaned.get("properties") or {}).keys())
+        req = set(cleaned.get("required") or [])
+        assert req <= props, f"{name} missing required keys in properties: {req - props}"

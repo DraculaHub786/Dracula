@@ -421,6 +421,7 @@ class Hub:
         self._fault_handler = selfheal.FaultHandler(self.faults)
         self.clients: set[WebSocket] = set()
         self.voice_clients: set[WebSocket] = set()
+        self._external_wake_status: dict[str, Any] | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
         self.tasks = TaskSupervisor(
             on_fault=lambda name, exc: self.faults.record(type(exc).__name__, f"[{name}] {exc}", "", source="task")
@@ -705,6 +706,20 @@ class Hub:
                 except (WebSocketDisconnect, RuntimeError, OSError):
                     self.voice_clients.discard(ws)
 
+    async def _send_voice_cmd(self, payload: dict[str, Any]) -> bool:
+        """Send a control command (`ptt.start`, `ptt.stop`, `wake.calibrate`) to connected voice workers."""
+        if not self.voice_clients:
+            return False
+        data = json.dumps(payload, default=str, ensure_ascii=False)
+        sent = False
+        for ws in list(self.voice_clients):
+            try:
+                await ws.send_text(data)
+                sent = True
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                self.voice_clients.discard(ws)
+        return sent
+
     def call_soon(self, coro_fn: Callable[[], Any]) -> None:
         """Schedule a coroutine from another thread (hotkeys)."""
         if self.loop and self.loop.is_running():
@@ -860,12 +875,14 @@ class Hub:
 
     def _on_ptt(self, transition: ptt.Transition) -> None:
         """Key pressed or released. Runs on the poller thread, so it only ever schedules work."""
-        if self.wake.state != "listening" and transition.action == "started":
+        if self.wake.state != "listening" and not self.voice_clients and transition.action == "started":
             # Nothing to record from. Say so once rather than leaving the user holding a key in silence.
             log.info("push-to-talk pressed, but the microphone is not running yet")
             return
         if transition.action == "started":
-            if not self.wake.begin_ptt():
+            if self.voice_clients:
+                self.call_soon(lambda: self._send_voice_cmd({"type": "ptt.start"}))
+            elif not self.wake.begin_ptt():
                 return
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text="")))
             if self.summon:
@@ -873,9 +890,15 @@ class Hub:
             self.call_soon(lambda: self.broadcast(msg("ui.focus", reason="ptt", text="")))
             return
         if transition.action == "too_short":
-            self.wake.cancel_ptt()
+            if self.voice_clients:
+                self.call_soon(lambda: self._send_voice_cmd({"type": "ptt.stop"}))
+            else:
+                self.wake.cancel_ptt()
             return
-        self.wake.end_ptt()
+        if self.voice_clients:
+            self.call_soon(lambda: self._send_voice_cmd({"type": "ptt.stop"}))
+        else:
+            self.wake.end_ptt()
 
     def _say(self, text: str) -> None:
         """Speak with the chosen voice engine; the Windows voice is the fallback.
@@ -1096,7 +1119,7 @@ class Hub:
                 for t in sorted(REGISTRY.values(), key=lambda t: t.name)
                 if t.name in default_allowlist()
             ],
-            "wake": self.wake.status(),
+            "wake": self._external_wake_status or self.wake.status(),
             "voices": await asyncio.to_thread(ack.list_voices),
             "default_voice": await asyncio.to_thread(ack.default_voice),
             "vault": sorted((await asyncio.to_thread(self.store.kv, "vault")).keys()),
@@ -1342,16 +1365,19 @@ class Hub:
             case protocol.VoiceTrain():
                 await self._voice_train(ws, m.action)
             case protocol.WakeCalibrate():
-                def done(heard: list[str]) -> None:
-                    aliases = tuple(self.wake.aliases or ())
-                    items = [{"text": t[:120], "recognised": wake_mod.find_wake(t, aliases)[0],
-                              "alias": " ".join(wake_mod.normalise_phrase(t).split()[:3])} for t in heard]
-                    self.call_soon(lambda: self.broadcast(msg("wake.calibration", state="done", items=items)))
-
-                if self.wake.calibrate(done):
-                    await self.broadcast(msg("wake.calibration", state="listening", items=[]))
+                if self.voice_clients:
+                    await self._send_voice_cmd({"type": "wake.calibrate"})
                 else:
-                    await ws.send_text(json.dumps(msg("wake.calibration", state="unavailable", items=[])))
+                    def done(heard: list[str]) -> None:
+                        aliases = tuple(self.wake.aliases or ())
+                        items = [{"text": t[:120], "recognised": wake_mod.find_wake(t, aliases)[0],
+                                  "alias": " ".join(wake_mod.normalise_phrase(t).split()[:3])} for t in heard]
+                        self.call_soon(lambda: self.broadcast(msg("wake.calibration", state="done", items=items)))
+
+                    if self.wake.calibrate(done):
+                        await self.broadcast(msg("wake.calibration", state="listening", items=[]))
+                    else:
+                        await ws.send_text(json.dumps(msg("wake.calibration", state="unavailable", items=[])))
             case protocol.ClientError():
                 self.faults.record("DisplayError", m.message, m.stack, source="display")
             case protocol.SelfHeal():
@@ -1440,14 +1466,20 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
         ):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         if action == "ptt-start":
-            started = hub.wake.begin_ptt()
+            if hub.voice_clients:
+                started = await hub._send_voice_cmd({"type": "ptt.start"})
+            else:
+                started = hub.wake.begin_ptt()
             if started and hub.summon:
                 hub.summon()
             if started:
                 await hub.broadcast(msg("ui.focus", reason="ptt"))
             return JSONResponse({"ok": True, "action": action, "active": started})
         if action == "ptt-stop":
-            hub.wake.end_ptt()
+            if hub.voice_clients:
+                await hub._send_voice_cmd({"type": "ptt.stop"})
+            else:
+                hub.wake.end_ptt()
             return JSONResponse({"ok": True, "action": action})
         if action == "kill":
             cancelled = await hub.orchestrator.cancel("Stopped by kill switch.")
@@ -1591,7 +1623,24 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                     if state_val in {"listening", "final", "ended"}:
                         text_val = str(payload.get("text") or "")[:2000]
                         extra = {"window_s": float(payload["window_s"])} if "window_s" in payload else {}
+                        if payload.get("focus"):
+                            if hub.summon:
+                                hub.summon()
+                            await hub.broadcast(msg("ui.focus", reason="wake", text=""))
+                        if state_val == "final" and text_val:
+                            hub._speak_reply = True
                         await hub.broadcast(msg("voice.session", state=state_val, text=text_val, **extra))
+                elif kind == "wake.status":
+                    st = payload.get("status")
+                    if isinstance(st, dict):
+                        hub._external_wake_status = dict(st)
+                        await hub.broadcast_integrations()
+                elif kind == "wake.calibration":
+                    cal_state = str(payload.get("state") or "")
+                    if cal_state in {"listening", "done", "unavailable"}:
+                        await hub.broadcast(
+                            msg("wake.calibration", state=cal_state, items=list(payload.get("items") or []))
+                        )
                 elif kind == "user.message":
                     text_val = str(payload.get("text") or "").strip()
                     if text_val:
@@ -1600,6 +1649,8 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
             pass
         finally:
             hub.voice_clients.discard(ws)
+            if not hub.voice_clients:
+                hub._external_wake_status = None
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
