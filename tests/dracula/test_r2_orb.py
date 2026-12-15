@@ -823,6 +823,28 @@ def test_voice_prepare_audio_and_auto_stt_routing(monkeypatch: pytest.MonkeyPatc
     assert speech.resolve_stt_engine("local", {"privacy_mode": "cloud"}) == "local"
 
 
+def test_quiet_noise_is_not_boosted_and_phantom_fillers_are_dropped() -> None:
+    """Faint room hum is not amplified to loud static and Whisper phantom fillers never hijack capture."""
+    import numpy as np
+
+    from dracula.wake import WakeListener, _prepare_audio
+
+    hum = np.full(8000, 15, dtype=np.int16)
+    hum[::2] = -15
+    assert float(np.abs(_prepare_audio(hum)).max()) < 0.05
+
+    delivered: list[tuple[float, str, str]] = []
+    wl = WakeListener(lambda s, t, st: delivered.append((s, t, st)))
+    wl._fire_final(0.0, "", False, "I'm going to be off now.")
+    wl._fire_early(0.9, "speech")
+    wl._fire_final(0.0, "", False, "Thank you very much.")
+    wl._fire_final(1.0, "open Chrome", True, "Dracula, open Chrome")
+    wl._finish_capture()
+    assert delivered[-1][2] == "final"
+    assert delivered[-1][1] == "open Chrome"
+
+
+
 
 
 

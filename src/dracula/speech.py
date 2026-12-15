@@ -288,12 +288,24 @@ def _synthesize_voicestudio(text: str, model: str = "", voice: str = "", client:
 
 
 def _trim_silence_pcm(pcm: Any) -> Any:
-    """Trim leading/trailing quiet padding so cloud STT uploads stay compact and snappy."""
+    """Trim leading/trailing silence and gently normalize quiet laptop mic speech without boosting static."""
     try:
+        import numpy as np
+
         from .voiceprint import trim
 
-        trimmed = trim(pcm)
-        return trimmed if len(trimmed) >= SAMPLE_RATE // 4 else pcm
+        trimmed = trim(pcm) if len(pcm) >= SAMPLE_RATE // 4 else pcm
+        if len(trimmed) < SAMPLE_RATE // 4:
+            trimmed = pcm
+        arr = np.asarray(trimmed, dtype=np.float32)
+        if arr.size == 0:
+            return trimmed
+        arr = arr - float(arr.mean())
+        p995 = float(np.percentile(np.abs(arr), 99.5))
+        if p995 < 1.0:
+            return np.zeros_like(arr, dtype=np.int16)
+        scale = max(700.0, p995)
+        return np.clip(arr / scale * 18000.0, -32000.0, 32000.0).astype(np.int16)
     except Exception:
         return pcm
 
@@ -350,13 +362,20 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
                     f"Expected language hint: {language}. Write Hindi/Indic words in Devanagari script, "
                     "and keep spoken English words or app names (like Chrome, volume, WhatsApp) in Latin script verbatim."
                 )
+            elif language == "en":
+                lang_hint = (
+                    "Language is English. Transcribe spoken English words verbatim in Latin script only."
+                )
             elif language:
                 lang_hint = (
                     f"Expected language hint: {language}. "
                     "If speech mixes Hindi and English (Hinglish), preserve Devanagari/English words faithfully."
                 )
             else:
-                lang_hint = "Auto-detect Hindi, English, or mixed Hinglish and transcribe verbatim without commentary."
+                lang_hint = (
+                    "Use English (Latin script) unless clear Hindi/Marathi words are unmistakably spoken "
+                    "(then write Hindi in Devanagari). The wake word is 'Dracula'."
+                )
             payload = {
                 "contents": [
                     {
@@ -365,7 +384,8 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
                             {
                                 "text": (
                                     "Transcribe only clear spoken words verbatim. "
-                                    "If there is only silence or background noise, return an empty string. "
+                                    "Ignore background noise, chimes, breathing, and trailing silence. "
+                                    "If no clear speech is present, return an empty string. "
                                     f"{lang_hint}"
                                 )
                             },

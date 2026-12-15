@@ -248,15 +248,36 @@ _COMMAND_PROMPT = (
 )
 
 
+_PHANTOM_FILLERS = frozenset({
+    "thank you",
+    "thank you very much",
+    "thanks for watching",
+    "thank you for watching",
+    "i'm going to be off now",
+    "i am going to be off now",
+    "bye",
+    "bye bye",
+    "goodbye",
+    "you",
+    "subtitles by the amara org community",
+})
+
+
+def _is_phantom_filler(text: str) -> bool:
+    norm = re.sub(r"[^a-z0-9' ]+", " ", (text or "").lower())
+    return " ".join(norm.split()) in _PHANTOM_FILLERS
+
+
 def _prepare_audio(pcm: Any) -> Any:
-    """Remove DC offset and normalize by 99.5th percentile so single mic clicks do not silence speech."""
+    """Remove DC offset and cap gain on quiet room noise so clicks/hum never become loud static."""
     import numpy as np
 
     audio = pcm.astype(np.float32)
     if audio.size == 0:
         return audio
     audio = audio - float(audio.mean())
-    scale = max(1.0, float(np.percentile(np.abs(audio), 99.5)))
+    # Cap amplification on faint room hum (p99.5 < 700) while lifting quiet laptop speech clearly.
+    scale = max(700.0, float(np.percentile(np.abs(audio), 99.5)))
     return np.clip(audio / scale * 0.65, -0.95, 0.95).astype(np.float32)
 
 
@@ -295,7 +316,7 @@ def transcribe_detailed(
         "language": language,
         "beam_size": beam,
         "best_of": 1,
-        "vad_filter": len(audio) >= SAMPLE_RATE,
+        "vad_filter": len(audio) >= (SAMPLE_RATE // 2),
         "condition_on_previous_text": False,
         "without_timestamps": True,
     }
@@ -431,6 +452,7 @@ class WakeListener:
         self.wake_word_on = True  # whether saying the name should wake Dracula; PTT keeps the mic open with it off
         self._ptt_active = False
         self._ptt_frames: list[Any] = []
+        self._chime_until = 0.0
         self.vad = VoiceActivityDetector(energy_threshold=35.0)
 
     def trigger_barge_in(self) -> None:
@@ -671,6 +693,8 @@ class WakeListener:
         self._capture_parts = []
         self._capture_closing = False
         self._heard_in_window = False
+        # Do not let the 200 ms speaker chime open a fresh noise utterance right after wake.
+        self._chime_until = now + 0.25
 
     def _fire_final(self, score: float, command: str, heard_name: bool, text: str = "") -> None:
         """An utterance ended. `command` is what followed the name in it; `text` is everything that was said.
@@ -689,7 +713,12 @@ class WakeListener:
                 fresh = heard_name and not pending and now - self._last_fire > COOLDOWN_S
                 if not pending and not fresh:
                     # Ordinary speech. Remember it for a few seconds only, in case the name follows it.
-                    self._recent = (now, text.strip()) if len(text.split()) >= 2 else (0.0, "")
+                    clean_recent = text.strip()
+                    self._recent = (
+                        (now, clean_recent)
+                        if len(clean_recent.split()) >= 2 and not _is_phantom_filler(clean_recent)
+                        else (0.0, "")
+                    )
                     return
                 if fresh:
                     self.trigger_barge_in()
@@ -713,7 +742,7 @@ class WakeListener:
                 else:
                     piece = text
                 piece = " ".join(piece.split()).strip(" ,;:-")
-                if piece:
+                if piece and (heard_name or not _is_phantom_filler(piece)):
                     self._capture_parts.append(piece)
                     self._heard_in_window = True  # part of a request has been gathered: the pause rule now applies
                     deliver.append(("partial", " ".join(self._capture_parts)))
@@ -977,7 +1006,10 @@ class WakeListener:
                         segmenter.END_FRAMES, segmenter.MAX_FRAMES = 6, 120  # act faster after user stops talking
                     else:
                         segmenter.END_FRAMES, segmenter.MAX_FRAMES = 6, 75
-                    utterance = segmenter.feed(samples, rms_raw)
+                    if not segmenter.active and now < self._chime_until:
+                        utterance = None
+                    else:
+                        utterance = segmenter.feed(samples, rms_raw)
                     if segmenter.active:
                         utt_peak = max(utt_peak, score)
                         frames = segmenter.frames_so_far()
@@ -993,7 +1025,7 @@ class WakeListener:
                             if partial is not None:
                                 self._queue("partial", partial, 0.0)
                     if utterance is not None and (
-                        busy or self.capturing or utt_peak >= VERIFY_SCORE or self.vad.is_speech(utterance)
+                        busy or utt_peak >= VERIFY_SCORE or self.vad.is_speech(utterance)
                     ):
                         self._queue("final", utterance, max(utt_peak, score))
                         utt_peak, peeked, partial_at = 0.0, False, 0
