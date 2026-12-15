@@ -53,6 +53,8 @@ class Engine:
 
 
 STT_ENGINES: tuple[Engine, ...] = (
+    Engine("auto", "Automatic (best ready key, else local)", "auto",
+           note="Wake stays local; commands use Gemini/Groq/etc. when a key is saved, otherwise local Whisper."),
     Engine("local", "On this computer (Whisper base)", "local", note="Private. Small model; can mishear accents."),
     Engine("gemini", "Google Gemini · Audio STT", "gemini", "",
            note="Uses your Gemini API key; supports Hindi, English & Hinglish."),
@@ -152,7 +154,7 @@ def catalogue(settings: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 
     def rows(engines: tuple[Engine, ...]) -> list[dict[str, Any]]:
         out = [{"id": e.id, "label": e.label, "note": e.note, "model": e.model, "voice": e.voice,
-                "ready": e.kind in ("local", "voicestudio") or (e.kind != "unavailable" and cloud_ok and secrets.has_key(e.id)),
+                "ready": e.kind in ("auto", "local", "voicestudio") or (e.kind != "unavailable" and cloud_ok and secrets.has_key(e.id)),
                 "selectable": e.kind != "unavailable"} for e in engines]
         known = {e.id for e in engines}
         for spec in all_specs(settings):
@@ -233,11 +235,29 @@ def _transcribe_riva(pcm: Any, key: str, model: str, language: str = "") -> str:
     return " ".join(r.alternatives[0].transcript.strip() for r in response.results if r.alternatives).strip()
 
 
+_REAL_HTTPX_CLIENT = httpx.Client
+_stt_http_lock = threading.Lock()
+_stt_http_client: Any = None
+
+
+def _shared_stt_client(client: Any = None) -> tuple[Any, bool]:
+    """Return `(client, should_close)` reusing a persistent keep-alive TLS pool unless mocked."""
+    if client is not None:
+        return client, False
+    if httpx.Client is not _REAL_HTTPX_CLIENT:
+        return httpx.Client(timeout=TIMEOUT_S), True
+    global _stt_http_client
+    with _stt_http_lock:
+        if _stt_http_client is None or getattr(_stt_http_client, "is_closed", False):
+            _stt_http_client = _REAL_HTTPX_CLIENT(timeout=TIMEOUT_S)
+        return _stt_http_client, False
+
+
 def _transcribe_voicestudio(pcm: Any, model: str = "", client: Any = None) -> str:
     """Local VoiceStudio transcription — OpenAI-compatible endpoint, no auth on loopback."""
     wav = to_wav(pcm)
     url = VOICESTUDIO_URL.rstrip("/") + "/v1/audio/transcriptions"
-    http = client or httpx.Client(timeout=TIMEOUT_S)
+    http, should_close = _shared_stt_client(client)
     try:
         data: dict[str, Any] = {"response_format": "json"}
         if model:
@@ -246,7 +266,7 @@ def _transcribe_voicestudio(pcm: Any, model: str = "", client: Any = None) -> st
                    "VoiceStudio transcription")
         return str(r.json().get("text", "")).strip()
     finally:
-        if client is None:
+        if should_close:
             http.close()
 
 
@@ -258,13 +278,44 @@ def _synthesize_voicestudio(text: str, model: str = "", voice: str = "", client:
         body["model"] = model
     if voice:
         body["voice"] = voice
-    http = client or httpx.Client(timeout=TIMEOUT_S)
+    http, should_close = _shared_stt_client(client)
     try:
         r = _check(http.post(url, json=body), "VoiceStudio speech")
         return bytes(r.content)
     finally:
-        if client is None:
+        if should_close:
             http.close()
+
+
+def _trim_silence_pcm(pcm: Any) -> Any:
+    """Trim leading/trailing quiet padding so cloud STT uploads stay compact and snappy."""
+    try:
+        from .voiceprint import trim
+
+        trimmed = trim(pcm)
+        return trimmed if len(trimmed) >= SAMPLE_RATE // 4 else pcm
+    except Exception:
+        return pcm
+
+
+def resolve_stt_engine(engine_id: str, settings: dict[str, Any]) -> str:
+    """Resolve `"auto"` to the highest-priority ready STT engine, or `"local"`."""
+    clean = str(engine_id or "auto").strip()
+    if clean == "local" or settings.get("privacy_mode") == "local":
+        return "local"
+    if clean != "auto":
+        return clean
+    for eid in STT_FALLBACK_ORDER:
+        if eid == "local":
+            return "local"
+        found = _engine(STT_ENGINES, eid, settings)
+        if found is None or found[0].kind == "unavailable":
+            continue
+        if found[0].kind == "voicestudio":
+            continue
+        if secrets.has_key(eid):
+            return eid
+    return "local"
 
 
 def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: str = "",
@@ -276,7 +327,7 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
     and why Hindi transcription requests went out labelled English (T2.2).
     """
     found = _engine(STT_ENGINES, engine_id, settings)
-    if found is None or found[0].kind in ("local", "unavailable"):
+    if found is None or found[0].kind in ("auto", "local", "unavailable"):
         raise RuntimeError(f"{engine_id} is not a cloud speech-to-text engine")
     engine, base = found
     model = model or engine.model
@@ -287,8 +338,8 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
     key = secrets.get_key(engine.id)
     if engine.kind == "riva":
         return _transcribe_riva(pcm, key or "", model, language)
-    wav = to_wav(pcm)
-    http = client or httpx.Client(timeout=TIMEOUT_S)
+    wav = to_wav(_trim_silence_pcm(pcm))
+    http, should_close = _shared_stt_client(client)
     try:
         if engine.kind == "gemini":
             if not key:
@@ -311,11 +362,18 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
                     {
                         "role": "user",
                         "parts": [
-                            {"text": f"Transcribe this spoken command verbatim only. {lang_hint}"},
+                            {
+                                "text": (
+                                    "Transcribe only clear spoken words verbatim. "
+                                    "If there is only silence or background noise, return an empty string. "
+                                    f"{lang_hint}"
+                                )
+                            },
                             {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode("ascii")}},
                         ],
                     }
-                ]
+                ],
+                "generationConfig": {"temperature": 0.0},
             }
             url = f"{base.rstrip('/')}/models/{gemini_model}:generateContent"
             r = _check(http.post(url, headers={"x-goog-api-key": key}, json=payload), "transcription")
@@ -389,7 +447,7 @@ def _transcribe_one(pcm: Any, engine_id: str, settings: dict[str, Any], model: s
             raise RuntimeError("Azure Speech requires the azure-cognitiveservices-speech SDK (install separately)")
         raise RuntimeError(f"unsupported STT engine kind: {engine.kind}")
     finally:
-        if client is None:
+        if should_close:
             http.close()
 
 
@@ -537,7 +595,7 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
         raise RuntimeError("use the system fallback for local voice")
     key = secrets.get_key(engine.id)
     model, voice = model or engine.model, voice or engine.voice
-    http = client or httpx.Client(timeout=TIMEOUT_S)
+    http, should_close = _shared_stt_client(client)
     try:
         if engine.kind == "openai":
             headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -561,7 +619,7 @@ def _synthesize_one(text: str, engine_id: str, settings: dict[str, Any], model: 
             return to_wav(bytes(r.content), 16000)
         raise RuntimeError(f"unsupported TTS engine kind: {engine.kind}")
     finally:
-        if client is None:
+        if should_close:
             http.close()
 
 

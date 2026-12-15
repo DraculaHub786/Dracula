@@ -825,14 +825,17 @@ class Hub:
             self.wake.apply(True, float(voice.get("wake_sensitivity", 0.5)), aliases,
                             str(voice.get("stt_model") or "base.en"), voice.get("corrections") or {},
                             language=str(voice.get("language") or "auto"), wake_name=custom_name)
-        engine = str(voice.get("stt_engine") or "local")
+        raw_engine = str(voice.get("stt_engine") or "auto")
+        engine = speech.resolve_stt_engine(raw_engine, settings)
         if engine != "local" and settings.get("privacy_mode") != "local":
-            model = str(voice.get("stt_cloud_model") or "")
-            self.wake.request_stt = lambda pcm: speech.transcribe(pcm, engine, settings, model)
+            model = str(voice.get("stt_cloud_model") or "") if raw_engine == engine else ""
+            self.wake.request_stt = lambda pcm, _eng=engine, _mod=model: speech.transcribe(
+                pcm, _eng, settings, _mod, vad=self.wake.vad
+            )
         else:
             self.wake.request_stt = None
         self.wake.listen_window = float(voice.get("listen_window_s", 10))
-        self.wake.listen_pause = float(voice.get("listen_pause_s", 2.5))
+        self.wake.listen_pause = float(voice.get("listen_pause_s", 1.0))
 
     def _apply_ptt(self, chord: str) -> None:
         """Start, retune or stop the push-to-talk key poller. Called on every settings change.

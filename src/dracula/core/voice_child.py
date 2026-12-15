@@ -48,12 +48,15 @@ def _apply_voice_settings(wake: WakeListener, settings: dict[str, Any]) -> None:
     wake.wake_word_on = bool(voice.get("wake_word"))
     wake.capture_enabled = bool(voice.get("wake_listen", True))
     wake.listen_window = float(voice.get("listen_window_s", 10))
-    wake.listen_pause = float(voice.get("listen_pause_s", 2.5))
+    wake.listen_pause = float(voice.get("listen_pause_s", 1.0))
 
-    engine = str(voice.get("stt_engine") or "local")
+    raw_engine = str(voice.get("stt_engine") or "auto")
+    engine = speech.resolve_stt_engine(raw_engine, settings)
     if engine != "local" and settings.get("privacy_mode") != "local":
-        model = str(voice.get("stt_cloud_model") or "")
-        wake.request_stt = lambda pcm: speech.transcribe(pcm, engine, settings, model)
+        model = str(voice.get("stt_cloud_model") or "") if raw_engine == engine else ""
+        wake.request_stt = lambda pcm, _eng=engine, _mod=model: speech.transcribe(
+            pcm, _eng, settings, _mod, vad=wake.vad
+        )
     else:
         wake.request_stt = None
 

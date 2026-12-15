@@ -153,9 +153,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
               "stt_model": "base.en", "corrections": {}, "trained_at": None,
               "tts_voice": "",  # "" = the first installed male English voice
               "wake_listen": True,  # after the name, keep listening for the whole request
-              "listen_window_s": 10, "listen_pause_s": 2.5,
-              # Speech engines (see speech.py). "local"/"system" stay on this computer.
-              "stt_engine": "local", "stt_cloud_model": "", "tts_engine": "system", "tts_cloud_model": "",
+              "listen_window_s": 10, "listen_pause_s": 1.0,
+              # Speech engines (see speech.py). "auto" uses a ready cloud key for commands while keeping wake local.
+              "stt_engine": "auto", "stt_cloud_model": "", "tts_engine": "system", "tts_cloud_model": "",
               "tts_cloud_voice": ""},  # how long to listen; act sooner after this much quiet
     # Windows: closing the window keeps Dracula running (wake word, hotkeys) behind a notification-area icon.
     "background": {"keep_running": True, "start_at_login": False},

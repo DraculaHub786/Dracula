@@ -33,7 +33,7 @@ class VoiceActivityDetector:
         *,
         sample_rate: int = 16000,
         energy_threshold: float = 180.0,
-        min_speech_ms: float = 160.0,
+        min_speech_ms: float = 120.0,
         prefer_backend: str = "auto",
     ) -> None:
         self.sample_rate = max(8000, int(sample_rate))
@@ -81,8 +81,8 @@ class VoiceActivityDetector:
             return False
         rms, zcr = self.frame_energy_and_zcr(samples)
         threshold = max(self.energy_threshold, self.noise_floor * 2.2)
-        # Voice typically has 0.005 <= ZCR <= 0.45 (rules out pure DC hum/ultrasonic spikes).
-        active = rms >= threshold and 0.003 <= zcr <= 0.48
+        # Voice typically spans 0.002 <= ZCR <= 0.68 (wide enough for crisp English fricatives).
+        active = rms >= threshold and 0.002 <= zcr <= 0.68
         if not active and rms > 0.0:
             self.noise_floor += (rms - self.noise_floor) * 0.05
         return active

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 import queue
 import re
 import sys
@@ -47,14 +48,14 @@ BACKED_SCORE = 0.12  # the wake model half-heard the wake phrase: the words then
 # Set DRACULA_WAKE_DEBUG=1 to log what short phrases were heard as (for diagnosing a missed wake). Off by default:
 # normally no words are ever logged.
 DEBUG_HEARD = env_var("WAKE_DEBUG") == "1"
-EARLY_FRAMES = 9  # ~0.7 s into an utterance, transcribe what there is so the name is caught before it ends
+EARLY_FRAMES = 7  # ~0.56 s into an utterance, transcribe what there is so the name is caught before it ends
 RING_FRAMES = 24  # ~1.9 s of recent audio kept in memory for those checks
 WAKE_VERIFY_WINDOW_S = 2.0  # C5.1: wake verification only ever transcribes a bounded 1-2s audio window
 LISTEN_WINDOW_S = 10.0  # default: how long Dracula keeps listening after its name (Settings: 5-30 s)
-LISTEN_PAUSE_S = 2.5  # default: act sooner once the user has been quiet this long (0 = always use the full window)
+LISTEN_PAUSE_S = 1.0  # default: act sooner once the user has been quiet this long (0 = always use the full window)
 LOOKBACK_S = 6.0  # "open the calculator… Dracula": a sentence finished this recently before the name is the request
 LISTEN_OVERRUN_S = 6.0  # if the user is mid-sentence when the window ends, let them finish (up to this long)
-PARTIAL_EVERY_FRAMES = 11  # refresh the live transcript about every 0.9 s
+PARTIAL_EVERY_FRAMES = 18  # refresh the live transcript occasionally without starving final utterances
 SILENCE_PEAK = 3  # of 32767: only true digital silence (a muted or blocked device) counts
 SILENCE_AFTER_S = 8.0
 STATS_EVERY_S = 20.0
@@ -130,7 +131,8 @@ def load_stt(name: str = STT_MODEL) -> Any:
     from faster_whisper import WhisperModel
 
     STT_DIR.mkdir(parents=True, exist_ok=True)
-    return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4, download_root=str(STT_DIR))
+    threads = min(8, max(4, os.cpu_count() or 4))
+    return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads, download_root=str(STT_DIR))
 
 
 # The spelling and sound tables now live in dracula/names.py, because the name has to be
@@ -241,6 +243,23 @@ def verify_wake_window(
     return woke, cmd, heard_text
 
 
+_COMMAND_PROMPT = (
+    "Dracula, Chrome, Kimi, YouTube, PDF, terminal, calculator, WhatsApp, email, volume, screenshot."
+)
+
+
+def _prepare_audio(pcm: Any) -> Any:
+    """Remove DC offset and normalize by 99.5th percentile so single mic clicks do not silence speech."""
+    import numpy as np
+
+    audio = pcm.astype(np.float32)
+    if audio.size == 0:
+        return audio
+    audio = audio - float(audio.mean())
+    scale = max(1.0, float(np.percentile(np.abs(audio), 99.5)))
+    return np.clip(audio / scale * 0.65, -0.95, 0.95).astype(np.float32)
+
+
 def transcribe(stt: Any, pcm: Any, language: str | None = "en") -> str:
     """int16 mono 16 kHz → text. The level is normalised first because laptop array mics are very quiet.
 
@@ -252,22 +271,48 @@ def transcribe(stt: Any, pcm: Any, language: str | None = "en") -> str:
     return transcribe_detailed(stt, pcm, language)[0]
 
 
-def transcribe_detailed(stt: Any, pcm: Any, language: str | None = "en") -> tuple[str, str]:
+def transcribe_detailed(
+    stt: Any,
+    pcm: Any,
+    language: str | None = "en",
+    *,
+    fast: bool = False,
+    initial_prompt: str = "",
+) -> tuple[str, str]:
     """As `transcribe`, also returning the language the model reported hearing ("" if unknown).
 
     The detected code feeds T2.4: the reply comes back in the language that was spoken, which is
     not necessarily the one configured. It is the model's own answer, so `languages.reply_language`
     treats it as a hint rather than trusting it blindly.
     """
-    import numpy as np
-
-    audio = pcm.astype(np.float32)
-    audio = audio / max(1.0, float(np.abs(audio).max())) * 0.6
-    # No prompt or hotwords: measured on base.en, either one makes the model treat a leading wake name as
-    # already said and drop it ("Dracula, good morning" -> "Good morning"), which defeats the wake word.
-    beam = 5 if len(audio) < SAMPLE_RATE * 3 else 2  # short clips are cheap: search harder for the right words
-    segments, info = stt.transcribe(audio, language=language, beam_size=beam, vad_filter=False,
-                                    condition_on_previous_text=False, without_timestamps=True)
+    audio = _prepare_audio(pcm)
+    if len(audio) == 0:
+        return "", ""
+    # Wake checks (`fast=True`) use greedy decoding and omit initial_prompt so Whisper never swallows
+    # a leading wake word; command capture uses beam_size=2 and optional desktop vocabulary hints.
+    beam = 1 if fast else 2
+    kw: dict[str, Any] = {
+        "language": language,
+        "beam_size": beam,
+        "best_of": 1,
+        "vad_filter": len(audio) >= SAMPLE_RATE,
+        "condition_on_previous_text": False,
+        "without_timestamps": True,
+    }
+    if initial_prompt:
+        kw["initial_prompt"] = initial_prompt
+    try:
+        segments, info = stt.transcribe(audio, **kw)
+    except TypeError:
+        # Compatibility with minimal fake stt doubles in tests that only accept legacy kwargs.
+        segments, info = stt.transcribe(
+            audio,
+            language=language,
+            beam_size=beam,
+            vad_filter=False,
+            condition_on_previous_text=False,
+            without_timestamps=True,
+        )
     text = " ".join(s.text.strip() for s in segments).strip()
     return text, str(getattr(info, "language", "") or "")
 
@@ -486,9 +531,15 @@ class WakeListener:
         """What to pass as ``language=`` for the model currently loaded."""
         return lang.request_language(self.model_name, self.language)
 
-    def _transcribe(self, stt: Any, pcm: Any) -> str:
+    def _transcribe(self, stt: Any, pcm: Any, *, fast: bool = False, initial_prompt: str = "") -> str:
         """Transcribe with the right language for the loaded model, remembering what it heard."""
-        text, heard = transcribe_detailed(stt, pcm, self.request_language())
+        text, heard = transcribe_detailed(
+            stt,
+            pcm,
+            self.request_language(),
+            fast=fast,
+            initial_prompt=initial_prompt,
+        )
         if heard:
             self.heard_language = heard
         return text
@@ -718,7 +769,7 @@ class WakeListener:
                             and time.monotonic() - self._last_fire > COOLDOWN_S):
                         hit, _cmd, text = verify_wake_window(
                             pcm,
-                            lambda chunk: self._transcribe(stt, chunk),
+                            lambda chunk: self._transcribe(stt, chunk, fast=True),
                             self.aliases,
                             self.wake_names,
                             hint,
@@ -738,14 +789,22 @@ class WakeListener:
                     # Push-to-talk (T7.1): the user held a key, so the name is not required and the
                     # whole recording is the request. Delivered as its own stage so it cannot be
                     # mistaken for a wake-word "final" by the dictation-app path in the gateway.
-                    text = apply_corrections(self._transcribe(stt, pcm), self.corrections).strip(" .,!?;:-")
+                    text = ""
+                    if self.request_stt is not None:
+                        try:
+                            text = self.request_stt(pcm)
+                        except Exception as exc:
+                            log.warning("cloud speech-to-text failed, using local model: %s", str(exc)[:160])
+                    if not text:
+                        text = self._transcribe(stt, pcm, initial_prompt=_COMMAND_PROMPT)
+                    text = apply_corrections(text, self.corrections).strip(" .,!?;:-")
                     self.utterances += 1
                     self._deliver(1.0 if text else 0.0, text, "ptt" if text else "ended")
                     continue
                 if kind == "partial":
-                    # Words so far, for the live display. Only while Dracula is listening for a request.
-                    if self.capturing and utterances.qsize() == 0:
-                        text = apply_corrections(self._transcribe(stt, pcm), self.corrections)
+                    # Words so far, for the live display. Only while local STT is idle and not using cloud STT.
+                    if self.capturing and self.request_stt is None and utterances.qsize() == 0:
+                        text = apply_corrections(self._transcribe(stt, pcm, fast=True), self.corrections)
                         woke, rest = find_wake(text, self.aliases, self.wake_names)
                         so_far = " ".join([*self._capture_parts, (rest if woke else text).strip()]).strip()
                         self._deliver(0.0, so_far, "partial")
@@ -757,7 +816,7 @@ class WakeListener:
                     except Exception as exc:
                         log.warning("cloud speech-to-text failed, using the local model: %s", str(exc)[:160])
                 if not text:
-                    text = self._transcribe(stt, pcm)
+                    text = self._transcribe(stt, pcm, initial_prompt=_COMMAND_PROMPT if self.capturing else "")
                 self.utterances += 1
                 if training is not None:
                     training(pcm, text)  # a training run is reading: nothing wakes, nothing is corrected
@@ -772,6 +831,22 @@ class WakeListener:
                 woke, command = match_wake(text, self.aliases, 0.0 if self.capturing else hint, self.wake_names)
                 if not woke and not self.capturing and time.monotonic() - self._last_fire > COOLDOWN_S:
                     woke, command = self._by_sound(stt, pcm)
+                if (
+                    not self.capturing
+                    and woke
+                    and command
+                    and self.request_stt is not None
+                    and len(pcm) >= SAMPLE_RATE
+                ):
+                    # One-breath "Dracula, <command>": upgrade local transcript with cloud STT for accuracy.
+                    try:
+                        refined = apply_corrections(self.request_stt(pcm), self.corrections)
+                        if refined:
+                            ref_woke, ref_cmd = match_wake(refined, self.aliases, hint, self.wake_names)
+                            if ref_woke and ref_cmd:
+                                text, command = refined, ref_cmd
+                    except Exception:
+                        pass
                 if DEBUG_HEARD and (woke or len(text.split()) <= 6):
                     log.info("debug utterance: score %.2f heard %r -> %s", hint, text[:80], woke)
                 short = 0 < len(text.split()) <= 2 and len(text.strip(" .,!?")) >= 4
@@ -899,9 +974,9 @@ class WakeListener:
                     if self._training is not None:
                         segmenter.END_FRAMES, segmenter.MAX_FRAMES = 16, 190
                     elif self.capturing:
-                        segmenter.END_FRAMES, segmenter.MAX_FRAMES = 8, 120  # utterances are gathered, so cut normally
+                        segmenter.END_FRAMES, segmenter.MAX_FRAMES = 6, 120  # act faster after user stops talking
                     else:
-                        segmenter.END_FRAMES, segmenter.MAX_FRAMES = 7, 75
+                        segmenter.END_FRAMES, segmenter.MAX_FRAMES = 6, 75
                     utterance = segmenter.feed(samples, rms_raw)
                     if segmenter.active:
                         utt_peak = max(utt_peak, score)
@@ -911,7 +986,8 @@ class WakeListener:
                             partial = segmenter.partial()
                             if partial is not None:
                                 self._queue("early", partial, utt_peak)
-                        if self.capturing and frames - partial_at >= PARTIAL_EVERY_FRAMES:
+                        if (self.capturing and self.request_stt is None and self._utterances.qsize() == 0
+                                and frames - partial_at >= PARTIAL_EVERY_FRAMES):
                             partial_at = frames
                             partial = segmenter.partial()
                             if partial is not None:

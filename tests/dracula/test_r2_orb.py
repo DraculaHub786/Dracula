@@ -793,5 +793,36 @@ def test_orb_host_continuous_spring_animation_and_reduced_motion() -> None:
     assert len(win_rm.frames) == count_before
 
 
+def test_voice_prepare_audio_and_auto_stt_routing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Click pops do not crush quiet speech, VAD allows short fricatives, and 'auto' resolves ready keys."""
+    import numpy as np
+
+    from dracula import secrets, speech
+    from dracula.config import DEFAULT_SETTINGS
+    from dracula.core.vad import VoiceActivityDetector
+    from dracula.wake import _prepare_audio
+
+    assert DEFAULT_SETTINGS["voice"]["stt_engine"] == "auto"
+    assert DEFAULT_SETTINGS["voice"]["listen_pause_s"] == 1.0
+
+    # 1 second of quiet speech + DC offset + single huge 25000 sample click spike.
+    t = np.linspace(0, 1.0, 16000, endpoint=False)
+    pcm = (np.sin(2 * np.pi * 220 * t) * 400.0 + 300.0).astype(np.int16)
+    pcm[100] = 25000
+    prepped = _prepare_audio(pcm)
+    assert abs(float(np.median(np.abs(prepped)))) > 0.20, "click spike crushed quiet speech"
+
+    vad = VoiceActivityDetector(energy_threshold=35.0)
+    assert vad.min_speech_ms == 120.0
+    fricative = (np.sin(2 * np.pi * 4500 * np.linspace(0, 0.16, 2560)) * 250.0).astype(np.int16)
+    assert vad.is_speech(fricative) is True
+
+    monkeypatch.setattr(secrets, "has_key", lambda eid: eid == "gemini")
+    assert speech.resolve_stt_engine("auto", {"privacy_mode": "cloud"}) == "gemini"
+    assert speech.resolve_stt_engine("auto", {"privacy_mode": "local"}) == "local"
+    assert speech.resolve_stt_engine("local", {"privacy_mode": "cloud"}) == "local"
+
+
+
 
 
