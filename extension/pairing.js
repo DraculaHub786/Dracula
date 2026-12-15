@@ -19,9 +19,11 @@ function readPairingNonce() {
 function sendPairingNonce() {
   const nonce = readPairingNonce();
   if (!nonce) return false;
-  const loopback = 'http://127.0.0.1:47821/pair/';
-  const local = 'http://localhost:47821/pair/';
-  if (!location.href.startsWith(loopback) && !location.href.startsWith(local)) return false;
+  const hostOk = location.protocol === 'http:'
+    && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+  const portNum = Number(location.port || '0');
+  if (!hostOk || portNum < 47821 || portNum > 47846) return false;
+  if (!/^\/pair\/[A-Za-z0-9_-]{16,}$/.test(location.pathname)) return false;
   if (!chrome.runtime || !chrome.runtime.sendMessage) return false;
   chrome.runtime.sendMessage({ type: 'dracula-pair', nonce });
   return true;

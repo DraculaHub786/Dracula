@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { Check, ChevronRight, KeyRound } from 'lucide-react';
 import type { PrivacyMode, ThemeId } from './protocol';
 import { BrowserStep } from './BrowserStep';
@@ -110,14 +110,13 @@ function PrivacyStep({ onNext }: { onNext: () => void }) {
 function ProviderStep({ onNext }: { onNext: () => void }) {
   const providers = useHud((s) => s.providers);
   const anyReady = providers.some((p) => p.state === 'ok');
-  const [key, setKey] = useState('');
+  const [keys, setKeys] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const saveKey = (providerId: string, value: string) => {
     if (send({ type: 'secret.set', provider: providerId, value })) {
       setSavingId(providerId);
-      setKey('');
+      setKeys((prev) => ({ ...prev, [providerId]: '' }));
       setTimeout(() => setSavingId(null), 2000);
     }
   };
@@ -135,30 +134,33 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
       <div className="ob-provider-section">
         <h3 className="ob-section-label">Cloud providers</h3>
         <div className="ob-provider-list">
-          {cloudProviders.map((p) => (
-            <div key={p.id} className={`ob-provider${p.state === 'ok' ? ' is-ready' : ''}`}>
-              <div className="ob-provider__head">
-                <span className="ob-provider__name">{p.label}</span>
-                {p.state === 'ok' ? (
-                  <span className="ob-provider__status ob-provider__status--ok"><Check size={14} /> Ready</span>
-                ) : p.state === 'testing' ? (
-                  <span className="ob-provider__status ob-provider__status--testing">Testing...</span>
-                ) : null}
+          {cloudProviders.map((p) => {
+            const draft = keys[p.id] ?? '';
+            return (
+              <div key={p.id} className={`ob-provider${p.state === 'ok' ? ' is-ready' : ''}`}>
+                <div className="ob-provider__head">
+                  <span className="ob-provider__name">{p.label}</span>
+                  {p.state === 'ok' ? (
+                    <span className="ob-provider__status ob-provider__status--ok"><Check size={14} /> Ready</span>
+                  ) : p.state === 'testing' ? (
+                    <span className="ob-provider__status ob-provider__status--testing">Testing...</span>
+                  ) : null}
+                </div>
+                {p.state !== 'ok' && (
+                  <form className="ob-key-form" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) saveKey(p.id, draft.trim()); }}>
+                    <input type="password" autoComplete="off" spellCheck={false}
+                      placeholder={`Paste ${p.label} API key`} value={savingId === p.id ? '' : draft}
+                      onChange={(e) => setKeys((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                      onFocus={() => setSavingId(null)} />
+                    <button className="btn btn--primary" type="submit" disabled={!draft.trim() || savingId === p.id}>
+                      <KeyRound size={14} /> {savingId === p.id ? 'Saved!' : 'Save'}
+                    </button>
+                  </form>
+                )}
+                {p.key_help && p.state !== 'ok' && <p className="ob-key-hint">{p.key_help}</p>}
               </div>
-              {p.state !== 'ok' && (
-                <form className="ob-key-form" onSubmit={(e) => { e.preventDefault(); if (key.trim()) saveKey(p.id, key.trim()); }}>
-                  <input ref={inputRef} type="password" autoComplete="off" spellCheck={false}
-                    placeholder={`Paste ${p.label} API key`} value={savingId === p.id ? '' : key}
-                    onChange={(e) => setKey(e.target.value)}
-                    onFocus={() => setSavingId(null)} />
-                  <button className="btn btn--primary" type="submit" disabled={!key.trim() || savingId === p.id}>
-                    <KeyRound size={14} /> {savingId === p.id ? 'Saved!' : 'Save'}
-                  </button>
-                </form>
-              )}
-              {p.key_help && p.state !== 'ok' && <p className="ob-key-hint">{p.key_help}</p>}
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -168,22 +170,26 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
           <div className="ob-provider-list">
             {localProviders.map((p) => (
               <div key={p.id} className={`ob-provider${p.state === 'ok' ? ' is-ready' : ''}`}>
-                <span className="ob-provider__name">{p.label}</span>
-                {p.state === 'ok' ? (
-                  <span className="ob-provider__status ob-provider__status--ok"><Check size={14} /> Connected</span>
-                ) : (
-                  <span className="ob-provider__status">Not running</span>
-                )}
+                <div className="ob-provider__head">
+                  <span className="ob-provider__name">{p.label}</span>
+                  {p.state === 'ok' ? (
+                    <span className="ob-provider__status ob-provider__status--ok"><Check size={14} /> Connected</span>
+                  ) : (
+                    <span className="ob-provider__status">Not running</span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      <button className="ob-cta" onClick={onNext} disabled={!anyReady}>
-        {anyReady ? <>Continue <ChevronRight size={18} /></> : 'Waiting for a provider...'}
-      </button>
-      <button className="ob-skip" onClick={onNext}>Skip for now</button>
+      <div className="ob-actions">
+        <button className="ob-cta" onClick={onNext} disabled={!anyReady}>
+          {anyReady ? <>Continue <ChevronRight size={18} /></> : 'Waiting for a provider...'}
+        </button>
+        <button className="ob-skip" onClick={onNext}>Skip for now</button>
+      </div>
     </div>
   );
 }

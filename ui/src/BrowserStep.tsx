@@ -199,10 +199,12 @@ export function BrowserStep({ onNext }: { onNext: () => void }) {
       <Verify browser={browser} />
       <SitePermission browser={browser} />
       <ActionFeedback />
-      <button className="ob-cta" onClick={onNext}>
-        Continue <ChevronRight size={18} />
-      </button>
-      <button className="ob-skip" onClick={onNext}>Skip for now</button>
+      <div className="ob-actions">
+        <button className="ob-cta" onClick={onNext}>
+          Continue <ChevronRight size={18} />
+        </button>
+        <button className="ob-skip" onClick={onNext}>Skip for now</button>
+      </div>
     </div>
   );
 }

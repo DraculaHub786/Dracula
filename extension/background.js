@@ -94,9 +94,11 @@ async function hasPermission(url) {
 function isPairingPage(url) {
   try {
     const parsed = new URL(url);
+    const portNum = Number(parsed.port || '0');
     return parsed.protocol === 'http:'
       && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
-      && parsed.port === '47821'
+      && portNum >= 47821
+      && portNum <= 47846
       && /^\/pair\/[A-Za-z0-9_-]{16,}$/.test(parsed.pathname);
   } catch {
     return false;

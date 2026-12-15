@@ -339,9 +339,11 @@ class Hub:
 
     def __init__(self, token: str, store: Store | None = None, router: Router | None = None,
                  window_control: Callable[[str], None] | None = None,
-                 faults: selfheal.FaultLog | None = None) -> None:
+                 faults: selfheal.FaultLog | None = None,
+                 port: int = PORT) -> None:
         ensure_dirs()
         self.token = token
+        self.port = int(port)
         self.store = store or Store(DB_PATH)
         self.router = router or Router(
             self.store.get_settings, bench_store=lambda patch: self.store.kv("model_bench", patch))
@@ -380,7 +382,7 @@ class Hub:
         # in, and is the only thing a nonce can ever be redeemed against.
         from .core.browser.pairing import Coordinator, PairingStore
         self.pairing = Coordinator(
-            PairingStore(DATA_DIR / "pairings.json"), port=PORT)
+            PairingStore(DATA_DIR / "pairings.json"), port=self.port)
         self.pairing_profile: str | None = None
         # T5.5: what onboarding can honestly show. `extension_connected` mirrors the bridge's
         # live port and `extension_version` is whatever the extension last said in `hello`.
@@ -1390,6 +1392,9 @@ class Hub:
 
 
 def create_app(hub: Hub, port: int = PORT) -> FastAPI:
+    hub.port = int(port)
+    hub.pairing._port = int(port)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         await hub.start()

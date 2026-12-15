@@ -483,3 +483,38 @@ def test_the_host_name_agrees_with_the_worker_and_the_registration() -> None:
     assert f"HOST_NAME = '{register.HOST_NAME}'" in background
     assert native_host.host_name() == register.HOST_NAME
     assert register.HOST_NAME == "com.dracula.host"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .cmd native host wrapper test")
+def test_windows_cmd_wrapper_relays_clean_binary_native_frames(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On Windows Chrome ignores JSON `args`, so the `.cmd` wrapper must launch `native_host` cleanly."""
+    import subprocess
+
+    from dracula import config
+    from dracula.core.browser import bridge, register
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    manifest_file = register.write_manifest()
+    meta = json.loads(manifest_file.read_text(encoding="utf-8"))
+    cmd_path = Path(meta["path"])
+    assert cmd_path.suffix.lower() == ".cmd" and cmd_path.is_file()
+
+    env = {**os.environ, "DRACULA_DATA_DIR": str(tmp_path)}
+    frame = bridge.encode_frame({"type": "hello", "version": "0.1.0"})
+    proc = subprocess.run(
+        [str(cmd_path), f"chrome-extension://{register.EXTENSION_ID}/"],
+        input=frame,
+        capture_output=True,
+        timeout=15,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
+    assert len(proc.stdout) >= 4
+    length = int.from_bytes(proc.stdout[:4], "little")
+    payload = json.loads(proc.stdout[4 : 4 + length].decode("utf-8"))
+    assert payload.get("reason") == "core_not_running"
+    assert len(proc.stdout) == 4 + length

@@ -79,3 +79,24 @@ async def test_the_core_serves_the_page_and_redeems_the_bridge_message(tmp_path:
 
     await hub._on_extension_message({"type": "pair", "nonce": pending.nonce})
     assert len(hub.pairing._store.mapping()) == 1, "a nonce must not be redeemable twice"
+
+
+def test_pairing_uses_dynamic_core_port_not_hardcoded_default(tmp_path: Path) -> None:
+    """When core shifts off 47821, Hub + pairing + extension URL checks use the bound port."""
+    from dracula.gateway import Hub, create_app
+    from dracula.store import Store
+
+    store = Store(tmp_path / "dracula.db")
+    hub = Hub("t" * 32, store=store, port=47823)
+    try:
+        assert hub.pairing.url_for(hub.pairing._store.mint(profile="Default")).startswith("http://127.0.0.1:47823/pair/")
+        hub2 = Hub("t" * 32, store=store)
+        create_app(hub2, port=47825)
+        assert hub2.pairing.url_for(hub2.pairing._store.mint(profile="Default")).startswith("http://127.0.0.1:47825/pair/")
+    finally:
+        store.close()
+
+    root = Path(__file__).resolve().parents[2]
+    worker = (root / "extension" / "background.js").read_text(encoding="utf-8")
+    script = (root / "extension" / "pairing.js").read_text(encoding="utf-8")
+    assert "47846" in worker and "47846" in script

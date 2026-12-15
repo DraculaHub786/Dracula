@@ -680,18 +680,20 @@ input:disabled { opacity: 0.5; }
 .run-center pre { overflow: auto; max-height: 24rem; white-space: pre-wrap; }
 
 /* ── Onboarding ───────────────────────────────────────────────────────────── */
-.ob-root { position: fixed; inset: 0; z-index: 9000; display: flex; justify-content: center; overflow-y: auto; }
+.ob-root { position: fixed; inset: 0; z-index: 9000; display: flex; flex-direction: column; align-items: center;
+  overflow-y: auto; scrollbar-gutter: stable; }
 .ob-backdrop { position: fixed; inset: 0; background: var(--void); }
-.ob-container { position: relative; width: 100%; max-width: 560px; padding: var(--s6) var(--s5); margin: auto;
+.ob-container { position: relative; width: 100%; max-width: 560px; min-height: 100%;
+  padding: var(--s5) var(--s5) var(--s4); margin: 0 auto;
   display: flex; flex-direction: column; align-items: center; }
 
-.ob-dots { display: flex; gap: var(--s2); justify-content: center; margin-bottom: var(--s5); }
+.ob-dots { display: flex; gap: var(--s2); justify-content: center; margin-bottom: var(--s5); flex-shrink: 0; }
 .ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); transition: background var(--base) var(--ease-out); }
 .ob-dot.is-active { background: var(--ion); box-shadow: var(--glow); }
 .ob-dot.is-done { background: var(--ion-deep); }
 
-.ob-step { text-align: center; animation: ob-fade-in var(--slow) var(--ease-out) both; }
-.ob-step--slide { animation-name: ob-slide-up; }
+.ob-step { width: 100%; margin: auto 0; text-align: center; animation: ob-fade-in var(--slow) var(--ease-out) both; }
+.ob-step--slide { animation-name: ob-fade-in; }
 @keyframes ob-fade-in { from { opacity: 0; } }
 @keyframes ob-slide-up { from { opacity: 0; transform: translateY(24px); } }
 
@@ -723,6 +725,10 @@ input:disabled { opacity: 0.5; }
 .ob-skip { background: none; border: none; color: var(--text-faint); font: 400 0.82rem/1 var(--font-prose);
   cursor: pointer; margin-top: var(--s3); text-decoration: underline; text-underline-offset: 3px; }
 .ob-skip:hover { color: var(--text-dim); }
+.ob-actions { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+  gap: var(--s4); flex-wrap: wrap; padding: var(--s4) 0; margin-top: var(--s4);
+  background: var(--void); border-top: 1px solid var(--line); }
+.ob-actions .ob-skip { margin-top: 0; }
 
 .ob-cards { display: flex; gap: var(--s3); justify-content: center; flex-wrap: wrap; margin-bottom: var(--s5); }
 .ob-card { position: relative; flex: 1; min-width: 140px; max-width: 180px; padding: var(--s4) var(--s3);

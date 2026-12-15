@@ -516,7 +516,7 @@ def _run_core(args: argparse.Namespace) -> None:
         get_status_line=lambda: hub.background_status()[0],
     )
 
-    hub = Hub(token, window_control=None if args.no_window else window_control)
+    hub = Hub(token, window_control=None if args.no_window else window_control, port=active_port)
     crash.install_hooks("core", fault_log=hub.faults, on_shutdown=lambda: setattr(server, "should_exit", True))
     if safe_mode:
         hub.degraded_modes = sorted({*hub.degraded_modes, "safe_mode"})

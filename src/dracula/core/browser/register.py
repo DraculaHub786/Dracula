@@ -71,17 +71,27 @@ def manifest_path() -> Path:
     return base / "google-chrome" / "NativeMessagingHosts" / f"{HOST_NAME}.json"
 
 
+def wrapper_path() -> Path:
+    """Windows batch launcher for Chrome native messaging (Chrome on Windows ignores manifest `args`)."""
+    return manifest_path().with_suffix(".cmd")
+
+
+def wrapper_contents() -> str:
+    """Batch contents delegating stdio and extension origin arg directly to `native_host`."""
+    return f'@echo off\r\n"{interpreter()}" -m {ENTRY_MODULE} %*\r\n'
+
+
 def manifest(extension_ids: list[str] | None = None) -> dict[str, Any]:
     """The manifest Chrome reads. `allowed_origins` is the only thing that authorises a caller."""
     ids = extension_ids or [EXTENSION_ID]
+    host_path = str(wrapper_path()) if os.name == "nt" else interpreter()
     return {
         "name": HOST_NAME,
         "description": "Dracula's bridge between the browser extension and the core",
-        "path": interpreter(),
+        "path": host_path,
         "type": "stdio",
         "allowed_origins": [f"chrome-extension://{ext}/" for ext in ids],
-        # Chrome launches `path` with these arguments. Written as an argv list rather than a shell
-        # string: Chrome does not invoke a shell, so a space in a path must not be quoted by hand.
+        # Chrome on Linux/macOS launches `path` with these arguments; Windows runs the `.cmd` wrapper.
         "args": _chrome_args(),
     }
 
@@ -92,19 +102,12 @@ def _chrome_args() -> list[str]:
 
 
 def write_manifest(extension_ids: list[str] | None = None) -> Path:
-    """Write the manifest and return its path. On Windows the name carries `.json` only on disk.
-
-    Chrome's Windows lookup wants the registry value to point at a file whose *name* is
-    `<host>.json`; the Linux lookup wants exactly `<host>.json` in the directory. Both are satisfied
-    by the same filename, so this function has no per-OS naming branch - one less thing to get
-    wrong.
-    """
+    """Write the manifest (and Windows `.cmd` host wrapper) and return the manifest path."""
     path = manifest_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    # `path` and `args` are the same on both platforms; that they are *read* differently (a registry
-    # value on Windows, the file's own directory on Linux) is `_register_windows`/`_register_linux`'s
-    # business, not the manifest's. An earlier draft branched here on both, which made two copies of
-    # one fact and would have hidden a difference rather than expressing it.
+    if os.name == "nt":
+        with wrapper_path().open("w", encoding="utf-8", newline="") as handle:
+            handle.write(wrapper_contents())
     path.write_text(json.dumps(manifest(extension_ids), indent=2) + "\n", encoding="utf-8")
     return path
 
@@ -164,7 +167,9 @@ def unregister() -> None:
 
 def _manifest_candidates() -> list[Path]:
     paths = [manifest_path()]
-    if os.name != "nt":
+    if os.name == "nt":
+        paths.append(wrapper_path())
+    else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
         paths.append(base / "chromium" / "NativeMessagingHosts" / f"{HOST_NAME}.json")
     return paths
