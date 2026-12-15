@@ -52,7 +52,7 @@ function TitleBar() {
             <i aria-hidden="true" />{wake.silent ? 'Mic silent' : wake.state === 'listening' ? `Say "${name.replace(/\./g, '')}"` : wake.state === 'error' ? 'Mic error' : 'Wake starting'}
           </button>
         )}
-        <span className="chip-s chip-s--quiet" title="Kill switch: cancels every run and denies pending approvals">Stop · {killKey}</span>
+        <button className="chip-s chip-s--btn chip-s--quiet" onClick={() => send({ type: 'run.cancel' })} aria-label={`Kill switch (${killKey})`} title={`Kill switch (${killKey}): stops speech, aborts voice, cancels every run and denies pending approvals`}>Stop · {killKey}</button>
       </div>
       <span className="titlebar__spacer pywebview-drag-region" />
       {hasWindow && (

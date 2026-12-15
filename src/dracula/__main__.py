@@ -183,6 +183,22 @@ def _run_supervisor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _allow_foreground_on_windows() -> None:
+    """Permit sibling Dracula processes (such as `shell`) to raise their window when core handles a hotkey."""
+    if sys.platform != "win32":
+        return
+    with contextlib.suppress(Exception):
+        import ctypes
+
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
+
+
+def _write_summon_flag(data_dir: Any) -> None:
+    with contextlib.suppress(OSError):
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "summon_shell.flag").write_text("1", encoding="utf-8")
+
+
 def _bring_window_forward(window_ref: dict[str, Any]) -> None:
     win = window_ref.get("win")
     if not win:
@@ -410,9 +426,12 @@ def _run_shell(*, background: bool = False) -> int:
     outgoing: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
     stop_ws = threading.Event()
 
+    def _current_info() -> dict[str, Any]:
+        return _read_live_control_info() or info
+
     def _trigger_shutdown() -> None:
         stop_ws.set()
-        _post_control_info(info, "shutdown")
+        _post_control_info(_current_info(), "shutdown")
 
     closing, _hide_window, quit_app = _make_window_lifecycle(
         window_ref,
@@ -424,7 +443,13 @@ def _run_shell(*, background: bool = False) -> int:
 
     def _open_from_tray() -> None:
         _bring_window_forward(window_ref)
-        _post_control_info(info, "summon")
+        _post_control_info(_current_info(), "summon")
+
+    def _kill_from_hotkey() -> None:
+        from . import speech
+
+        speech.stop()
+        _post_control_info(_current_info(), "kill")
 
     def _quit_from_tray() -> None:
         quit_app()
@@ -450,13 +475,23 @@ def _run_shell(*, background: bool = False) -> int:
         daemon=True,
     ).start()
 
+    mac_hotkeys = HotkeyThread(_open_from_tray, _kill_from_hotkey) if sys.platform == "darwin" else None
     hidden = background and bg_state["icon"] is not None
     try:
-        run_window(url, window_ref, title="Dracula", hidden=hidden, on_closing=closing)
+        run_window(
+            url,
+            window_ref,
+            title="Dracula",
+            hidden=hidden,
+            on_closing=closing,
+            on_start=(mac_hotkeys.start if mac_hotkeys is not None else None),
+        )
     except Exception as exc:
         logging.getLogger("dracula.shell").warning("HUD window backend unavailable: %s", exc)
         return EXIT_UNAVAILABLE
     finally:
+        if mac_hotkeys is not None:
+            mac_hotkeys.stop()
         stop_ws.set()
         if bg_state["icon"] is not None:
             bg_state["icon"].stop()
@@ -548,6 +583,8 @@ def _run_core(args: argparse.Namespace) -> None:
         if orb_host is not None:
             orb_host.appear()
 
+    shell_managed = os.environ.get("DRACULA_SHELL_MANAGED") == "1"
+
     def summon_from_gateway() -> None:
         """The assistant was summoned by the wake word or by push-to-talk.
 
@@ -559,21 +596,33 @@ def _run_core(args: argparse.Namespace) -> None:
         lives in `summon_actions`, so a test can assert both halves run rather than only that each
         half works in isolation.
         """
+        _allow_foreground_on_windows()
+        if shell_managed:
+            _write_summon_flag(DATA_DIR)
         summon_actions(bring_forward=bring_forward, show_orb=show_orb)()
         if args.no_window:
             hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="wake")))
 
     def summon() -> None:
-        summon_from_gateway()
+        log.info("summon triggered (hotkey)")
+        _allow_foreground_on_windows()
+        if shell_managed:
+            _write_summon_flag(DATA_DIR)
+        summon_actions(bring_forward=bring_forward, show_orb=show_orb)()
         hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="hotkey")))
 
     def kill() -> None:
-        hub.call_soon(lambda: hub.orchestrator.cancel("Stopped by kill switch."))
+        from . import speech
+
+        log.info("kill switch triggered (hotkey)")
+        speech.stop()
+        hub.call_soon(lambda: hub.trigger_kill("Stopped by kill switch."))
 
     # The wake word and push-to-talk both summon through the gateway; that path shows the orb too.
     hub.summon = summon_from_gateway
-    hotkeys = HotkeyThread(summon, kill)
-    hotkeys.start()
+    hotkeys = None if (sys.platform == "darwin" and args.no_window and shell_managed) else HotkeyThread(summon, kill)
+    if hotkeys is not None:
+        hotkeys.start()
     if not args.no_window and tray.AVAILABLE:
         stored = hub.store.get_settings()
         name = (stored.get("assistant_name") or "Dracula").replace(".", "")
@@ -625,7 +674,8 @@ def _run_core(args: argparse.Namespace) -> None:
     finally:
         if background["icon"] is not None:
             background["icon"].stop()
-        hotkeys.stop()
+        if hotkeys is not None:
+            hotkeys.stop()
         _remove_control_file()
         lock.release()
         server.should_exit = True

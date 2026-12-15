@@ -672,6 +672,19 @@ class WakeListener:
             self._ptt_frames = []
         self._deliver(0.0, "", "ended")
 
+    def cancel_capture(self) -> None:
+        """Abort any active PTT recording or wake capture window immediately (kill switch)."""
+        speech.stop()
+        with self._fire_lock:
+            was_active = self._ptt_active or self._capture_until > 0.0 or bool(self._capture_parts)
+            self._ptt_active = False
+            self._ptt_frames = []
+            self._capture_until = 0.0
+            self._capture_parts = []
+            self._capture_closing = False
+        if was_active:
+            self._deliver(0.0, "", "ended")
+
     def _fire_early(self, score: float, source: str) -> bool:
         """The name was just heard. Stop speech (barge-in), wake at once and open capture."""
         self.trigger_barge_in()

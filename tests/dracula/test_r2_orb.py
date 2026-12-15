@@ -937,6 +937,110 @@ async def test_router_rate_limit_retries_after_side_effects_and_nat64_public_ip(
         store.close()
 
 
+def test_wake_cancel_capture_aborts_ptt_and_capture_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Kill switch capture abort stops speech and clears PTT/wake capture without transcribing."""
+    from dracula import speech
+    from dracula import wake as wake_mod
+
+    stopped: list[bool] = []
+    monkeypatch.setattr(speech, "stop", lambda: stopped.append(True))
+    stages: list[str] = []
+    listener = wake_mod.WakeListener(lambda _s, _t, st: stages.append(st))
+    listener._ptt_active = True
+    listener._ptt_frames = [b"chunk"]
+    listener._capture_until = 999999.0
+    listener._capture_parts = [b"speech"]
+    listener._capture_closing = True
+
+    listener.cancel_capture()
+
+    assert stopped == [True]
+    assert listener._ptt_active is False
+    assert listener._ptt_frames == []
+    assert listener._capture_until == 0.0
+    assert listener._capture_parts == []
+    assert listener._capture_closing is False
+    assert stages == ["ended"]
+
+
+def test_trigger_kill_stops_speech_aborts_external_voice_and_notifies_when_idle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """/api/control/kill and WS run.cancel stop speech, send kill to `/ws/voice`, and broadcast notice."""
+    from fastapi.testclient import TestClient
+
+    from dracula import speech
+    from dracula.gateway import Hub, create_app
+    from dracula.store import Store
+
+    stopped: list[bool] = []
+    monkeypatch.setattr(speech, "stop", lambda: stopped.append(True))
+
+    store = Store(tmp_path / "dracula.db")
+    tok = "k" * 32
+    hub = Hub(tok, store=store)
+    try:
+        with TestClient(create_app(hub, port=47834), base_url="http://127.0.0.1:47834") as client:
+            with client.websocket_connect(
+                "/ws/voice",
+                headers={"origin": "http://127.0.0.1:47834", "host": "127.0.0.1:47834"},
+            ) as voice_ws, client.websocket_connect(
+                "/ws",
+                headers={"origin": "http://127.0.0.1:47834", "host": "127.0.0.1:47834"},
+            ) as hud_ws:
+                voice_ws.send_json({"type": "hello", "token": tok})
+                assert voice_ws.receive_json()["type"] == "settings"
+                hud_ws.send_json({"type": "hello", "token": tok})
+                assert hud_ws.receive_json()["type"] == "ready"
+
+                resp = client.post(
+                    "/api/control/kill",
+                    headers={"Authorization": f"Bearer {tok}", "Host": "127.0.0.1:47834"},
+                )
+                assert resp.status_code == 200
+                assert resp.json()["ok"] is True
+                assert stopped
+                assert voice_ws.receive_json() == {"type": "kill"}
+
+                seen = [hud_ws.receive_json() for _ in range(3)]
+                assert any(m.get("type") == "speech.level" and m.get("level") == 0.0 for m in seen)
+                assert any(m.get("type") == "voice.session" and m.get("state") == "ended" for m in seen)
+                assert any(m.get("type") == "notice" and "kill switch" in m.get("message", "").lower() for m in seen)
+
+                hud_ws.send_json({"type": "run.cancel"})
+                assert voice_ws.receive_json() == {"type": "kill"}
+                seen2 = [hud_ws.receive_json() for _ in range(3)]
+                assert any(m.get("type") == "notice" and "kill switch" in m.get("message", "").lower() for m in seen2)
+    finally:
+        store.close()
+
+
+def test_supervisor_summon_flag_clears_background_flag_on_stopped_shell(tmp_path: Path) -> None:
+    """Writing summon_shell.flag strips --background when waking a stopped shell child."""
+    from dracula.supervisor import ChildSpec, Supervisor
+
+    specs = [
+        ChildSpec(name="core", argv=["python", "-c", "pass"], critical=True),
+        ChildSpec(name="shell", argv=["python", "-c", "pass", "--background"], exit_policy="on-failure"),
+    ]
+    sup = Supervisor(specs, data_dir=tmp_path)
+    sup._children["core"].proc = None
+    sup._children["shell"].status = "stopped"
+    sup._children["shell"].next_start_at = float("inf")
+    # Prevent actual spawning during step() by removing next_start_at check side effects on core:
+    sup._children["core"].status = "unavailable"
+
+    (tmp_path / "summon_shell.flag").write_text("1", encoding="utf-8")
+    # Mark shell unavailable only after flag processing? No, inspect argv right after step by avoiding spawn:
+    sup._spawn_child = lambda rt: setattr(rt, "status", "spawned")  # type: ignore[method-assign]
+    sup.step()
+
+    assert "--background" not in sup._children["shell"].spec.argv
+    assert sup._children["shell"].status == "spawned"
+
+
+
 
 
 

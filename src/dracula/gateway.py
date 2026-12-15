@@ -708,7 +708,7 @@ class Hub:
                     self.voice_clients.discard(ws)
 
     async def _send_voice_cmd(self, payload: dict[str, Any]) -> bool:
-        """Send a control command (`ptt.start`, `ptt.stop`, `wake.calibrate`) to connected voice workers."""
+        """Send a control command (`ptt.start`, `ptt.stop`, `kill`, `wake.calibrate`) to connected voice workers."""
         if not self.voice_clients:
             return False
         data = json.dumps(payload, default=str, ensure_ascii=False)
@@ -720,6 +720,23 @@ class Hub:
             except (WebSocketDisconnect, RuntimeError, OSError):
                 self.voice_clients.discard(ws)
         return sent
+
+    async def trigger_kill(self, reason: str = "Stopped by kill switch.") -> bool:
+        """Stop speech playback, abort voice capture, cancel active runs, and reset orb/HUD state."""
+        speech.stop()
+        self._speak_reply = False
+        with suppress(Exception):
+            self.wake.cancel_capture()
+        if self.voice_clients:
+            await self._send_voice_cmd({"type": "kill"})
+        cancelled = await self.orchestrator.cancel(reason)
+        await self.broadcast(msg("speech.level", level=0.0))
+        await self.broadcast(msg("voice.session", state="ended", text=""))
+        if not cancelled:
+            if self.orchestrator.state != "idle":
+                await self.orchestrator._set_state("idle")
+            await self.broadcast(msg("notice", level="warn", message=reason))
+        return cancelled
 
     def call_soon(self, coro_fn: Callable[[], Any]) -> None:
         """Schedule a coroutine (or run a synchronous callback safely) from another thread."""
@@ -1293,7 +1310,7 @@ class Hub:
                 self._user_messages += 1
                 await orch.submit(m.text.strip())
             case protocol.RunCancel():
-                await orch.cancel()
+                await self.trigger_kill("Stopped by kill switch.")
             case protocol.ApprovalRespond():
                 if not orch.resolve_approval(m.approval_id, m.decision, m.remember):
                     await ws.send_text(json.dumps(msg("error", message="That approval has already been resolved.",
@@ -1490,7 +1507,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                 hub.wake.end_ptt()
             return JSONResponse({"ok": True, "action": action})
         if action == "kill":
-            cancelled = await hub.orchestrator.cancel("Stopped by kill switch.")
+            cancelled = await hub.trigger_kill("Stopped by kill switch.")
             return JSONResponse({"ok": True, "action": action, "cancelled": cancelled})
         if action == "summon":
             sup_root = Path(hub.store._path).parent if getattr(hub.store, "_path", None) else DATA_DIR

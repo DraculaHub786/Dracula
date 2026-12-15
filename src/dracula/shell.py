@@ -79,6 +79,20 @@ def _force_foreground_windows() -> bool:
     try:
         win32gui.SetForegroundWindow(hwnd)
     except win32gui.error:
+        fg = win32gui.GetForegroundWindow()
+        fg_tid = win32process.GetWindowThreadProcessId(fg)[0] if fg else 0
+        cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(ctypes.windll.user32.AttachThreadInput(fg_tid, cur_tid, True))
+            try:
+                win32gui.BringWindowToTop(hwnd)
+                win32gui.SetForegroundWindow(hwnd)
+            except win32gui.error:
+                return False
+            finally:
+                if attached:
+                    ctypes.windll.user32.AttachThreadInput(fg_tid, cur_tid, False)
+            return True
         return False
     return True
 

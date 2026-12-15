@@ -218,6 +218,11 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
         if kind == "ptt.stop":
             wake.end_ptt()
             return
+        if kind in ("ptt.cancel", "kill"):
+            wake.cancel_capture()
+            speech.stop()
+            outbound.put({"type": "voice.session", "state": "ended", "text": ""})
+            return
         if kind == "wake.calibrate":
             custom = str(last_settings.get("assistant_name") or "")
             wake_names = _names.WakeNames.from_setting(custom)

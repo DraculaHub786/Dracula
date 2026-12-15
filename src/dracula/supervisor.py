@@ -388,6 +388,7 @@ class Supervisor:
                 summon_flag.unlink()
             shell_rt = self._children.get("shell")
             if shell_rt is not None and not self.safe_mode and shell_rt.status == "stopped":
+                shell_rt.spec.argv = [arg for arg in shell_rt.spec.argv if arg != "--background"]
                 shell_rt.attempt = 0
                 shell_rt.next_start_at = now
 
