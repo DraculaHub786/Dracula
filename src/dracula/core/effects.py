@@ -100,7 +100,15 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
         ),
         "system_change",
     ),
-    (r"\b(type|write|enter|fill|dictate|likho|likh\s*do|likh|likhen|likhiye|liha)\b", "type"),
+    (
+        (
+            r"\b(type|write|enter|fill|dictate|execute|"
+            r"run\s+(?:the\s+|a\s+)?(?:commands?|comands?)|"
+            r"perform\s+(?:the\s+|a\s+)?(?:commands?|comands?|network\s+scan|scan)|"
+            r"likho|likh\s*do|likh|likhen|likhiye|liha)\b"
+        ),
+        "type",
+    ),
     (r"(लिखो|लिखें|लिखिए|लिख\s*दो|टाइप|लिहा|टाइप\s*करा)", "type"),
     (r"\b(click|press|tap)\b", "click"),
     (r"(क्लिक|दबाओ|दाबा|क्लिक\s*करा)", "click"),

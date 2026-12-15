@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from typing import Any
@@ -17,38 +18,81 @@ _nvml_handle: Any = None
 _nvml_failed = False
 _last_net: tuple[float, int, int] | None = None
 _top_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
-_TOP_EVERY_S = 3.0
+_top_refreshing = False
+_TOP_EVERY_S = 10.0
 _cpu_count = psutil.cpu_count() or 1
 
 
-def _top_processes() -> list[dict[str, Any]]:
-    """Heaviest applications, grouped by executable name. Refreshed every few seconds (it walks all processes)."""
-    global _top_cache
-    now = time.monotonic()
-    if now - _top_cache[0] < _TOP_EVERY_S:
-        return _top_cache[1]
+def _collect_top_processes() -> list[dict[str, Any]]:
     groups: dict[str, list[float]] = {}
-    try:
-        procs = list(psutil.process_iter(["name", "memory_info", "cpu_percent"]))
-    except (MemoryError, OSError, psutil.Error):
-        # Seen live when Windows ran out of commit: keep the previous reading rather than fail telemetry.
-        _top_cache = (now, _top_cache[1])
-        return _top_cache[1]
-    for proc in procs:
-        info = proc.info
-        name = (info.get("name") or "").removesuffix(".exe")
-        mem = info.get("memory_info")
-        if not name or mem is None:
-            continue
-        slot = groups.setdefault(name, [0.0, 0.0, 0.0])
-        slot[0] += mem.rss / 1048576
-        slot[1] += (info.get("cpu_percent") or 0.0) / _cpu_count
-        slot[2] += 1
+    if os.name == "nt":
+        import csv
+        import io
+        import subprocess
+
+        try:
+            res = subprocess.run(
+                ["tasklist", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                encoding="utf-8",
+                errors="replace",
+            )
+            for row in csv.reader(io.StringIO(res.stdout or "")):
+                if len(row) < 5:
+                    continue
+                name = row[0].removesuffix(".exe").strip()
+                if not name or name in ("System Idle Process", "Memory Compression"):
+                    continue
+                mem_digits = "".join(ch for ch in row[4] if ch.isdigit())
+                mem_mb = int(mem_digits) / 1024.0 if mem_digits else 0.0
+                slot = groups.setdefault(name, [0.0, 0.0, 0.0])
+                slot[0] += mem_mb
+                slot[2] += 1
+        except (OSError, subprocess.SubprocessError):
+            return _top_cache[1]
+    else:
+        try:
+            procs = list(psutil.process_iter(["name", "memory_info", "cpu_percent"]))
+        except (MemoryError, OSError, psutil.Error):
+            return _top_cache[1]
+        for proc in procs:
+            info = proc.info
+            name = (info.get("name") or "").removesuffix(".exe")
+            mem = info.get("memory_info")
+            if not name or mem is None:
+                continue
+            slot = groups.setdefault(name, [0.0, 0.0, 0.0])
+            slot[0] += mem.rss / 1048576
+            slot[1] += (info.get("cpu_percent") or 0.0) / _cpu_count
+            slot[2] += 1
     top = sorted(groups.items(), key=lambda kv: kv[1][0], reverse=True)[:8]
-    result = [{"name": n, "mem_mb": round(v[0]), "cpu_percent": round(min(v[1], 100.0), 1), "count": int(v[2])}
-              for n, v in top]
-    _top_cache = (now, result)
-    return result
+    return [
+        {"name": n, "mem_mb": round(v[0]), "cpu_percent": round(min(v[1], 100.0), 1), "count": int(v[2])}
+        for n, v in top
+    ]
+
+
+def _refresh_top_bg() -> None:
+    global _top_cache, _top_refreshing
+    try:
+        result = _collect_top_processes()
+        _top_cache = (time.monotonic(), result)
+    finally:
+        _top_refreshing = False
+
+
+def _top_processes() -> list[dict[str, Any]]:
+    """Heaviest applications, refreshed asynchronously so `sample()` never stalls seconds on Windows."""
+    global _top_refreshing
+    now = time.monotonic()
+    if now - _top_cache[0] >= _TOP_EVERY_S and not _top_refreshing:
+        _top_refreshing = True
+        threading.Thread(target=_refresh_top_bg, name="dracula-top-procs", daemon=True).start()
+    return _top_cache[1]
 
 
 def _gpu() -> dict[str, Any] | None:
@@ -106,6 +150,19 @@ def sample() -> dict[str, Any]:
             up = max(io.bytes_sent - _last_net[2], 0) / dt
         _last_net = (now, io.bytes_recv, io.bytes_sent)
         batt = psutil.sensors_battery()
+        interfaces: list[dict[str, Any]] = []
+        try:
+            import socket as _sock
+
+            stats = psutil.net_if_stats()
+            for iface, addrs in psutil.net_if_addrs().items():
+                if not (stats.get(iface) and stats[iface].isup):
+                    continue
+                ipv4 = [a.address for a in addrs if a.family == _sock.AF_INET and not a.address.startswith("127.")]
+                if ipv4:
+                    interfaces.append({"name": iface, "ipv4": ipv4})
+        except Exception:
+            pass
         return {
             "cpu_percent": psutil.cpu_percent(interval=None),
             "ram_percent": vm.percent,
@@ -115,6 +172,7 @@ def sample() -> dict[str, Any]:
             "disks": disks,
             "net_down_kbps": round(down * 8 / 1000, 1),
             "net_up_kbps": round(up * 8 / 1000, 1),
+            "interfaces": interfaces[:8],
             "battery": {"percent": batt.percent, "plugged": bool(batt.power_plugged)} if batt else None,
             "top": _top_processes(),
         }

@@ -306,6 +306,11 @@ def _type_unicode(text: str) -> None:
 class TypeArgs(Args):
     text: str = Field(..., min_length=1, max_length=5000)
     ref: str | None = Field(None, pattern=r"^e\d{1,4}$", description="Field to type into; omit to type at the cursor")
+    window: str | None = Field(
+        None,
+        max_length=120,
+        description="Optional window title or process substring to focus before typing (e.g. 'cmd', 'Command Prompt', 'Notepad')",
+    )
     clear: bool = Field(False, description="Replace the field's current contents")
     enter: bool = Field(False, description="Press Enter afterwards")
 
@@ -323,6 +328,11 @@ def _type_macos(a: TypeArgs) -> dict:
 
 
 def _type(a: TypeArgs) -> dict:
+    if a.window and not a.ref:
+        from . import desktop
+
+        desktop._focus(desktop.WindowArgs(title_contains=a.window))
+        time.sleep(0.15)
     if host.IS_MAC:
         return _type_macos(a)
     if host.IS_LINUX:

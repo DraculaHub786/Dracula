@@ -56,6 +56,10 @@ How to work:
 - Do what was asked with the fewest tool calls. Prefer a dedicated tool over shell_run.{os_notes}
 - To operate a desktop app: focus its window, call ui_snapshot to see its controls, then act on a control by \
 its ref with ui_click / ui_type. Take a new snapshot after the screen changes; refs do not survive.
+- For terminal/console windows (Command Prompt, cmd, PowerShell, Terminal) or focused editors without UIA control refs, \
+do NOT stop after opening the window or tell the user to type commands themselves: call ui_type with enter=True \
+(omitting ref, optionally passing window='Command Prompt' or window='cmd') to type and execute the requested command directly. \
+For local network/IP details, call system_status as well.
 - To use a website: browser_open, then browser_snapshot, then browser_click / browser_type by ref. This is \
 {name}'s own browser window with its own saved sign-ins. If a site needs a login, ask the user to sign in \
 there themselves; never type passwords, one-time codes or card numbers.

@@ -63,10 +63,10 @@ _p(r"^what time is it\??$", "system_status", {}, "Checking the time.")
 # so a sleep request goes to the model rather than being matched here.
 _p(r"^(?:lock|lock\s+(?:the\s+)?(?:pc|computer|screen))$", "power_lock", {}, "Locking the screen.")
 
-# Apps. apps_open is the real name and its argument is `name`.
-_p(r"^open\s+(.+)$", "apps_open", None, "Opening {0}.")
-_p(r"^(?:launch|start|run)\s+(.+)$", "apps_open", None, "Launching {0}.")
-_p(r"^close\s+(.+)$", "window_close", None, "Closing {0}.")
+# Apps. apps_open is the real name and its argument is `name`. Skip compound "open X and do Y" requests.
+_p(r"^open\s+((?:(?!\s+(?:and|then)\s+).)+)$", "apps_open", None, "Opening {0}.")
+_p(r"^(?:launch|start|run)\s+((?:(?!\s+(?:and|then)\s+).)+)$", "apps_open", None, "Launching {0}.")
+_p(r"^close\s+((?:(?!\s+(?:and|then)\s+).)+)$", "window_close", None, "Closing {0}.")
 
 # Clipboard
 _p(r"^(?:what(?:'s| is) (?:in|on) (?:my )?clipboard|show clipboard|paste)$",

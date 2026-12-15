@@ -844,6 +844,32 @@ def test_quiet_noise_is_not_boosted_and_phantom_fillers_are_dropped() -> None:
     assert delivered[-1][1] == "open Chrome"
 
 
+def test_cmd_launch_contract_type_and_telemetry_interfaces() -> None:
+    """`apps_search('cmd')` prioritizes Command Prompt, 'run command' grants `type`, and telemetry includes IPv4 interfaces."""
+    import sys
+
+    from dracula import fast_path, telemetry, tools
+    from dracula.core import build_contract, effects_from_utterance
+    from dracula.tools import desktop
+
+    if sys.platform == "win32":
+        builtin = desktop._builtin_win_app("cmd")
+        assert builtin is not None and builtin[0] == "Command Prompt" and builtin[1] == ("cmd.exe",)
+
+    eff = effects_from_utterance("open cmd and run the command for network scan")
+    assert {"read", "navigate", "type"} <= eff
+    contract = build_contract("open cmd and run the command for network scan")
+    assert contract.permits_tool("ui_type", tools.effects_for("ui_type"))
+    assert fast_path.match("open cmd and run ipconfig") is None
+
+    validated = tools.REGISTRY["ui_type"].validate({"text": "ipconfig /all", "enter": True, "window": "Command Prompt"})
+    assert validated.window == "Command Prompt" and validated.enter is True
+
+    snap = telemetry.sample()
+    assert isinstance(snap.get("interfaces"), list)
+
+
+
 
 
 

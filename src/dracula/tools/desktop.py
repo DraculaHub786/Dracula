@@ -6,6 +6,7 @@ import asyncio
 import ctypes
 import difflib
 import json
+import shutil
 import subprocess
 import time
 import webbrowser
@@ -62,10 +63,42 @@ def _load_apps() -> list[dict[str, str]]:
     return apps
 
 
+_WIN_BUILTIN_APPS: dict[str, tuple[str, tuple[str, ...], bool]] = {
+    "cmd": ("Command Prompt", ("cmd.exe",), True),
+    "command prompt": ("Command Prompt", ("cmd.exe",), True),
+    "cmd.exe": ("Command Prompt", ("cmd.exe",), True),
+    "powershell": ("Windows PowerShell", ("powershell.exe",), True),
+    "windows powershell": ("Windows PowerShell", ("powershell.exe",), True),
+    "terminal": ("Windows Terminal", ("wt.exe",), False),
+    "notepad": ("Notepad", ("notepad.exe",), False),
+    "calc": ("Calculator", ("calc.exe",), False),
+    "calculator": ("Calculator", ("calc.exe",), False),
+    "paint": ("Paint", ("mspaint.exe",), False),
+    "task manager": ("Task Manager", ("taskmgr.exe",), False),
+    "explorer": ("File Explorer", ("explorer.exe",), False),
+    "file explorer": ("File Explorer", ("explorer.exe",), False),
+}
+
+
+def _builtin_win_app(query: str) -> tuple[str, tuple[str, ...], bool] | None:
+    if not host.IS_WINDOWS:
+        return None
+    entry = _WIN_BUILTIN_APPS.get(query.lower().strip())
+    if entry is None:
+        return None
+    label, argv, is_console = entry
+    if shutil.which(argv[0]) is None:
+        return None
+    return label, argv, is_console
+
+
 def _match_apps(query: str, limit: int = 8) -> list[dict[str, str]]:
+    builtin = _builtin_win_app(query)
     apps = _load_apps()
     q = query.lower().strip()
     scored: list[tuple[float, dict[str, str]]] = []
+    if builtin is not None:
+        scored.append((4.0, {"name": builtin[0], "app_id": builtin[1][0]}))
     for app in apps:
         name = app["name"].lower()
         if name == q:
@@ -94,6 +127,13 @@ async def apps_search(a: AppQuery) -> list[str]:
 
 
 def _open_app(a: AppQuery) -> dict:
+    builtin = _builtin_win_app(a.name)
+    if builtin is not None:
+        label, argv, is_console = builtin
+        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) if is_console else _NO_WINDOW
+        subprocess.Popen(list(argv), creationflags=flags)
+        time.sleep(0.25)
+        return {"opened": label, "other_matches": []}
     matches = _match_apps(a.name, 5)
     if not matches:
         raise ToolError(f"No installed app matches “{a.name}”.")
