@@ -102,15 +102,14 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
     ),
     (
         (
-            r"\b(type|write|enter|fill|dictate|execute|"
-            r"run\s+(?:the\s+|a\s+)?(?:commands?|comands?)|"
-            r"perform\s+(?:the\s+|a\s+)?(?:commands?|comands?|network\s+scan|scan)|"
+            r"\b(type|write|enter|fill|dictate|execute|ipconfig|netstat|tracert|nslookup|arp|"
+            r"(?:do|run|perform)\s+(?:the\s+|a\s+)?(?:commands?|comands?|network\s+scan|scan|ping|tracert|ipconfig|netstat)|"
             r"likho|likh\s*do|likh|likhen|likhiye|liha)\b"
         ),
         "type",
     ),
     (r"(लिखो|लिखें|लिखिए|लिख\s*दो|टाइप|लिहा|टाइप\s*करा)", "type"),
-    (r"\b(click|press|tap)\b", "click"),
+    (r"\b(?:click|press|tap)\b|\bplay\s+(?!music\b|pause\b)[a-z0-9]", "click"),
     (r"(क्लिक|दबाओ|दाबा|क्लिक\s*करा)", "click"),
     (
         (

@@ -81,6 +81,10 @@ def validate_public_ip(raw_ip: str) -> ipaddress.IPv4Address | ipaddress.IPv6Add
         raise ToolError(f"Invalid IP address: {raw_ip}") from exc
 
     if isinstance(ip, ipaddress.IPv6Address):
+        if ip in _NAT64_V6:
+            embedded = ipaddress.IPv4Address(ip.packed[-4:])
+            validate_public_ip(str(embedded))
+            return ip
         if (
             ip.is_private
             or ip.is_loopback
@@ -99,7 +103,7 @@ def validate_public_ip(raw_ip: str) -> ipaddress.IPv4Address | ipaddress.IPv6Add
         if ip.teredo is not None:
             validate_public_ip(str(ip.teredo[0]))
             validate_public_ip(str(ip.teredo[1]))
-        if ip in _NAT64_V6 or ip in _NAT64_LOCAL_V6:
+        if ip in _NAT64_LOCAL_V6:
             embedded = ipaddress.IPv4Address(ip.packed[-4:])
             validate_public_ip(str(embedded))
         return ip

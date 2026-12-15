@@ -869,6 +869,75 @@ def test_cmd_launch_contract_type_and_telemetry_interfaces() -> None:
     assert isinstance(snap.get("interfaces"), list)
 
 
+@pytest.mark.asyncio
+async def test_router_rate_limit_retries_after_side_effects_and_nat64_public_ip(tmp_path: Path) -> None:
+    """Same-route 429 rate_limit recovers after side effects start; NAT64 public IPv4 is permitted while loopback stays blocked."""
+    from dracula.core.effects import effects_from_utterance
+    from dracula.core.net_guard import validate_public_ip
+    from dracula.providers import Completion, ProviderError, Router
+    from dracula.providers.router import ProviderStatus
+    from dracula.store import Store
+    from dracula.tools.registry import ToolError
+
+    # Effects check
+    assert "type" in effects_from_utterance("Open CMD and do a network scan")
+    assert "click" in effects_from_utterance("open chrome go on youtube and play mere rashke kamar")
+
+    # NAT64 public vs loopback IPv4 check
+    assert str(validate_public_ip("64:ff9b::14cc:f4c0")) == "64:ff9b::14cc:f4c0"
+    with pytest.raises(ToolError):
+        validate_public_ip("64:ff9b::7f00:1")
+
+    # Router 429 recovery with allow_fallback=False (no cross-provider replay)
+    store = Store(tmp_path / "rl.db")
+    try:
+        class _Primary:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            async def stream(self, model, system, messages, tools_):
+                self.calls += 1
+                if self.calls == 1:
+                    raise ProviderError("Gemini rate limit reached.", retryable=True, kind="rate_limit", retry_after_s=0.0)
+                yield Completion("ok after 429")
+
+            async def aclose(self) -> None:
+                pass
+
+        class _Backup:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            async def stream(self, model, system, messages, tools_):
+                self.calls += 1
+                yield Completion("wrong backup")
+
+            async def aclose(self) -> None:
+                pass
+
+        primary = _Primary()
+        backup = _Backup()
+        router = Router(
+            store.get_settings,
+            factory=lambda s, _k: primary if s.id == "anthropic" else backup,
+            key_lookup=lambda _pid: "k",
+        )
+        router._status["anthropic"] = ProviderStatus(
+            id="anthropic", label="Anthropic", local=False, needs_key=True, has_key=True,
+            key_help="", state="ok", model="m1", fast_model="m1",
+        )
+        router._status["openai"] = ProviderStatus(
+            id="openai", label="OpenAI", local=False, needs_key=True, has_key=True,
+            key_help="", state="ok", model="m2", fast_model="m2",
+        )
+        events = [e async for e in router.stream("sys", [{"role": "user", "content": "hi"}], [], allow_fallback=False)]
+        assert events[-1].text == "ok after 429"
+        assert primary.calls == 2 and backup.calls == 0
+    finally:
+        store.close()
+
+
+
 
 
 

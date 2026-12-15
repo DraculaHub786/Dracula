@@ -416,6 +416,9 @@ class Router:
             return max(0.0, min(exc.retry_after_s, self._max_retry_wait_s or exc.retry_after_s))
         if self._retry_attempts <= 0 or attempt >= self._retry_attempts:
             return None
+        if exc.kind == "rate_limit":
+            base = min(6.0, 1.5 * (2 ** attempt))
+            return base + random.uniform(0.0, 0.25)
         base = min(4.0, 0.25 * (2 ** attempt))
         jitter = random.uniform(0.0, 0.15)
         return base + jitter
@@ -621,6 +624,26 @@ class Router:
                     if produced or not exc.retryable:
                         self.circuit.record_failure(chosen_route.provider, str(exc))
                         raise
+
+                    # Retry the exact same route on rate_limit (429) even after side effects began: zero bytes
+                    # were produced on this turn and no backup provider is touched, so no side effect replays.
+                    if exc.kind == "rate_limit":
+                        rl_limit = max(2, effective_retries)
+                        if exc.retry_after_s is not None and (
+                            self._max_retry_wait_s <= 0 or exc.retry_after_s <= self._max_retry_wait_s
+                        ):
+                            rl_delay: float | None = max(0.0, exc.retry_after_s) if attempt < rl_limit else None
+                        elif attempt < rl_limit:
+                            rl_delay = min(6.0, 1.5 * (2 ** attempt)) + random.uniform(0.0, 0.25)
+                        else:
+                            rl_delay = None
+                        if rl_delay is not None:
+                            attempt += 1
+                            log.info("%s/%s rate limited; backing off %.2fs before retry", route.provider, route.model, rl_delay)
+                            if rl_delay > 0:
+                                await self._sleep(rl_delay)
+                            continue
+
                     if not allow_fallback:
                         self.circuit.record_failure(chosen_route.provider, str(exc))
                         raise ProviderError(

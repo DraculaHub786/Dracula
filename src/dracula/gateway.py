@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import inspect
 import json
 import logging
 import os
@@ -721,9 +722,14 @@ class Hub:
         return sent
 
     def call_soon(self, coro_fn: Callable[[], Any]) -> None:
-        """Schedule a coroutine from another thread (hotkeys)."""
+        """Schedule a coroutine (or run a synchronous callback safely) from another thread."""
         if self.loop and self.loop.is_running():
-            self.loop.call_soon_threadsafe(lambda: self.tasks.spawn_once("call_soon", coro_fn()))
+            def _dispatch() -> None:
+                res = coro_fn()
+                if inspect.isawaitable(res):
+                    self.tasks.spawn_once("call_soon", res)
+
+            self.loop.call_soon_threadsafe(_dispatch)
 
     async def _telemetry_loop(self) -> None:
         await asyncio.to_thread(telemetry.sample)  # prime CPU and network deltas
