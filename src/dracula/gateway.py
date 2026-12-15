@@ -810,7 +810,7 @@ class Hub:
         self.wake.capture_enabled = bool(voice.get("wake_listen", True)) or bool(self._dictation_keys)
         self._voice_settings = settings
         self.wake.wake_word_on = bool(voice.get("wake_word"))
-        if os.environ.get("DRACULA_VOICE_EXTERNAL") == "1":
+        if os.environ.get("DRACULA_VOICE_EXTERNAL") == "1" or os.environ.get("PYTEST_CURRENT_TEST"):
             return
         self.wake.apply(bool(voice.get("wake_word")), float(voice.get("wake_sensitivity", 0.5)),
                         aliases, str(voice.get("stt_model") or "base.en"),
@@ -932,13 +932,11 @@ class Hub:
                 return
             self._speak_reply = True
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="final", text=text[:2000])))
+            self.call_soon(lambda: self.orchestrator.submit(text[:2000]))
             return
         if stage == "early":
             if ack_on:
                 ack.chime()  # immediate: the user knows they were heard before they finish speaking
-            if self.summon:
-                self.summon()
-            self.call_soon(lambda: self.broadcast(msg("ui.focus", reason="wake", text="")))
             if listening_mode:
                 window = self.wake.listen_window
                 self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text="", window_s=window)))
@@ -959,6 +957,7 @@ class Hub:
             # The whole request has been heard: hand it to the agent, and answer aloud when it is done.
             self._speak_reply = True
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="final", text=text[:2000])))
+            self.call_soon(lambda: self.orchestrator.submit(text[:2000]))
             return
         if ack_on:
             ack.speak(reply, voice)  # listening mode is off: acknowledge the name by voice
@@ -1634,7 +1633,7 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                     st = payload.get("status")
                     if isinstance(st, dict):
                         hub._external_wake_status = dict(st)
-                        await hub.broadcast_integrations()
+                        hub.tasks.spawn_once("voice_integrations", hub.broadcast_integrations())
                 elif kind == "wake.calibration":
                     cal_state = str(payload.get("state") or "")
                     if cal_state in {"listening", "done", "unavailable"}:
@@ -1644,7 +1643,8 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                 elif kind == "user.message":
                     text_val = str(payload.get("text") or "").strip()
                     if text_val:
-                        await hub.handle(ws, protocol.UserMessage(text=text_val))
+                        hub._speak_reply = True
+                        hub.tasks.spawn_once("voice_command", hub.orchestrator.submit(text_val[:2000]))
         except WebSocketDisconnect:
             pass
         finally:

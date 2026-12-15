@@ -639,6 +639,8 @@ def test_gateway_supervised_window_control_and_shutdown(
 
 def test_gateway_external_voice_worker_status_and_ptt_forwarding(tmp_path: Path) -> None:
     """External `/ws/voice` workers populate `integrations()['wake']` and receive forwarded PTT triggers."""
+    import time
+
     from fastapi.testclient import TestClient
 
     from dracula.gateway import Hub, create_app
@@ -683,8 +685,36 @@ def test_gateway_external_voice_worker_status_and_ptt_forwarding(tmp_path: Path)
 
                 assert hub._external_wake_status is not None
                 assert hub._external_wake_status["state"] == "listening"
+
+                submitted: list[str] = []
+
+                async def _fake_submit(text: str) -> None:
+                    submitted.append(text)
+
+                hub.orchestrator.submit = _fake_submit  # type: ignore[method-assign]
+                ws_voice.send_json({"type": "user.message", "text": "open chrome"})
+                ws_voice.send_json({"type": "voice.session", "state": "ended", "text": ""})
+                for _ in range(25):
+                    if submitted:
+                        break
+                    time.sleep(0.02)
+                assert submitted == ["open chrome"]
+                assert hub._speak_reply is True
     finally:
         store.close()
+
+
+def test_wake_default_enabled_soft_vad_and_dracula_typo_match() -> None:
+    """Hands-free wake defaults active, tolerates soft laptop mics, and matches 1-edit `dracula` typos."""
+    from dracula.config import DEFAULT_SETTINGS
+    from dracula.core.names import WakeNames
+    from dracula.wake import WakeListener, find_wake
+
+    assert DEFAULT_SETTINGS["voice"]["wake_word"] is True
+    listener = WakeListener(lambda *_: None)
+    assert listener.vad.energy_threshold <= 50.0
+    woke, cmd = find_wake("dracla open chrome", (), WakeNames.from_setting("DRACULA"))
+    assert woke is True and cmd == "open chrome"
 
 
 

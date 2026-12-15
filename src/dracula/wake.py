@@ -386,7 +386,7 @@ class WakeListener:
         self.wake_word_on = True  # whether saying the name should wake Dracula; PTT keeps the mic open with it off
         self._ptt_active = False
         self._ptt_frames: list[Any] = []
-        self.vad = VoiceActivityDetector()
+        self.vad = VoiceActivityDetector(energy_threshold=35.0)
 
     def trigger_barge_in(self) -> None:
         """Immediately stop active TTS playback on wake/user interruption (C5.4 <= 200ms)."""

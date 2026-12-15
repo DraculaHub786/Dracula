@@ -147,7 +147,6 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
                     "state": "listening",
                     "text": "",
                     "window_s": wake.listen_window,
-                    "focus": True,
                 }
             )
         elif stage in ("wake", "listening", "partial"):
@@ -157,6 +156,7 @@ def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = Tru
         elif stage in ("final", "ptt"):
             if clean:
                 outbound.put({"type": "voice.session", "state": "final", "text": clean[:2000]})
+                outbound.put({"type": "user.message", "text": clean[:2000]})
             else:
                 outbound.put({"type": "voice.session", "state": "ended", "text": ""})
 

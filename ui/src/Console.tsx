@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, Ban, Check, ChevronRight, CircleSlash, CornerDownLeft, Loader2, Mic, MicOff, Plus, ShieldAlert, Square, X,
+  AlertTriangle, Ban, Check, ChevronRight, CircleSlash, CornerDownLeft, Loader2, Plus, ShieldAlert, Square, X,
 } from 'lucide-react';
 import { Core } from './Core';
 import { classifyInput } from './dictation';
 import { Block, ClockBlock, EventStream, LoadChart, Markdown, NetWave, Num, Radar, VoiceOverlay } from './Hud';
 import type { ApprovalRequest, Tier } from './protocol';
-import { send, triggerControl } from './socket';
+import { send } from './socket';
 import { useHud, type ToolRow } from './store';
 
 const TIER_LABEL: Record<Tier, string> = { 0: 'Observe', 1: 'Reversible', 2: 'Consequential', 3: 'Destructive' };
@@ -147,26 +147,7 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
   const lastSent = useRef('');
   const armTimer = useRef<number | undefined>(undefined);
   const [armed, setArmed] = useState(false);
-  const [micActive, setMicActive] = useState(false);
-  const hearing = useHud((s) => s.voice.active);
   const online = conn === 'online';
-
-  useEffect(() => {
-    if (!hearing) setMicActive(false);
-  }, [hearing]);
-
-  const toggleMic = useCallback(async () => {
-    if (!online || busy) return;
-    if (micActive) {
-      setMicActive(false);
-      await triggerControl('ptt-stop');
-      return;
-    }
-    window.speechSynthesis?.cancel(); // barge-in
-    setMicActive(true);
-    const res = await triggerControl('ptt-start');
-    if (!res.ok || res.active === false) setMicActive(false);
-  }, [busy, micActive, online]);
 
   const disarm = useCallback(() => { window.clearTimeout(armTimer.current); setArmed(false); }, []);
 
@@ -179,15 +160,14 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
   }, [busy, disarm, online, setDraft]);
 
   useEffect(() => { if (online) ref.current?.focus(); }, [focusTick, online]); // disabled inputs cannot take focus
-  // A command spoken after the wake word ("Dracula, open Chrome") is sent straight away; if Dracula is busy
-  // or offline it is left in the bar for the user instead of being lost.
+  // Core executes spoken commands directly in the background; only keep them as a draft if busy/offline.
   const voiceCommand = useHud((s) => s.voiceCommand);
   const handledVoice = useRef(0);
   useEffect(() => {
     if (!voiceCommand || voiceCommand.id === handledVoice.current) return;
     handledVoice.current = voiceCommand.id;
-    if (online && !busy) submit(voiceCommand.text); else setDraft(voiceCommand.text);
-  }, [voiceCommand, online, busy, submit, setDraft]);
+    if (!online || busy) setDraft(voiceCommand.text);
+  }, [voiceCommand, online, busy, setDraft]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); ref.current?.focus(); } };
     window.addEventListener('keydown', onKey);
@@ -224,16 +204,6 @@ function CommandBar({ draft, setDraft, onListening }: { draft: string; setDraft:
           else if (e.key === 'ArrowUp' && !draft && lastSent.current) { e.preventDefault(); setDraft(lastSent.current); }
         }} />
       {armed && <span className="command__armed" role="status">Sending… <kbd>Esc</kbd> to hold</span>}
-      <button
-        type="button"
-        className={`btn btn--icon${micActive ? ' btn--danger' : ''}`}
-        disabled={!online || busy}
-        onClick={() => { void toggleMic(); }}
-        aria-label={micActive ? 'Stop microphone' : 'Speak command'}
-        title={micActive ? 'Click to stop & send voice command' : 'Click to speak a voice command'}
-      >
-        {micActive ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
-      </button>
       {busy ? (
         <button className="btn btn--icon btn--danger" onClick={() => send({ type: 'run.cancel' })} aria-label="Cancel current run" title="Cancel (Ctrl+.)">
           <Square size={16} aria-hidden="true" />

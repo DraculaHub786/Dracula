@@ -124,6 +124,8 @@ def _is_latin_name(word: str, name: str) -> bool:
         return lowered == name or (len(lowered) >= 4 and _within_one_edit(lowered, name))
     if len(lowered) >= 5 and lowered[0] in "jgc" and _within_one_edit(lowered, name):
         return True
+    if name == "dracula" and len(lowered) >= 6 and lowered[0] == "d" and _within_one_edit(lowered, name):
+        return True
     # The sound-alike regex only describes the legacy wake name.  # legacy-wake-compat
     return name == "jarvis" and 5 <= len(lowered) <= 9 and _JARVIS_SOUND.match(lowered) is not None  # legacy-wake-compat
 
