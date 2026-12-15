@@ -11,6 +11,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 from PIL import Image
 
 from .spec import STATE_MEANINGS, OrbState, look
@@ -70,21 +71,15 @@ class _BITMAPINFO(ctypes.Structure):
 
 def image_to_premultiplied_bgra(image: Image.Image) -> bytes:
     """Convert a Pillow RGBA image into premultiplied top-down BGRA bytes for `UpdateLayeredWindow`."""
-    rgba = image.convert("RGBA")
-    raw = rgba.tobytes("raw", "RGBA")
-    out = bytearray(len(raw))
-    for i in range(0, len(raw), 4):
-        r, g, b, a = raw[i], raw[i + 1], raw[i + 2], raw[i + 3]
-        if a == 255:
-            out[i], out[i + 1], out[i + 2], out[i + 3] = b, g, r, 255
-        elif a == 0:
-            out[i] = out[i + 1] = out[i + 2] = out[i + 3] = 0
-        else:
-            out[i] = (b * a + 127) // 255
-            out[i + 1] = (g * a + 127) // 255
-            out[i + 2] = (r * a + 127) // 255
-            out[i + 3] = a
-    return bytes(out)
+    rgba = np.asarray(image.convert("RGBA"), dtype=np.uint16)
+    alpha = rgba[..., 3:4]
+    rgb_pre = (rgba[..., :3] * alpha + 127) // 255
+    bgra = np.empty_like(rgba, dtype=np.uint8)
+    bgra[..., 0] = rgb_pre[..., 2]
+    bgra[..., 1] = rgb_pre[..., 1]
+    bgra[..., 2] = rgb_pre[..., 0]
+    bgra[..., 3] = alpha[..., 0]
+    return bgra.tobytes()
 
 
 def apply_per_pixel_alpha(

@@ -717,4 +717,81 @@ def test_wake_default_enabled_soft_vad_and_dracula_typo_match() -> None:
     assert woke is True and cmd == "open chrome"
 
 
+def test_live3d_dynamic_frames_and_circumstance_reactivity() -> None:
+    """`live3d.render_3d` renders distinct animated 3D frames and reacts to level/step without edge clipping."""
+    from dracula.core.orb import live3d
+
+    for st in ("idle", "listening", "thinking", "acting", "speaking"):
+        f0 = live3d.render_3d(st, 0.0, dpi=1.0, level=0.4, step=(1, 4))  # type: ignore[arg-type]
+        f1 = live3d.render_3d(st, 0.25, dpi=1.0, level=0.4, step=(1, 4))  # type: ignore[arg-type]
+        assert f0.size == (112, 112)
+        assert f0.tobytes() != f1.tobytes(), f"{st} did not animate over time"
+        w, h = f1.size
+        edge_a = max(
+            [f1.getpixel((x, 0))[3] for x in range(w)]
+            + [f1.getpixel((x, h - 1))[3] for x in range(w)]
+            + [f1.getpixel((0, y))[3] for y in range(h)]
+            + [f1.getpixel((w - 1, y))[3] for y in range(h)]
+        )
+        assert edge_a == 0, f"{st} clipped outer edge"
+
+    assert live3d.render_3d("listening", 0.2, level=0.05).tobytes() != live3d.render_3d("listening", 0.2, level=0.95).tobytes()
+    assert live3d.render_3d("speaking", 0.2, level=0.05).tobytes() != live3d.render_3d("speaking", 0.2, level=0.95).tobytes()
+    assert live3d.render_3d("acting", 0.2, step=(1, 4)).tobytes() != live3d.render_3d("acting", 0.2, step=(4, 4)).tobytes()
+
+
+def test_orb_host_continuous_spring_animation_and_reduced_motion() -> None:
+    """`OrbHost.tick` steps critically-damped springs at 60 fps and freezes cleanly under reduced motion."""
+
+    class _Clock:
+        def __init__(self, t: float = 100.0) -> None:
+            self.t = t
+
+        def __call__(self) -> float:
+            return self.t
+
+    class _RecorderWindow:
+        def __init__(self) -> None:
+            self.motion_states: list[dict[str, object]] = []
+            self.frames: list[tuple[str, float, float]] = []
+
+        def set_motion_state(self, **kwargs: object) -> None:
+            self.motion_states.append(dict(kwargs))
+
+        def render(self, state: str, *, level: float = 0.0, step=None, reduced_motion: bool = False, t: float = 0.0) -> None:
+            self.frames.append((state, level, t))
+
+        def render_card(self, _approval: object) -> None:
+            pass
+
+    clock = _Clock()
+    win = _RecorderWindow()
+    host = window.OrbHost(win, reduced_motion=False)
+    host._clock = clock
+    host.appear()
+    host.tick()
+    host.on_event({"type": "voice.session", "state": "listening"})
+    host.on_event({"type": "voice.level", "level": 0.85})
+    for _ in range(5):
+        clock.t += 1.0 / 60.0
+        host.tick()
+
+    assert len(win.frames) == 6
+    assert win.motion_states[-1]["spin_phase"] > win.motion_states[1]["spin_phase"]  # type: ignore[operator]
+    assert 0.0 < float(win.motion_states[-1]["smooth_level"]) < 0.85  # type: ignore[arg-type]
+
+    # Reduced motion renders state changes without redrawing idle frames across time.
+    win_rm = _RecorderWindow()
+    host_rm = window.OrbHost(win_rm, reduced_motion=True)
+    host_rm._clock = clock
+    host_rm.appear()
+    host_rm.tick()
+    count_before = len(win_rm.frames)
+    for _ in range(5):
+        clock.t += 1.0 / 60.0
+        host_rm.tick()
+    assert len(win_rm.frames) == count_before
+
+
+
 

@@ -34,14 +34,16 @@ from __future__ import annotations
 
 import base64
 import logging
+import math
 import sys
 import time
 from typing import Any
 
+from . import live3d, motion
 from . import position as placement
 from .controller import OrbController
 from .layered import DragHandleController, announce_state, os_reduced_motion
-from .spec import OrbState, scaled_size
+from .spec import LISTEN_SCALE, OrbState, look, scaled_size
 
 # `compose` and `compose_card` live in the package `__init__`, which imports its submodules before
 # defining them - so importing either at module level here would be a circular import. They are
@@ -389,6 +391,7 @@ class OrbWindow:
         self._overlay_mode: str = ""
         self.on_card_action: Any = None
         self._showing_card: bool = False
+        self._motion_ctx: dict[str, Any] = {}
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -730,14 +733,31 @@ class OrbWindow:
 
     # -- drawing --------------------------------------------------------------------------------
 
+    def set_motion_state(
+        self,
+        *,
+        appear: float = 1.0,
+        scale_override: float | None = None,
+        smooth_level: float | None = None,
+        prev_state: OrbState | None = None,
+        transition_p: float = 1.0,
+        state_age: float | None = None,
+        spin_phase: float | None = None,
+    ) -> None:
+        """Supply live spring-smoothed 3D animation parameters for the next `render` call."""
+        self._motion_ctx = {
+            "appear": appear,
+            "scale_override": scale_override,
+            "smooth_level": smooth_level,
+            "prev_state": prev_state,
+            "transition_p": transition_p,
+            "state_age": state_age,
+            "spin_phase": spin_phase,
+        }
+
     def render(self, state: OrbState, *, level: float = 0.0, step: tuple[int, int] | None = None,
                reduced_motion: bool = False, t: float = 0.0) -> None:
-        """Draw one frame, showing or hiding the window to match the state.
-
-        The page is fed a PNG rather than a description of a circle, because the renderer already
-        exists and is tested; re-implementing it in the web view would be a second orb that could
-        disagree with the first.
-        """
+        """Draw one dynamic 3D frame, showing or hiding the window to match the state."""
         if not self.available:
             return
         self.state = state
@@ -753,20 +773,30 @@ class OrbWindow:
                 with_pos = origin(self._saved, screen, dpi=self.dpi, size=(orb_side, orb_side))
                 self.window.move(*with_pos)
         self.set_click_through(True)
+        ctx = self._motion_ctx if not reduced_motion else {}
+        eff_level = float(ctx["smooth_level"]) if ctx.get("smooth_level") is not None else level
+        render_kwargs: dict[str, Any] = {
+            "dpi": self.dpi,
+            "reduced_motion": reduced_motion,
+            "level": eff_level,
+            "step": step,
+            "appear": float(ctx.get("appear", 1.0)),
+            "scale_override": ctx.get("scale_override"),
+            "prev_state": ctx.get("prev_state"),
+            "transition_p": float(ctx.get("transition_p", 1.0)),
+            "state_age": ctx.get("state_age"),
+            "spin_phase": ctx.get("spin_phase"),
+        }
         if self._win32_overlay is not None:
             try:
-                from .render import render as render_orb
-
-                img = render_orb(state, t, dpi=self.dpi, reduced_motion=reduced_motion, level=level, step=step, with_glow=True)
+                img = live3d.render_3d(state, t, with_glow=True, **render_kwargs)
                 self._win32_overlay.set_image(img)
             except Exception:
                 log.debug("the Win32 layered orb frame could not be drawn", exc_info=True)
                 return
         elif self._linux_overlay is not None:
             try:
-                from .render import render as render_orb
-
-                img = render_orb(state, t, dpi=self.dpi, reduced_motion=reduced_motion, level=level, step=step)
+                img = live3d.render_3d(state, t, with_glow=True, **render_kwargs)
                 self._linux_overlay.set_image(img)
             except Exception:
                 log.debug("the GTK orb frame could not be drawn", exc_info=True)
@@ -835,9 +865,29 @@ class OrbWindow:
 
     def _frame(self, state: OrbState, level: float, step: tuple[int, int] | None,
                reduced_motion: bool, t: float) -> bytes:
-        from . import compose
+        import io
 
-        return compose(state, t, dpi=self.dpi, reduced_motion=reduced_motion, level=level, step=step)
+        ctx = self._motion_ctx if not reduced_motion else {}
+        eff_level = float(ctx["smooth_level"]) if ctx.get("smooth_level") is not None else level
+        img = live3d.render_3d(
+            state,
+            t,
+            dpi=self.dpi,
+            reduced_motion=reduced_motion,
+            level=eff_level,
+            step=step,
+            appear=float(ctx.get("appear", 1.0)),
+            scale_override=ctx.get("scale_override"),
+            prev_state=ctx.get("prev_state"),
+            transition_p=float(ctx.get("transition_p", 1.0)),
+            state_age=ctx.get("state_age"),
+            spin_phase=ctx.get("spin_phase"),
+            with_glow=False,
+            frame_size=scaled_size(self.dpi, state),
+        )
+        buf = io.BytesIO()
+        img.save(buf, format="PNG", optimize=False)
+        return buf.getvalue()
 
 
 class OrbHost:
@@ -859,16 +909,26 @@ class OrbHost:
         self.reduced_motion = os_reduced_motion() if reduced_motion is None else bool(reduced_motion)
         self._drawn_state: OrbState | None = None
         self._drawn_level: float = -1.0
+        self._drawn_step: tuple[int, int] | None = None
         self._step: tuple[int, int] | None = None
         # The approval id last drawn as a card, so a card is drawn once rather than every frame -
         # and so it is redrawn when the request changes, which is what a second approval needs.
         self._drawn_card: str | None = None
-        self._started_at = time.monotonic()
+        # Injectable so a test can move time without sleeping; the app never passes it.
+        self._clock = time.monotonic
+        self._started_at = self._clock()
+        self._last_tick_at: float | None = None
         # When the current dismissable state first appeared, or None. Reset whenever the state
         # changes, so the 8 s is quiet time rather than total uptime.
         self._quiet_since: float | None = None
-        # Injectable so a test can move time without sleeping; the app never passes it.
-        self._clock = time.monotonic
+        # Critically-damped springs for interruptible state & audio-reactive transitions.
+        self._appear_spring = motion.Spring(value=0.0, target=0.0)
+        self._scale_spring = motion.Spring(value=1.0, target=1.0)
+        self._level_spring = motion.Spring(value=0.0, target=0.0)
+        self._transition_spring = motion.Spring(value=1.0, target=1.0)
+        self._prev_state: OrbState = "hidden"
+        self._state_entered_at: float = self._started_at
+        self._spin_phase: float = 0.0
 
     def on_event(self, message: dict) -> OrbState:
         """Handle one server message. Returns the state it produced."""
@@ -893,12 +953,11 @@ class OrbHost:
         self.controller.hide()
 
     def tick(self, *, force: bool = False) -> None:
-        """Draw one frame if anything changed. Called from the loop.
+        """Advance springs and draw one 60 fps frame when animating or state changed."""
+        now = self._clock()
+        dt = 0.0 if self._last_tick_at is None else max(0.0, min(0.1, now - self._last_tick_at))
+        self._last_tick_at = now
 
-        The comparison is against what was last *drawn*, not against what the controller holds, so a
-        state the window failed to draw is retried rather than remembered as done. The level is
-        compared too: a listening orb whose microphone level moved is a different picture.
-        """
         if self._should_dismiss(self.controller.state):
             self.controller.hide()
         pending = self.controller.pending
@@ -907,11 +966,7 @@ class OrbHost:
         if self.controller.step is not None:
             self._step = self.controller.step
         if pending is not None:
-            # **A pending approval is drawn as a card, not as an orb.** This is the whole point of
-            # `awaiting_approval`: the orb is 56 px and the decision needs its exact arguments on
-            # screen. Without this branch `OrbWindow.render_card` had no caller at all, so the card
-            # was rendered by tests and by `scripts/card_states.py` and never by the running app -
-            # the one thing the window exists to show would not have appeared.
+            # **A pending approval is drawn as a card, not as an orb.**
             if not force and pending.approval_id == self._drawn_card:
                 return
             self.window.render_card(pending)
@@ -921,22 +976,100 @@ class OrbHost:
             self._drawn_level = level
             return
         if self._drawn_card is not None:
-            # The approval was answered. The window is still sized to the card, so the orb is drawn
-            # again before anything else and the card is forgotten, or the next state would be
-            # squeezed into a rectangle the shape of a dismissed question.
+            # The approval was answered. Force a fresh orb frame sized back to the orb.
             self._drawn_card = None
             force = True
-        if state != self._drawn_state:
-            self._quiet_since = self._clock() if state in DISMISSABLE else None
+
+        state_changed = state != self._drawn_state
+        if state_changed:
+            prev = self._drawn_state or "hidden"
+            self._prev_state = prev
+            self._state_entered_at = now
+            self._quiet_since = now if state in DISMISSABLE else None
             self._last_announcement = announce_state(state)
-        if not force and state == self._drawn_state and level == self._drawn_level:
+
+            if state == "hidden":
+                self._appear_spring = motion.Spring(value=0.0, velocity=0.0, target=0.0)
+            elif prev == "hidden":
+                # Slight inward velocity creates a crisp critically-damped pop-in without bounce.
+                self._appear_spring = motion.Spring(value=0.35, velocity=4.0, target=1.0)
+            else:
+                self._appear_spring.retarget(1.0)
+
+            target_scale = {
+                "listening": LISTEN_SCALE,
+                "thinking": 0.96,
+                "acting": 0.98,
+                "success": 1.04,
+            }.get(state, 1.0)
+            self._scale_spring.retarget(target_scale)
+            self._transition_spring = motion.Spring(value=0.0, velocity=0.0, target=1.0)
+
+        self._level_spring.retarget(float(self.controller.level))
+
+        if self.reduced_motion:
+            appear = 1.0 if state != "hidden" else 0.0
+            smooth_scale = self._scale_spring.target
+            smooth_level = float(level)
+            transition_p = 1.0
+        else:
+            if dt > 0.0:
+                appear = self._appear_spring.step(dt, stiffness=260.0)
+                smooth_scale = self._scale_spring.step(dt, stiffness=220.0)
+                smooth_level = self._level_spring.step(dt, stiffness=420.0)
+                transition_p = self._transition_spring.step(dt, stiffness=240.0)
+                self._spin_phase = (
+                    self._spin_phase + live3d.spin_rate_for(state, smooth_level) * dt
+                ) % (math.tau * 100.0)
+            else:
+                appear = self._appear_spring.target if state_changed else self._appear_spring.value
+                smooth_scale = self._scale_spring.target if state_changed else self._scale_spring.value
+                smooth_level = self._level_spring.target if state_changed else self._level_spring.value
+                transition_p = 1.0 if state_changed else self._transition_spring.value
+
+        state_age = max(0.0, now - self._state_entered_at)
+        changed = force or state_changed or (level != self._drawn_level) or (self._step != self._drawn_step)
+        should_animate = (
+            state != "hidden"
+            and not self.reduced_motion
+            and dt > 0.0
+            and (
+                look(state).animated
+                or state in ("handoff", "awaiting_approval")
+                or not self._appear_spring.settled()
+                or not self._scale_spring.settled()
+                or not self._transition_spring.settled()
+                or not self._level_spring.settled()
+                or (state == "success" and state_age < 1.2)
+                or (state == "error" and state_age < 0.45)
+            )
+        )
+        if not changed and not should_animate:
             return
-        elapsed = self._clock() - self._started_at
-        self.window.render(state, level=level, step=self._step,
-                           reduced_motion=self.reduced_motion, t=elapsed)
+
+        if hasattr(self.window, "set_motion_state"):
+            self.window.set_motion_state(
+                appear=appear,
+                scale_override=smooth_scale,
+                smooth_level=smooth_level,
+                prev_state=self._prev_state,
+                transition_p=transition_p,
+                state_age=state_age,
+                spin_phase=self._spin_phase,
+            )
+
+        elapsed = now - self._started_at
+        self.window.render(
+            state,
+            level=level,
+            step=self._step,
+            reduced_motion=self.reduced_motion,
+            t=elapsed,
+        )
         self.controller.mark_drawn()
         self._drawn_state = state
         self._drawn_level = level
+        self._drawn_step = self._step
 
     def _should_dismiss(self, state: OrbState) -> bool:
         """Whether this state has been quiet long enough to scale away.
@@ -960,12 +1093,15 @@ class OrbHost:
         self.tick(force=True)
         deadline = None if max_seconds is None else time.monotonic() + max_seconds
         while True:
-            time.sleep(FRAME_INTERVAL_S)
+            t0 = time.monotonic()
             if hasattr(self.window, "pump_events"):
                 self.window.pump_events()
             self.tick()
-            if deadline is not None and time.monotonic() >= deadline:
+            now_after = time.monotonic()
+            if deadline is not None and now_after >= deadline:
                 return
+            work_dt = now_after - t0
+            time.sleep(max(0.002, FRAME_INTERVAL_S - work_dt))
 
 
 def _foreground() -> int:

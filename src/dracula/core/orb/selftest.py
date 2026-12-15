@@ -21,7 +21,7 @@ from PIL import Image
 
 from ...config import DATA_DIR
 from . import card as card_mod
-from . import card_render, layered, render, spec
+from . import card_render, layered, live3d, spec
 
 log = logging.getLogger("dracula.orb.selftest")
 
@@ -154,7 +154,10 @@ def run_orb_selftest(
         if state == "hidden":
             continue
         params = _SAMPLE_PARAMS.get(state, {})
-        img = render.render(state, dpi=1.0, with_glow=True, **params)
+        if "p" in params:
+            params = {k: v for k, v in params.items() if k != "p"}
+            params["state_age"] = 0.25
+        img = live3d.render_3d(state, dpi=1.0, with_glow=True, **params)
         target = out / f"orb_{state}.png"
         img.save(target, format="PNG")
         frames.append((state, img))
