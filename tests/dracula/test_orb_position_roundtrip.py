@@ -349,6 +349,7 @@ def test_creating_the_window_passes_the_drag_bridge(monkeypatch):
             captured.update(kwargs)
             return FakePywebviewWindow()
 
+    monkeypatch.setattr(window.sys, "platform", "darwin")
     monkeypatch.setitem(__import__("sys").modules, "webview", FakeWebview)
     orb = window.OrbWindow("Dracula")
 

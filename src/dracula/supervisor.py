@@ -375,6 +375,13 @@ class Supervisor:
                 self.exit_safe_mode("User requested exit from safe mode")
                 return
 
+        shutdown_flag = self.data_dir / "shutdown.flag"
+        if shutdown_flag.is_file():
+            with contextlib.suppress(OSError):
+                shutdown_flag.unlink()
+            self.stop()
+            return
+
         summon_flag = self.data_dir / "summon_shell.flag"
         if summon_flag.is_file():
             with contextlib.suppress(OSError):
@@ -498,7 +505,12 @@ def build_default_specs(*, data_dir: Path, port: int = 47821, safe_mode: bool = 
     core_argv = [exe, "-m", "dracula", "core", "--no-window", "--port", str(active_port)]
     if safe_mode:
         core_argv.append("--safe-mode")
-    core_env = {"DRACULA_VOICE_EXTERNAL": "1"} if (with_voice and not safe_mode) else None
+    core_env_dict: dict[str, str] = {}
+    if with_voice and not safe_mode:
+        core_env_dict["DRACULA_VOICE_EXTERNAL"] = "1"
+    if with_shell and not safe_mode:
+        core_env_dict["DRACULA_SHELL_MANAGED"] = "1"
+    core_env = core_env_dict or None
     specs = [
         ChildSpec(
             name="core",

@@ -185,6 +185,13 @@ class OrbController:
             self._handoff = False
             self._success = True
             self._arm(now)
+        elif kind == "ui.focus":
+            reason = str(message.get("reason") or "")
+            if reason.startswith("window."):
+                return self.state
+            self._error = False
+            self._success = False
+            self._arm(now)
         elif kind == "error":
             # The run is over and it did not succeed. Clearing `_run` alone dropped the orb back to
             # `idle`, which says "nothing to report" about a run that has just failed.

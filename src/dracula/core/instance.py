@@ -46,7 +46,15 @@ def _pid_alive(pid: int) -> bool:
 
 
 def is_port_free(port: int, host: str = "127.0.0.1") -> bool:
+    # Check if any process (e.g. VS Code port forwarder on 0.0.0.0 or ::) is already accepting on loopback.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.1)
+        if probe.connect_ex((host, port)) == 0:
+            return False
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            with contextlib.suppress(OSError):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
             sock.bind((host, port))
             return True

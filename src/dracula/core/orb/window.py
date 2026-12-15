@@ -306,8 +306,12 @@ def origin(saved: tuple[int, int] | None, screen: Any, *, dpi: float = DEFAULT_D
 def primary_screen() -> Any | None:
     """The screen to place the orb on, or None before pywebview has begun.
 
-    On Linux the GTK3/Gdk overlay probes the display directly without pywebview.
+    On Windows and Linux the native overlay probes the display directly without pywebview.
     """
+    if sys.platform == "win32":
+        from .win32_overlay import primary_screen as win32_primary_screen
+
+        return win32_primary_screen()
     if sys.platform.startswith("linux"):
         from .linux_overlay import primary_screen as linux_primary_screen
 
@@ -381,7 +385,10 @@ class OrbWindow:
         self._dragging = False
         self._drag_handle = DragHandleController()
         self._linux_overlay: Any = None
+        self._win32_overlay: Any = None
         self._overlay_mode: str = ""
+        self.on_card_action: Any = None
+        self._showing_card: bool = False
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -398,6 +405,25 @@ class OrbWindow:
             x, y = origin(saved, screen, dpi=self.dpi)
         except ValueError:
             x, y = None, None  # placed by `reposition` once the loop knows the screen
+
+        if sys.platform == "win32":
+            from .win32_overlay import Win32LayeredOverlay
+
+            overlay = Win32LayeredOverlay(self.name, drag_controller=self._drag_handle)
+            if not overlay.create(side, side, x, y):
+                self._win32_overlay = None
+                self._overlay_mode = "unavailable"
+                self.window = None
+                self.available = False
+                return False
+            overlay.on_move = lambda *_pos: self.remember() if not self._showing_card else None
+            overlay.on_reset = lambda: self.reset_position(primary_screen())
+            overlay.on_card_action = self._handle_card_action
+            self._win32_overlay = overlay
+            self._overlay_mode = "win32_layered"
+            self.window = overlay
+            self.available = True
+            return True
 
         if sys.platform.startswith("linux"):
             from .linux_overlay import GtkOrbOverlay
@@ -597,6 +623,8 @@ class OrbWindow:
         if not self.available:
             return False
         effective = bool(enabled) and self._drag_handle.click_through
+        if self._win32_overlay is not None:
+            return bool(self._win32_overlay.set_click_through(effective))
         if self._linux_overlay is not None:
             return bool(self._linux_overlay.set_click_through(effective))
         try:
@@ -621,7 +649,7 @@ class OrbWindow:
         """
         if not self.available:
             return False
-        if self._linux_overlay is not None:
+        if self._win32_overlay is not None or self._linux_overlay is not None:
             return True
         try:
             hwnd = int(self.window.native.Handle.ToInt32())
@@ -687,11 +715,18 @@ class OrbWindow:
         self.available = False
         self.window = None
         self._linux_overlay = None
+        self._win32_overlay = None
 
     def pump_events(self) -> None:
-        """Drain native GUI events when hosted by the Linux GTK3 overlay."""
-        if self._linux_overlay is not None:
+        """Drain native GUI events when hosted by the Win32 or Linux overlay."""
+        if self._win32_overlay is not None:
+            self._win32_overlay.pump_events()
+        elif self._linux_overlay is not None:
             self._linux_overlay.pump_events()
+
+    def _handle_card_action(self, action: str, card: Any) -> None:
+        if callable(self.on_card_action) and card is not None:
+            self.on_card_action(action, card)
 
     # -- drawing --------------------------------------------------------------------------------
 
@@ -708,8 +743,26 @@ class OrbWindow:
         self.state = state
         # DEC-011: an orb is a garnish and must not block the desktop beneath it. The state is set
         # here, not only in the host, so a direct render of any orb state is click-through too.
+        was_card = self._showing_card
+        self._showing_card = False
+        self._drag_handle.update(card_visible=False)
+        if was_card and (self._win32_overlay is not None or self._linux_overlay is not None):
+            screen = primary_screen()
+            if screen is not None:
+                orb_side = scaled_size(self.dpi, "listening")
+                with_pos = origin(self._saved, screen, dpi=self.dpi, size=(orb_side, orb_side))
+                self.window.move(*with_pos)
         self.set_click_through(True)
-        if self._linux_overlay is not None:
+        if self._win32_overlay is not None:
+            try:
+                from .render import render as render_orb
+
+                img = render_orb(state, t, dpi=self.dpi, reduced_motion=reduced_motion, level=level, step=step, with_glow=True)
+                self._win32_overlay.set_image(img)
+            except Exception:
+                log.debug("the Win32 layered orb frame could not be drawn", exc_info=True)
+                return
+        elif self._linux_overlay is not None:
             try:
                 from .render import render as render_orb
 
@@ -740,13 +793,34 @@ class OrbWindow:
             return
         # The card's buttons must receive the mouse. DEC-011 keeps the orb click-through; the one
         # moment that must not be is when this window is asking a question.
+        self._showing_card = True
+        self._drag_handle.update(card_visible=True)
         self.set_click_through(False)
         from . import card_render, compose_card
         from .card import CARD_WIDTH_PX
         from .card_render import height_for
 
         try:
-            if self._linux_overlay is not None:
+            if self._win32_overlay is not None:
+                from .win32_overlay import card_button_boxes
+
+                img = card_render.render_card(approval, dpi=self.dpi)
+                screen = primary_screen()
+                if screen is not None:
+                    cx, cy = placement.clamp_box(
+                        self._win32_overlay.x,
+                        self._win32_overlay.y,
+                        screen_rect(screen),
+                        img.width,
+                        img.height,
+                    )
+                    self._win32_overlay.move(cx, cy)
+                self._win32_overlay.set_image(
+                    img,
+                    card=approval,
+                    button_boxes=card_button_boxes(approval, dpi=self.dpi),
+                )
+            elif self._linux_overlay is not None:
                 img = card_render.render_card(approval, dpi=self.dpi)
                 self._linux_overlay.set_image(img)
             else:

@@ -411,6 +411,7 @@ class Hub:
         self.wake.on_level = self._on_level
         self.window_control = window_control
         self.can_background = False  # set by the entry point once the notification-area icon is up
+        self.on_shutdown: Callable[[], None] | None = None
         # A hub given its own store (tests) must not write faults into the real data folder.
         self.faults = faults or selfheal.FaultLog(None if store is None else Path(tempfile.mkdtemp()) / "faults.json")
         self.faults.on_change = lambda: self.call_soon(self.broadcast_selfheal)
@@ -867,6 +868,7 @@ class Hub:
             self.call_soon(lambda: self.broadcast(msg("voice.session", state="listening", text="")))
             if self.summon:
                 self.summon()
+            self.call_soon(lambda: self.broadcast(msg("ui.focus", reason="ptt", text="")))
             return
         if transition.action == "too_short":
             self.wake.cancel_ptt()
@@ -1216,6 +1218,7 @@ class Hub:
         await self.broadcast(msg("integrations", **await self.integrations()))
 
     async def ready_payload(self) -> dict[str, Any]:
+        shell_managed = os.environ.get("DRACULA_SHELL_MANAGED") == "1"
         return msg(
             "ready", v=PROTOCOL_VERSION, version=__version__, state=self.orchestrator.state,
             settings=await asyncio.to_thread(self.store.get_settings),
@@ -1223,7 +1226,8 @@ class Hub:
             history=await self.orchestrator.history_payload(),
             approvals=self.orchestrator.pending_approvals(),
             hotkeys=HOTKEYS, busy=self.orchestrator.busy,
-            has_window=self.window_control is not None, can_background=self.can_background,
+            has_window=self.window_control is not None or shell_managed,
+            can_background=self.can_background or (shell_managed and tray.AVAILABLE),
             integrations=await self.integrations(),
         )
 
@@ -1381,6 +1385,8 @@ class Hub:
             case protocol.WindowControl():
                 if self.window_control:
                     await asyncio.to_thread(self.window_control, m.action)
+                else:
+                    await self.broadcast(msg("ui.focus", reason=f"window.{m.action}"))
 
 
 def create_app(hub: Hub, port: int = PORT) -> FastAPI:
@@ -1432,6 +1438,8 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
             started = hub.wake.begin_ptt()
             if started and hub.summon:
                 hub.summon()
+            if started:
+                await hub.broadcast(msg("ui.focus", reason="ptt"))
             return JSONResponse({"ok": True, "action": action, "active": started})
         if action == "ptt-stop":
             hub.wake.end_ptt()
@@ -1448,6 +1456,25 @@ def create_app(hub: Hub, port: int = PORT) -> FastAPI:
                 pass
             if hub.summon:
                 hub.summon()
+            await hub.broadcast(msg("ui.focus", reason="summon"))
+            return JSONResponse({"ok": True, "action": action})
+        if action == "shutdown":
+            sup_root = Path(hub.store._path).parent if getattr(hub.store, "_path", None) else DATA_DIR
+
+            def _do_shutdown() -> None:
+                try:
+                    sup_root.mkdir(parents=True, exist_ok=True)
+                    (sup_root / "shutdown.flag").write_text("1", encoding="utf-8")
+                except OSError:
+                    pass
+                if hub.on_shutdown:
+                    hub.on_shutdown()
+
+            try:
+                sup_root.mkdir(parents=True, exist_ok=True)
+                asyncio.get_running_loop().call_later(0.05, _do_shutdown)
+            except OSError as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
             return JSONResponse({"ok": True, "action": action})
         if action == "exit-safe-mode":
             sup_root = Path(hub.store._path).parent if getattr(hub.store, "_path", None) else DATA_DIR

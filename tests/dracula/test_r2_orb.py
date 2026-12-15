@@ -483,3 +483,158 @@ def test_r24_tray_shell_and_packaging_icons_match_design_assets() -> None:
     assert "dracula_256.png" not in build_sh
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 layered overlay test")
+def test_win32_orb_window_uses_layered_alpha_overlay_without_green_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Win32 OrbWindow creates a native WS_EX_LAYERED HWND with transparent corners and clickable cards."""
+    from dracula.core.orb import win32_overlay
+
+    screen = SimpleNamespace(x=0, y=0, width=1920, height=1040)
+    monkeypatch.setattr(window, "primary_screen", lambda: screen)
+    orb = window.OrbWindow("DraculaWin32Test")
+    actions: list[tuple[str, str]] = []
+    orb.on_card_action = lambda act, c: actions.append((act, c.approval_id))
+
+    assert orb.create(screen)
+    try:
+        assert orb._overlay_mode == "win32_layered"
+        assert orb._win32_overlay is not None
+        assert orb._win32_overlay.hwnd != 0
+
+        orb.render("idle", t=0.2)
+        img = orb._win32_overlay._image
+        assert img is not None
+        assert img.mode == "RGBA"
+        assert img.getpixel((0, 0))[3] == 0
+        assert (0, 255, 0) not in set(img.convert("RGB").get_flattened_data())
+        assert orb._win32_overlay._click_through is True
+
+        card = card_mod.ApprovalCard(
+            approval_id="appr-win32",
+            tool="file_delete",
+            summary="Delete temporary build artifact",
+            args={"path": "C:/tmp/test.txt"},
+            tier=3,
+        )
+        orb.render_card(card)
+        assert orb._win32_overlay._click_through is False
+        boxes = win32_overlay.card_button_boxes(card, dpi=orb.dpi)
+        approve_box = next(b for b in boxes if b.action == "approve")
+        cx = (approve_box.left + approve_box.right) // 2
+        cy = (approve_box.top + approve_box.bottom) // 2
+        lparam = (cy << 16) | (cx & 0xFFFF)
+        orb._win32_overlay._wndproc(orb._win32_overlay.hwnd, win32_overlay.WM_LBUTTONDOWN, 0, lparam)
+        orb._win32_overlay._wndproc(orb._win32_overlay.hwnd, win32_overlay.WM_LBUTTONUP, 0, lparam)
+        assert actions == [("approve", "appr-win32")]
+
+        orb.render("hidden")
+        assert orb._win32_overlay._click_through is True
+    finally:
+        orb.destroy()
+
+
+def test_orb_controller_ui_focus_wakes_orb_and_ignores_window_actions() -> None:
+    """Only non-window ui.focus reasons wake a hidden orb."""
+    from dracula.core.orb.controller import OrbController
+
+    ctrl = OrbController()
+    assert ctrl.on_event({"type": "ui.focus", "reason": "window.minimize"}) == "hidden"
+    assert ctrl.on_event({"type": "ui.focus", "reason": "hotkey"}) == "idle"
+
+
+def test_orb_child_startup_grace_suppresses_early_offline_error(tmp_path: Path) -> None:
+    """During initial boot grace window, orb child stays hidden instead of flashing red Core offline."""
+    import asyncio
+    import threading
+
+    from dracula.core.orb.child import _ws_pump
+
+    orb_host = window.OrbHost(window.OrbWindow("Dracula"))
+    stop = threading.Event()
+
+    async def _probe() -> None:
+        task = asyncio.create_task(
+            _ws_pump(orb_host, tmp_path, stop, emit_heartbeats=False, startup_grace_s=5.0)
+        )
+        await asyncio.sleep(0.2)
+        stop.set()
+        await asyncio.wait_for(task, timeout=3.0)
+
+    asyncio.run(_probe())
+    assert orb_host.controller.state == "hidden"
+
+
+def test_supervisor_shutdown_flag_and_shell_managed_env(tmp_path: Path) -> None:
+    """`shutdown.flag` stops Supervisor cleanly, and default shell specs set DRACULA_SHELL_MANAGED."""
+    from dracula.supervisor import Supervisor, build_default_specs
+
+    specs = {s.name: s for s in build_default_specs(data_dir=tmp_path, with_shell=True)}
+    assert specs["core"].env and specs["core"].env.get("DRACULA_SHELL_MANAGED") == "1"
+
+    sup = Supervisor([], data_dir=tmp_path)
+    flag = tmp_path / "shutdown.flag"
+    flag.write_text("1", encoding="utf-8")
+    sup.step()
+    assert sup._stop.is_set()
+    assert not flag.exists()
+
+
+def test_gateway_supervised_window_control_and_shutdown(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Supervised gateway exposes has_window, broadcasts window control & summon, and writes shutdown.flag."""
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from dracula.gateway import Hub, create_app
+    from dracula.store import Store
+
+    monkeypatch.setenv("DRACULA_SHELL_MANAGED", "1")
+    store = Store(tmp_path / "dracula.db")
+    tok = "t" * 32
+    hub = Hub(tok, store=store, window_control=None)
+    shutdown_called: list[bool] = []
+    hub.on_shutdown = lambda: shutdown_called.append(True)
+
+    try:
+        with TestClient(create_app(hub, port=47821), base_url="http://127.0.0.1:47821") as client:
+            with client.websocket_connect(
+                "/ws",
+                headers={"origin": "http://127.0.0.1:47821", "host": "127.0.0.1:47821"},
+            ) as ws:
+                ws.send_json({"type": "hello", "token": tok})
+                ready = ws.receive_json()
+                assert ready["type"] == "ready"
+                assert ready["has_window"] is True
+
+                ws.send_json({"type": "window.control", "action": "minimize"})
+                focus_msg = ws.receive_json()
+                assert focus_msg["type"] == "ui.focus"
+                assert focus_msg["reason"] == "window.minimize"
+
+                r_sum = client.post(
+                    "/api/control/summon",
+                    headers={"Authorization": f"Bearer {tok}", "Host": "127.0.0.1:47821"},
+                )
+                assert r_sum.status_code == 200
+                sum_msg = ws.receive_json()
+                assert sum_msg["type"] == "ui.focus"
+                assert sum_msg["reason"] == "summon"
+
+            r_shut = client.post(
+                "/api/control/shutdown",
+                headers={"Authorization": f"Bearer {tok}", "Host": "127.0.0.1:47821"},
+            )
+            assert r_shut.status_code == 200
+            for _ in range(20):
+                if (tmp_path / "shutdown.flag").is_file() and shutdown_called:
+                    break
+                time.sleep(0.02)
+            assert (tmp_path / "shutdown.flag").is_file()
+            assert shutdown_called == [True]
+    finally:
+        store.close()
+
+
+

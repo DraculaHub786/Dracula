@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
 import json
 import logging
 import logging.handlers
 import os
+import queue
 import secrets as pysecrets
 import sys
 import threading
@@ -21,6 +24,7 @@ from .config import DATA_DIR, DB_PATH, HOST, LOG_PATH, PORT, ensure_dirs, env_va
 from .core.atomic import atomic_write_json
 from .core.instance import (
     InstanceLock,
+    _pid_alive,
     control_file_path,
     is_port_free,
     pick_free_port,
@@ -168,11 +172,211 @@ def _run_supervisor(args: argparse.Namespace) -> int:
         with __import__("contextlib").suppress(Exception):
             doctor.write_bundle(include_slow_doctor=False)
 
+    _remove_control_file()
+    for flag_name in ("shutdown.flag", "summon_shell.flag", "exit_safe_mode.flag"):
+        with contextlib.suppress(OSError):
+            (DATA_DIR / flag_name).unlink(missing_ok=True)
     log = logging.getLogger("dracula.supervisor")
     sup = Supervisor(specs, data_dir=DATA_DIR, on_safe_mode=_on_safe_mode)
     crash.install_hooks("supervisor", on_shutdown=sup.stop)
     sup.run_forever()
     return 0
+
+
+def _bring_window_forward(window_ref: dict[str, Any]) -> None:
+    win = window_ref.get("win")
+    if not win:
+        return
+    from .shell import force_foreground
+
+    try:
+        win.restore()
+        win.show()
+        if not force_foreground():
+            logging.getLogger("dracula").warning("could not bring the Dracula window to the front")
+    except Exception:
+        logging.getLogger("dracula").exception("bringing the window forward failed")
+
+
+def _apply_window_action(window_ref: dict[str, Any], action: str) -> None:
+    win = window_ref.get("win")
+    if not win:
+        return
+    if action == "minimize":
+        win.minimize()
+    elif action == "toggle_maximize":
+        _toggle_max(win, window_ref)
+    elif action == "close":
+        win.destroy()
+    elif action in ("restore", "focus"):
+        _bring_window_forward(window_ref)
+
+
+def _make_window_lifecycle(
+    window_ref: dict[str, Any],
+    background: dict[str, Any],
+    *,
+    get_keep_running: Callable[[], bool],
+    get_status_line: Callable[[], str],
+    on_close_quit: Callable[[], None] | None = None,
+) -> tuple[Callable[[], bool], Callable[[], None], Callable[[], None]]:
+    log = logging.getLogger("dracula")
+
+    def hide_window() -> None:
+        win = window_ref.get("win")
+        if not win:
+            return
+        try:
+            win.hide()
+        except Exception:
+            log.exception("hiding the window failed")
+            return
+        icon = background.get("icon")
+        if icon is not None and not background.get("told"):
+            background["told"] = True
+            line = get_status_line()
+            icon.notify(
+                f"{icon.name} is still running",
+                f"{line}. Click this icon to open it, or right-click it to quit.",
+            )
+
+    def closing() -> bool:
+        icon = background.get("icon")
+        if background.get("quitting") or icon is None or not icon.active:
+            if on_close_quit is not None:
+                on_close_quit()
+            return True
+        try:
+            keep = bool(get_keep_running())
+        except Exception:
+            log.exception("could not read the background setting; closing normally")
+            if on_close_quit is not None:
+                on_close_quit()
+            return True
+        if not keep:
+            if on_close_quit is not None:
+                on_close_quit()
+            return True
+        threading.Timer(0.05, hide_window).start()
+        return False
+
+    def quit_app() -> None:
+        background["quitting"] = True
+        win = window_ref.get("win")
+        if win:
+            with contextlib.suppress(Exception):
+                win.destroy()
+
+    return closing, hide_window, quit_app
+
+
+def _read_live_control_info() -> dict[str, Any] | None:
+    path = _control_file()
+    if not path.is_file():
+        return None
+    with contextlib.suppress(OSError, ValueError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("url") and data.get("token"):
+            pid = data.get("pid")
+            if not isinstance(pid, int) or _pid_alive(pid):
+                return data
+    return None
+
+
+def _shell_ws_loop(
+    window_ref: dict[str, Any],
+    state: dict[str, Any],
+    background: dict[str, Any],
+    outgoing: queue.SimpleQueue[dict[str, Any]],
+    stop: threading.Event,
+) -> None:
+    import websockets
+
+    log = logging.getLogger("dracula.shell")
+
+    async def _run() -> None:
+        while not stop.is_set():
+            info = _read_live_control_info()
+            if not info:
+                await asyncio.sleep(0.3)
+                continue
+            ws_url = str(info["url"]).rstrip("/").replace("http://", "ws://", 1).replace("https://", "wss://", 1) + "/ws"
+            token = str(info["token"])
+            try:
+                async with websockets.connect(ws_url, open_timeout=5.0) as ws:
+                    await ws.send(json.dumps({"type": "hello", "token": token}))
+                    while not stop.is_set():
+                        while True:
+                            try:
+                                out = outgoing.get_nowait()
+                            except queue.Empty:
+                                break
+                            await ws.send(json.dumps(out))
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=0.1)
+                        except TimeoutError:
+                            continue
+                        msg_obj = json.loads(raw)
+                        if not isinstance(msg_obj, dict):
+                            continue
+                        kind = msg_obj.get("type")
+                        if kind in ("ready", "settings"):
+                            cfg = msg_obj.get("settings")
+                            if isinstance(cfg, dict):
+                                state["keep_running"] = bool((cfg.get("background") or {}).get("keep_running", True))
+                                wake_on = bool((cfg.get("voice") or {}).get("wake_word", False))
+                                state["wake_word"] = wake_on
+                                if kind == "ready":
+                                    state["status_line"] = "Listening" if wake_on else "Standing by"
+                        elif kind == "ui.focus":
+                            reason = str(msg_obj.get("reason") or "")
+                            if reason.startswith("window."):
+                                _apply_window_action(window_ref, reason.removeprefix("window."))
+                            else:
+                                _bring_window_forward(window_ref)
+                        elif kind == "voice.session":
+                            vstate = str(msg_obj.get("state") or "")
+                            icon = background.get("icon")
+                            if vstate == "listening":
+                                state["status_line"] = "Listening"
+                                if icon is not None:
+                                    icon.set_state("listening", mic_active=True)
+                            elif vstate == "handoff":
+                                state["status_line"] = "Waiting for you"
+                                if icon is not None:
+                                    icon.set_state("attention", mic_active=False)
+                            else:
+                                state["status_line"] = "Listening" if state.get("wake_word") else "Standing by"
+                                if icon is not None:
+                                    icon.set_state("idle", mic_active=False)
+                        elif kind == "state":
+                            rstate = str(msg_obj.get("state") or "")
+                            icon = background.get("icon")
+                            if rstate:
+                                state["status_line"] = rstate.replace("_", " ").capitalize()
+                                if icon is not None:
+                                    icon.set_state(rstate, mic_active=False)
+                        elif kind == "approval.request":
+                            state["status_line"] = "Approval needed"
+                            icon = background.get("icon")
+                            if icon is not None:
+                                icon.set_state("attention", mic_active=False)
+                        elif kind in ("assistant.done", "approval.resolved"):
+                            state["status_line"] = "Listening" if state.get("wake_word") else "Standing by"
+                            icon = background.get("icon")
+                            if icon is not None:
+                                icon.set_state("idle", mic_active=False)
+                        elif kind == "error":
+                            state["status_line"] = "Fault"
+                            icon = background.get("icon")
+                            if icon is not None:
+                                icon.set_state("error", mic_active=False)
+            except Exception as exc:
+                log.debug("shell ws reconnect (%s)", type(exc).__name__)
+                await asyncio.sleep(0.5)
+
+    with contextlib.suppress(Exception):
+        asyncio.run(_run())
 
 
 def _run_shell(*, background: bool = False) -> int:
@@ -183,16 +387,10 @@ def _run_shell(*, background: bool = False) -> int:
     if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         logging.getLogger("dracula.shell").warning("No X11/Wayland display available; shell child marked unavailable.")
         return EXIT_UNAVAILABLE
-    deadline = time.monotonic() + 15.0
-    path = _control_file()
-    info = None
-    if path.is_file():
-        with __import__("contextlib").suppress(OSError, ValueError):
-            info = json.loads(path.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 20.0
+    info = _read_live_control_info()
     while time.monotonic() < deadline and not info:
-        if path.is_file():
-            with __import__("contextlib").suppress(OSError, ValueError):
-                info = json.loads(path.read_text(encoding="utf-8"))
+        info = _read_live_control_info()
         if info:
             break
         time.sleep(0.2)
@@ -203,11 +401,65 @@ def _run_shell(*, background: bool = False) -> int:
 
     url = f"{info['url'].rstrip('/')}/#t={info['token']}"
     window_ref: dict[str, Any] = {}
+    bg_state: dict[str, Any] = {"quitting": False, "told": False, "icon": None}
+    shell_state: dict[str, Any] = {
+        "keep_running": True,
+        "wake_word": False,
+        "status_line": "Standing by",
+    }
+    outgoing: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+    stop_ws = threading.Event()
+
+    def _trigger_shutdown() -> None:
+        stop_ws.set()
+        _post_control_info(info, "shutdown")
+
+    closing, _hide_window, quit_app = _make_window_lifecycle(
+        window_ref,
+        bg_state,
+        get_keep_running=lambda: bool(shell_state["keep_running"]),
+        get_status_line=lambda: str(shell_state["status_line"]),
+        on_close_quit=_trigger_shutdown,
+    )
+
+    def _open_from_tray() -> None:
+        _bring_window_forward(window_ref)
+        _post_control_info(info, "summon")
+
+    def _quit_from_tray() -> None:
+        quit_app()
+        _trigger_shutdown()
+
+    if tray.AVAILABLE:
+        icon = tray.Tray(
+            "Dracula",
+            on_open=_open_from_tray,
+            on_quit=_quit_from_tray,
+            on_toggle_wake=lambda on: outgoing.put({"type": "settings.set", "patch": {"voice": {"wake_word": bool(on)}}}),
+            status=lambda: (str(shell_state["status_line"]), bool(shell_state["wake_word"])),
+        )
+        if icon.start():
+            bg_state["icon"] = icon
+        else:
+            logging.getLogger("dracula.shell").warning("no notification-area icon, so closing the window will quit Dracula")
+
+    threading.Thread(
+        target=_shell_ws_loop,
+        args=(window_ref, shell_state, bg_state, outgoing, stop_ws),
+        name="dracula-shell-ws",
+        daemon=True,
+    ).start()
+
+    hidden = background and bg_state["icon"] is not None
     try:
-        run_window(url, window_ref, title="Dracula", hidden=background)
+        run_window(url, window_ref, title="Dracula", hidden=hidden, on_closing=closing)
     except Exception as exc:
         logging.getLogger("dracula.shell").warning("HUD window backend unavailable: %s", exc)
         return EXIT_UNAVAILABLE
+    finally:
+        stop_ws.set()
+        if bg_state["icon"] is not None:
+            bg_state["icon"].stop()
     if window_ref.get("browser_fallback"):
         return EXIT_UNAVAILABLE
     return 0
@@ -255,53 +507,14 @@ def _run_core(args: argparse.Namespace) -> None:
     orb_window: Any = None
 
     def window_control(action: str) -> None:
-        win = window_ref.get("win")
-        if not win:
-            return
-        if action == "minimize":
-            win.minimize()
-        elif action == "toggle_maximize":
-            _toggle_max(win, window_ref)
-        elif action == "close":
-            win.destroy()  # asks closing() below, which hides the window instead when Dracula is to keep running
+        _apply_window_action(window_ref, action)
 
-    def closing() -> bool:
-        """Called for every way of closing the window. False keeps it: Dracula hides and stays running."""
-        icon = background["icon"]
-        if background["quitting"] or icon is None or not icon.active:
-            return True
-        try:
-            keep = bool((hub.store.get_settings().get("background") or {}).get("keep_running", True))
-        except Exception:
-            log.exception("could not read the background setting; closing normally")
-            return True
-        if not keep:
-            return True
-        # Hiding must not happen inside the close event itself, so it is done a moment later.
-        threading.Timer(0.05, hide_window).start()
-        return False
-
-    def hide_window() -> None:
-        win = window_ref.get("win")
-        if not win:
-            return
-        try:
-            win.hide()
-        except Exception:
-            log.exception("hiding the window failed")
-            return
-        icon = background["icon"]
-        if icon is not None and not background["told"]:
-            background["told"] = True
-            line, _ = hub.background_status()
-            icon.notify(f"{icon.name} is still running",
-                        f"{line}. Click this icon to open it, or right-click it to quit.")
-
-    def quit_app() -> None:
-        background["quitting"] = True
-        win = window_ref.get("win")
-        if win:
-            win.destroy()
+    closing, _hide_window, quit_app = _make_window_lifecycle(
+        window_ref,
+        background,
+        get_keep_running=lambda: bool((hub.store.get_settings().get("background") or {}).get("keep_running", True)),
+        get_status_line=lambda: hub.background_status()[0],
+    )
 
     hub = Hub(token, window_control=None if args.no_window else window_control)
     crash.install_hooks("core", fault_log=hub.faults, on_shutdown=lambda: setattr(server, "should_exit", True))
@@ -310,6 +523,7 @@ def _run_core(args: argparse.Namespace) -> None:
     _write_control_file(token, port=active_port)
     server = uvicorn.Server(uvicorn.Config(create_app(hub, port=active_port), host=HOST, port=active_port,
                                            log_config=None, ws_max_size=200_000, access_log=False))
+    hub.on_shutdown = lambda: setattr(server, "should_exit", True)
     server_thread = threading.Thread(target=server.run, name="dracula-core", daemon=True)
     server_thread.start()
     deadline = time.monotonic() + 15
@@ -322,20 +536,7 @@ def _run_core(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     def bring_forward() -> None:  # used by the wake word; it sends its own ui.focus with the reason
-        win = window_ref.get("win")
-        if not win:
-            return
-        from .shell import force_foreground
-
-        try:
-            # Restore through pywebview so the WebView2 control is resized and repainted with the window;
-            # then raise and focus it with Win32, which pywebview cannot do from a background process.
-            win.restore()
-            win.show()
-            if not force_foreground():
-                log.warning("could not bring the Dracula window to the front")
-        except Exception:
-            log.exception("bringing the window forward failed")
+        _bring_window_forward(window_ref)
 
     def show_orb() -> None:
         """Show the orb for a summon, from whichever thread asked.
@@ -359,6 +560,8 @@ def _run_core(args: argparse.Namespace) -> None:
         half works in isolation.
         """
         summon_actions(bring_forward=bring_forward, show_orb=show_orb)()
+        if args.no_window:
+            hub.call_soon(lambda: hub.broadcast(msg("ui.focus", reason="wake")))
 
     def summon() -> None:
         summon_from_gateway()
@@ -451,20 +654,20 @@ def _remove_control_file() -> None:
         pass
 
 
-def _send_control(action: str) -> int:
-    """Send a loopback control trigger (`ptt-start`, `ptt-stop`, `kill`) to the running core."""
-    import json
+def _post_control_info(
+    info: dict[str, Any],
+    action: str,
+    *,
+    timeout: float = 2.0,
+) -> tuple[bool, dict[str, Any] | None, str | None]:
     import urllib.error
     import urllib.request
 
-    path = _control_file()
     try:
-        info = json.loads(path.read_text(encoding="utf-8"))
         base = str(info["url"]).rstrip("/")
         tok = str(info["token"])
-    except (OSError, ValueError, KeyError):
-        print("Dracula core is not running (no control token file).", file=sys.stderr)
-        return 1
+    except (KeyError, TypeError):
+        return False, None, "missing control url or token"
     req = urllib.request.Request(
         f"{base}/api/control/{action}",
         data=b"{}",
@@ -472,13 +675,27 @@ def _send_control(action: str) -> int:
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=3.0) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
-            print(json.dumps(body))
-            return 0 if body.get("ok") else 1
+            return bool(body.get("ok")), body, None
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        print(f"Could not reach Dracula core: {exc}", file=sys.stderr)
+        return False, None, str(exc)
+
+
+def _send_control(action: str) -> int:
+    """Send a loopback control trigger (`ptt-start`, `ptt-stop`, `kill`) to the running core."""
+    path = _control_file()
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("Dracula core is not running (no control token file).", file=sys.stderr)
         return 1
+    ok, body, err = _post_control_info(info, action, timeout=3.0)
+    if err is not None:
+        print(f"Could not reach Dracula core: {err}", file=sys.stderr)
+        return 1
+    print(json.dumps(body))
+    return 0 if ok else 1
 
 
 def _audit_verify(*, as_json: bool = False) -> int:

@@ -16,7 +16,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from .config import PORT, ROOT
+from .config import DATA_DIR, PORT, ROOT
 
 log = logging.getLogger("dracula.tray")
 
@@ -35,6 +35,7 @@ _WM_APP = 0x8000
 _WM_TRAY = _WM_APP + 1
 _WM_SUMMON = _WM_APP + 2
 _WM_NOTIFY = _WM_APP + 3
+_WM_STATE = _WM_APP + 4
 _OPEN, _WAKE, _QUIT = 1001, 1002, 1003
 
 
@@ -184,6 +185,8 @@ class Tray:
         self._on_open, self._on_quit, self._on_toggle_wake, self._status = on_open, on_quit, on_toggle_wake, status
         self._hwnd = 0
         self._icon = 0
+        self._default_icon = 0
+        self._win_icons: dict[str, int] = {}
         self._tip = ""
         self._tray_state = "idle"
         self._mic_active = False
@@ -250,7 +253,41 @@ class Tray:
                 self._icon.icon = self._load_linux_image(resolved)
             except Exception:
                 pass
+        elif sys.platform == "win32" and self._hwnd:
+            import win32gui
+
+            try:
+                win32gui.PostMessage(self._hwnd, _WM_STATE, 0, 0)
+            except win32gui.error:
+                pass
         return resolved
+
+    def _load_win_state_icon(self, state: str) -> int:
+        if state in self._win_icons:
+            return self._win_icons[state]
+        if state == "idle":
+            if self._default_icon:
+                self._win_icons[state] = self._default_icon
+            return self._default_icon
+        png_path = tray_icon_path(state, mono=False, size=32)
+        if not png_path.is_file():
+            return self._default_icon
+        import win32con
+        import win32gui
+        from PIL import Image
+
+        ico_dir = DATA_DIR / "tray_icons"
+        ico_dir.mkdir(parents=True, exist_ok=True)
+        ico_path = ico_dir / f"tray_{state}.ico"
+        try:
+            Image.open(png_path).convert("RGBA").save(ico_path, format="ICO", sizes=[(32, 32)])
+            hicon = int(win32gui.LoadImage(0, str(ico_path), win32con.IMAGE_ICON, 32, 32, win32con.LR_LOADFROMFILE))
+            if hicon:
+                self._win_icons[state] = hicon
+                return hicon
+        except Exception:
+            log.debug("could not load Win32 tray state icon for %s", state, exc_info=True)
+        return self._default_icon
 
     def stop(self) -> None:
         if _IS_LINUX and self._icon:
@@ -316,6 +353,7 @@ class Tray:
             window_class.lpszClassName = _CLASS
             window_class.lpfnWndProc = {
                 _WM_TRAY: self._on_icon, _WM_SUMMON: self._on_summon, _WM_NOTIFY: self._on_notify,
+                _WM_STATE: self._on_state,
                 win32con.WM_TIMER: self._on_timer, win32con.WM_DESTROY: self._on_destroy,
                 taskbar_created: self._on_taskbar_created,
             }
@@ -327,6 +365,7 @@ class Tray:
                     win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE)
             except win32gui.error:
                 self._icon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+            self._default_icon = self._icon
             self._add_icon()
             import ctypes
 
@@ -353,6 +392,22 @@ class Tray:
                 win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, self._icon_data(win32gui.NIF_TIP, tip))
             except win32gui.error:
                 pass
+        return 0
+
+    def _on_state(self, hwnd: int, message: int, wparam: int, lparam: int) -> int:
+        import win32gui
+
+        if not self.active:
+            return 0
+        self._icon = self._load_win_state_icon(self._tray_state)
+        self._tip = self._tooltip()
+        try:
+            win32gui.Shell_NotifyIcon(
+                win32gui.NIM_MODIFY,
+                self._icon_data(win32gui.NIF_ICON | win32gui.NIF_TIP, self._tip),
+            )
+        except win32gui.error:
+            pass
         return 0
 
     def _on_notify(self, hwnd: int, message: int, wparam: int, lparam: int) -> int:
@@ -423,6 +478,13 @@ class Tray:
             win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (self._hwnd, 0))
         except win32gui.error:
             pass
+        for hicon in set(self._win_icons.values()):
+            if hicon and hicon != self._default_icon:
+                try:
+                    win32gui.DestroyIcon(hicon)
+                except win32gui.error:
+                    pass
+        self._win_icons.clear()
         self.active = False
         win32gui.PostQuitMessage(0)
         return 0
