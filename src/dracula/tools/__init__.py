@@ -68,6 +68,7 @@ from . import (
     skill_tools,
     system,
     telegram_tools,
+    terminal_tools,
     timer_tools,
     uat_tools,
     verification_tools,

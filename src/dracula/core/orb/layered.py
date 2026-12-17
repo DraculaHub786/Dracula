@@ -82,25 +82,21 @@ def image_to_premultiplied_bgra(image: Image.Image) -> bytes:
     return bgra.tobytes()
 
 
-def apply_per_pixel_alpha(
+def apply_bgra_surface(
     hwnd: int,
-    image: Image.Image,
+    bgra: bytes,
+    w: int,
+    h: int,
     *,
     pos: tuple[int, int] | None = None,
     user32: Any = None,
     gdi32: Any = None,
 ) -> bool:
-    """Composite a Pillow RGBA frame onto a Win32 layered window with per-pixel alpha (C4.2).
-
-    Replaces the lime colour key on native layered orb windows so cards and glow halos have zero
-    colour-key fringe. Safe on non-Windows/zero handles (returns False).
-    """
+    """Composite premultiplied top-down BGRA bytes onto a Win32 layered window (`UpdateLayeredWindow`)."""
     if (sys.platform != "win32" and user32 is None) or not hwnd:
         return False
-    w, h = image.size
-    if w <= 0 or h <= 0:
+    if w <= 0 or h <= 0 or len(bgra) != w * h * 4:
         return False
-    bgra = image_to_premultiplied_bgra(image)
 
     try:
         u32 = user32 or ctypes.windll.user32
@@ -120,7 +116,7 @@ def apply_per_pixel_alpha(
         bmi = _BITMAPINFO()
         bmi.bmiHeader.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
         bmi.bmiHeader.biWidth = w
-        bmi.bmiHeader.biHeight = -h  # top-down DIB matches PIL row order
+        bmi.bmiHeader.biHeight = -h  # top-down DIB matches top-down row order
         bmi.bmiHeader.biPlanes = 1
         bmi.bmiHeader.biBitCount = 32
         bmi.bmiHeader.biCompression = BI_RGB
@@ -161,6 +157,33 @@ def apply_per_pixel_alpha(
     except Exception:
         log.debug("UpdateLayeredWindow per-pixel alpha failed", exc_info=True)
         return False
+
+
+def apply_per_pixel_alpha(
+    hwnd: int,
+    image: Image.Image,
+    *,
+    pos: tuple[int, int] | None = None,
+    user32: Any = None,
+    gdi32: Any = None,
+) -> bool:
+    """Composite a Pillow RGBA frame onto a Win32 layered window with per-pixel alpha (C4.2).
+
+    Replaces the lime colour key on native layered orb windows so cards and glow halos have zero
+    colour-key fringe. Safe on non-Windows/zero handles (returns False).
+    """
+    w, h = image.size
+    if w <= 0 or h <= 0:
+        return False
+    return apply_bgra_surface(
+        hwnd,
+        image_to_premultiplied_bgra(image),
+        w,
+        h,
+        pos=pos,
+        user32=user32,
+        gdi32=gdi32,
+    )
 
 
 def is_edge_hover(x: int, y: int, width: int, height: int, *, margin: int = EDGE_HANDLE_PX) -> bool:

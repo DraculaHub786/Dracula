@@ -143,7 +143,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "manual_provider": None,
     },
     "models": {},  # provider id -> chosen model id
-    "voice": {"speak": False, "auto_send": True, "quiet_ms": 1200,
+    "voice": {"speak": True, "auto_send": True, "quiet_ms": 1200,
               "wake_word": True, "wake_sensitivity": 0.5, "wake_keys": "", "ptt_keys": "",
               "wake_ack": True, "wake_reply": "Yes?", "wake_aliases": [],
               # "auto" lets the recogniser detect the language. A specific code ("hi", "mr") is

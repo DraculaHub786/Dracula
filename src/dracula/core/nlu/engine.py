@@ -253,6 +253,8 @@ class Engine:
                 return None
             values[name] = value
             args[slot.arg] = value
+        if template.tool in _LAUNCH_TOOLS and any(_CHAINED.search(str(v)) for v in values.values()):
+            return None
         try:
             spoken = template.spoken.format(**values)
         except (KeyError, IndexError):
@@ -272,6 +274,11 @@ class Engine:
         if slot.type == "word":
             return slot.values.get(raw.strip().casefold())
         return re.sub(r"\s+", " ", raw).strip() or None
+
+
+# A launch slot holding one of these is a second instruction, not an app or site name.
+_LAUNCH_TOOLS = frozenset({"apps_open", "browser_launch_profile"})
+_CHAINED = re.compile(r"\b(?:search|play|type|run|check)\b")
 
 
 def _normalise(text: str) -> str:

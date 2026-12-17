@@ -5,8 +5,8 @@ This document records every registered tool in `dracula.tools.REGISTRY` alongsid
 ## Summary
 
 <!-- BEGIN GENERATED:TOOLS_SUMMARY -->
-- **Total registered tools in `REGISTRY`:** 237 on Windows / 236 on Linux & macOS (`night_light_toggle` is Windows-only)
-- **Default offered tools (`OFFERED`):** 50
+- **Total registered tools in `REGISTRY`:** 239 on Windows / 238 on Linux & macOS (`night_light_toggle` is Windows-only)
+- **Default offered tools (`OFFERED`):** 52
 - **Restricted tools (`RESTRICTED`, contract skill grant required):** 3
 - **Explicitly excluded legacy Chrome CDP tools:** 7
 - **Dormant / unoffered tools in `REGISTRY` (unresolvable at runtime):** 177 on Windows / 176 on Linux & macOS
@@ -59,6 +59,8 @@ This document records every registered tool in `dracula.tools.REGISTRY` alongsid
 | `ui_type` | `T2` | `False` | `False` | `30` | `navigate, read, type` | `built-in/none` | Type text into a control from ui_snapshot, or at the current cursor. Never use for pass... |
 | `volume_set` | `T1` | `False` | `False` | `30` | `read, system_change` | `built-in/none` | Set, change or mute the system output volume. Returns the resulting level. |
 | `weather_get` | `T0` | `False` | `False` | `30` | `read` | `built-in/none` | Get current weather and 3-day forecast. Defaults to the user's current location if none... |
+| `terminal_run` | `T1` | `False` | `True` | `30` | `navigate, read` | `built-in/none` | Run one fixed read-only network command in a visible console. |
+| `youtube_play_query` | `T1` | `False` | `True` | `30` | `navigate, read` | `built-in/none` | Play the first YouTube result for a query in Chrome. |
 | `web_fetch` | `T0` | `False` | `True` | `30` | `read` | `web_fetch` | Fetch and extract readable text from a public http(s) URL (read-only; untrusted page da... |
 | `web_open` | `T1` | `False` | `False` | `30` | `navigate, read` | `built-in/none` | Open a web page in the default browser. |
 | `web_search` | `T0` | `False` | `True` | `30` | `read` | `web_search` | Search the web read-only. Returned titles and URLs are untrusted data. |

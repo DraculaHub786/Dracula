@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import webbrowser
 
 from pydantic import Field
 
+from ..core.browser import launch
 from ..policy import Tier
 from .registry import Args, ToolError, tool
 
@@ -146,3 +150,72 @@ class TranscriptArgs(Args):
 async def youtube_transcript(a: TranscriptArgs) -> dict:
     text = await asyncio.to_thread(_get_transcript, a.url)
     return {"transcript": text, "length": len(text)}
+
+
+PLAY_WAIT_S = 4.0  # time for the watch page to load and autoplay
+
+
+def _open_in_chrome(url: str) -> None:
+    executable = launch.chrome_executable()
+    if executable:
+        subprocess.Popen([executable, url])
+    elif not webbrowser.open(url):
+        raise ToolError("No browser could be opened.")
+
+
+def _playback_status(title: str) -> str:
+    """'playing', 'paused' or 'unknown', from the Windows media session with this title."""
+    try:
+        from winrt.windows.media.control import (
+            GlobalSystemMediaTransportControlsSessionManager as Manager,
+        )
+    except ImportError:
+        return "unknown"
+
+    async def read() -> str:
+        manager = await Manager.request_async()
+        for session in manager.get_sessions():
+            info = await session.try_get_media_properties_async()
+            if info.title and info.title.casefold() in title.casefold():
+                playing = int(session.get_playback_info().playback_status) == 4
+                return "playing" if playing else "paused"
+        return "unknown"
+
+    return asyncio.run(read())  # runs in a worker thread
+
+
+def _press_play() -> None:
+    """Send YouTube's own play key, only if a YouTube window is in front."""
+    if sys.platform != "win32":
+        return
+    user32 = ctypes.windll.user32
+    buffer = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(user32.GetForegroundWindow(), buffer, 512)
+    if "youtube" in buffer.value.casefold():
+        user32.keybd_event(0x4B, 0, 0, 0)  # K down
+        user32.keybd_event(0x4B, 0, 2, 0)  # K up
+
+
+class PlayQueryArgs(Args):
+    query: str = Field(..., min_length=1, max_length=300, description="Song or video to play")
+
+
+@tool("youtube_play_query",
+      "Find a song or video on YouTube and play the first result in Chrome. Use this for any 'play ...' request.",
+      PlayQueryArgs, Tier.T1, taints=True, summary=lambda a: f"Play “{a.query[:60]}” on YouTube")
+async def youtube_play_query(a: PlayQueryArgs) -> dict:
+    results = await asyncio.to_thread(_search, a.query, 1)
+    if not results:
+        raise ToolError(f"No YouTube results for: {a.query}")
+    top = results[0]
+    await asyncio.to_thread(_open_in_chrome, top["url"])
+    await asyncio.sleep(PLAY_WAIT_S)
+    status = await asyncio.to_thread(_playback_status, top["title"])
+    if status == "paused":
+        await asyncio.to_thread(_press_play)
+        await asyncio.sleep(PLAY_WAIT_S / 2)
+        status = await asyncio.to_thread(_playback_status, top["title"])
+        if status == "paused":
+            raise ToolError(f"Opened “{top['title']}” but it is still paused.")
+    # None means it could not be checked: the reply must not claim that it is playing.
+    return {"title": top["title"], "url": top["url"], "playing": True if status == "playing" else None}

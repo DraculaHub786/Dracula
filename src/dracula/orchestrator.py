@@ -34,6 +34,8 @@ from .core.integrations import (
     classify_route,
     dispatch_specialist,
 )
+from .core.orb import border as orb_border
+from .core.orb import border_win32
 from .core.task_supervisor import spawn_tracked
 from .errors import NeedsUser
 from .outcome_verify import OutcomeVerifier
@@ -59,13 +61,13 @@ its ref with ui_click / ui_type. Take a new snapshot after the screen changes; r
 - For terminal/console windows (Command Prompt, cmd, PowerShell, Terminal) or focused editors without UIA control refs, \
 do NOT stop after opening the window or tell the user to type commands themselves: call ui_type with enter=True \
 (omitting ref, optionally passing window='Command Prompt' or window='cmd') to type and execute the requested command directly. \
-For local network/IP details, call system_status as well.
+When the user asks to see a network check in cmd or a terminal, use terminal_run; \
+for a command it does not offer, say so.
 - To use a website: browser_open, then browser_snapshot, then browser_click / browser_type by ref. This is \
 {name}'s own browser window with its own saved sign-ins. If a site needs a login, ask the user to sign in \
 there themselves; never type passwords, one-time codes or card numbers.
-- When asked to play a specific YouTube song/video in Chrome, first find its direct youtube.com/watch?v=... URL with \
-web_search (or open it in {name}'s browser and click the first result with browser_snapshot + browser_click) so \
-playback actually starts instead of leaving a search-results page open.
+- To play a song or video, call youtube_play_query once. It opens the video itself, so do not open a search \
+page first. Say it is playing only if the result has playing=true. If the user did not name a song, ask which.
 - For email use the email_* tools; for anything they cannot do, use the webmail site in the browser.
 - Tools named mcp__<server>__<tool> come from servers the user connected; use them when they fit.
 - When a request is clear and low-risk, act; do not ask for permission in chat. The system itself asks the \
@@ -132,6 +134,7 @@ class Orchestrator:
         browser_use: BrowserUseAdapter | None = None,
         ufo2: UFO2Adapter | None = None,
         verifier: OutcomeVerifier | None = None,
+        border: border_win32.BorderController | None = None,
     ) -> None:
         self.store = store
         self.router = router
@@ -139,6 +142,8 @@ class Orchestrator:
         self.browser_use = browser_use or BrowserUseAdapter()
         self.ufo2 = ufo2 or UFO2Adapter()
         self.verifier = verifier or OutcomeVerifier()
+        self._border = border or border_win32.create_border_controller()
+        self._border_task: asyncio.Task[Any] | None = None
         self.state: str = "idle"
         self._task: asyncio.Task[None] | None = None
         self._pending: dict[str, _Pending] = {}
@@ -201,6 +206,9 @@ class Orchestrator:
     async def cancel(self, reason: str = "Cancelled.") -> bool:
         """Kill switch (SEC-8 / C2.9): stop speech immediately, deny approvals, cancel run & workers."""
         speech.stop()
+        if self._border_task is not None and not self._border_task.done():
+            self._border_task.cancel()
+        self._border.clear()
         for pending in list(self._pending.values()):
             if not pending.future.done():
                 pending.future.set_result(("deny", False))
@@ -244,10 +252,12 @@ class Orchestrator:
     # -- run ------------------------------------------------------------------------------------
 
     async def _run_guarded(self, run: Run, text: str) -> None:
+        cancelled = False
         try:
             await self._run(run, text)
             await self._set_state("idle")
         except asyncio.CancelledError:
+            cancelled = True
             await self._broadcast(msg("assistant.done", run_id=run.id, cancelled=True))
             await self._set_state("idle")
             raise
@@ -259,6 +269,9 @@ class Orchestrator:
             await self._broadcast(msg("error", message="Something went wrong inside Dracula. Details are in the log.",
                                       code="internal", run_id=run.id))
             await self._fault("internal error")
+        finally:
+            if not cancelled:
+                self._border.schedule_hide()
 
     async def _fault(self, detail: str) -> None:
         """ERROR is shown briefly, then the machine returns to IDLE on its own (PRD §7.1)."""
@@ -738,6 +751,8 @@ class Orchestrator:
             run_id=run.id, step=step, tool=tool.name, args_hash=args_hash, idempotent=idempotent, summary=summary,
         )
         journal_state = "failed"
+        track_border = orb_border.should_outline_tool(tool.name)
+        before_windows = await asyncio.to_thread(self._border.snapshot_windows) if track_border else set()
         try:
             extra_timeout = getattr(args, "timeout_s", None)
             base_timeout = float(getattr(tool, "timeout_s", 30.0) or TOOL_TIMEOUT_S)
@@ -747,6 +762,13 @@ class Orchestrator:
             result = await run_bounded(tool.handler(args), budget)
             status, error = "ok", None
             journal_state = "completed"
+            if track_border:
+                if self._border_task is not None and not self._border_task.done():
+                    self._border_task.cancel()
+                self._border_task = spawn_tracked(
+                    asyncio.to_thread(self._border.attach_after, tool.name, before_windows),
+                    name=f"border:{tool.name}",
+                )
         except NeedsUser as exc:
             # T4.1: a step only the person can take. Not a failure and not a fault - the `handoff`
             # state stays until they act, because the work genuinely cannot continue without them.
@@ -1039,9 +1061,12 @@ _COMPLEX = re.compile(
     r"review|research|step by step|figure out|investigate|refactor|how (do|can|would|should))\b")
 
 
+_CHAIN = re.compile(r"(?i)\band\b.*\b(?:search|play|type|run|check|do|open)\b")
+
+
 def is_simple_request(text: str) -> bool:
     """Short single-intent commands ("open notepad", "mute") can use the fast model (FR-P8)."""
-    return len(text.split()) <= 14 and "\n" not in text and not _COMPLEX.search(text)
+    return len(text.split()) <= 14 and "\n" not in text and not _COMPLEX.search(text) and not _CHAIN.search(text)
 
 
 def _trim_to_valid(history: list[dict[str, Any]]) -> list[dict[str, Any]]:

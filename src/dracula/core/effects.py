@@ -118,6 +118,7 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
         ),
         "navigate",
     ),
+    (r"\bplay\s+(?!music\b|pause\b)[a-z0-9]", "navigate"),
     (r"(खोलो|खोल|चालू\s*करो|उघडा|उघड|शोध|सर्च|ढूंढो|स्विच|पर\s*जाओ|पर\s*आओ)", "navigate"),
 )
 

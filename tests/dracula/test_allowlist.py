@@ -44,7 +44,7 @@ ADDED_AFTER_APPENDIX_A = frozenset({
     "weather_get",
     "git_status",
     "web_search",
-    "web_fetch",
+    "web_fetch", "terminal_run", "youtube_play_query",
     "timer_cancel",
     "reminder_set",
     "reminder_list",

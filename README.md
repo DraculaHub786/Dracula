@@ -6,7 +6,7 @@
 <p align="center">
   <b>Voice-First Safety-Bounded Desktop Assistant for Windows &amp; Linux</b><br/>
 <!-- BEGIN GENERATED:README_TAGLINE -->
-  English &amp; Hindi (+ Marathi/Bhojpuri beta) · 50 allowlisted tools (237 Windows / 236 Linux &amp; macOS registered) · Task-Contract Gated
+  English &amp; Hindi (+ Marathi/Bhojpuri beta) · 52 allowlisted tools (239 Windows / 238 Linux &amp; macOS registered) · Task-Contract Gated
 <!-- END GENERATED:README_TAGLINE -->
 </p>
 
@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/python-3.12-blue" alt="Python 3.12"/>
   <img src="https://img.shields.io/badge/react-19-61DAFB" alt="React 19"/>
 <!-- BEGIN GENERATED:README_BADGE -->
-  <img src="https://img.shields.io/badge/allowlisted_tools-50-green" alt="50 Allowlisted Tools"/>
+  <img src="https://img.shields.io/badge/allowlisted_tools-52-green" alt="52 Allowlisted Tools"/>
 <!-- END GENERATED:README_BADGE -->
 </p>
 
@@ -81,7 +81,7 @@ Rename the assistant to anything you want from Settings or during onboarding. Th
 - **Streaming responses** with token-by-token output and model attribution
 
 <!-- BEGIN GENERATED:README_TOOLS_HEADER -->
-### Computer Control (50 Allowlisted / 237 Windows, 236 Linux Registered Tools across 69 modules)
+### Computer Control (52 Allowlisted / 239 Windows, 238 Linux Registered Tools across 70 modules)
 <!-- END GENERATED:README_TOOLS_HEADER -->
 
 **Desktop and Windows**
@@ -308,7 +308,7 @@ Dracula
 |   |-- Provider Router (9 providers, health tracking, fallback)
 |   |-- Policy Engine (tier enforcement, taint tracking)
 |   |-- Fast-Path Intent Matcher (instant commands)
-|   |-- Tool Registry (50 allowlisted / 237 Windows, 236 Linux registered across 69 modules, pydantic validation)
+|   |-- Tool Registry (52 allowlisted / 239 Windows, 238 Linux registered across 70 modules, pydantic validation)
 <!-- END GENERATED:README_ARCH_COUNTS -->
 |   |-- Background Task Engine (SQLite, checkpointing)
 |   |-- Deep Research Pipeline (5-stage with verification)
@@ -458,7 +458,7 @@ Dracula/
 |   |-- orchestrator.py   # Agent loop, specialist routing, contract gate, kill switch
 |   |-- providers/        # LLM provider implementations
 <!-- BEGIN GENERATED:README_STRUCT_COUNTS -->
-|   |-- tools/            # 50 allowlisted tools (237 Windows / 236 Linux registered across 69 modules)
+|   |-- tools/            # 52 allowlisted tools (239 Windows / 238 Linux registered across 70 modules)
 <!-- END GENERATED:README_STRUCT_COUNTS -->
 |   |-- host/             # Operating-system layer (Windows, Linux, macOS)
 |   |-- doctor.py         # `dracula --doctor` self-check

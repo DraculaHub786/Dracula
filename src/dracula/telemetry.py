@@ -173,6 +173,6 @@ def sample() -> dict[str, Any]:
             "net_down_kbps": round(down * 8 / 1000, 1),
             "net_up_kbps": round(up * 8 / 1000, 1),
             "interfaces": interfaces[:8],
-            "battery": {"percent": batt.percent, "plugged": bool(batt.power_plugged)} if batt else None,
+            "battery": {"percent": batt.percent, "plugged": batt.power_plugged is True} if batt else None,
             "top": _top_processes(),
         }

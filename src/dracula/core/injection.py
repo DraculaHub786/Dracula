@@ -140,6 +140,7 @@ _TOOL_CHANNEL: dict[str, Channel] = {
     "deep_research": Channel.TOOL_OUTPUT, "regulatory_compare": Channel.TOOL_OUTPUT,
     "uat_trace": Channel.TOOL_OUTPUT, "youtube_transcript": Channel.TOOL_OUTPUT,
     "shell_run": Channel.TOOL_OUTPUT,
+    "terminal_run": Channel.TOOL_OUTPUT, "youtube_play_query": Channel.TOOL_OUTPUT,
 }
 
 

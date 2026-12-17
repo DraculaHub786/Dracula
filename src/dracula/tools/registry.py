@@ -98,6 +98,7 @@ OFFERED: frozenset[str] = frozenset({
     "git_status",
     # Phase C7 safe capability expansion (read-only search/fetch, unified timers/reminders, calendar, email).
     "web_search", "web_fetch",
+    "youtube_play_query", "terminal_run",
     "timer_cancel", "reminder_set", "reminder_list", "reminder_cancel",
     "calendar_list", "calendar_create",
     "email_list", "email_read", "email_draft", "email_send",
@@ -285,6 +286,8 @@ _EFFECTS: dict[str, frozenset[str]] = {
     "git_status": _R,
     # Phase C7 capability expansion: reviewed effects matching Tier, sensitive flag, and Contract rules.
     "web_search": _R,
+    "youtube_play_query": frozenset({"read", "navigate"}),
+    "terminal_run": frozenset({"read", "navigate"}),
     "web_fetch": _R,
     "timer_cancel": _S,
     "reminder_set": _S,

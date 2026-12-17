@@ -1,15 +1,15 @@
 # Status
 
-Next action: Run `H1`–`H9` human/hardware/VM verification checklist (`STATUS.md`) & monitor Linux/Windows CI on push.
+Next action: Run live Windows manual checks `M1`–`M10` & `H1`–`H9` (`STATUS.md`), then push to `origin/dracula`.
 
 ## At-a-Glance Truth Ledger
 
 - **Platform target:** Windows 10/11 (primary, verified locally), Linux X11 (unit-tested + CI Xvfb; VM E2E in R7/H2), Linux Wayland (degraded: CLI `push-to-talk` / `kill`, optional `GtkLayerShell` or `tray_fallback` on GNOME), macOS (inherited, non-gating per `DEC-009`).
-- **Tools & Contracts:** `50` allowlisted tools (`237` registered on Windows, `236` on Linux/macOS; `night_light_toggle` Win32-only), strict `TaskContract` gate, single-turn arg repair, fail-closed post-action verifiers, unified SQLite `TimerManager` (`D-06`), SSRF-hardened `net_guard` (`R0.1`).
+- **Tools & Contracts:** `52` allowlisted tools (`239` registered on Windows, `238` on Linux/macOS; `night_light_toggle` Win32-only), strict `TaskContract` gate, single-turn arg repair, fail-closed post-action verifiers, unified SQLite `TimerManager` (`D-06`), SSRF-hardened `net_guard` (`R0.1`).
 - **Voice & NLU:** Default wake uses two-stage `VoiceActivityDetector` (`core/vad.py`) + bounded <= 2 s `"Dracula"` STT verification (`DEC-023`; `hey_jarvis` removed from default downloads); live Gemini `gemini-flash-lite-latest` synthetic eval hits **0.0% EN WER (100% intent)** and **35.7% HI WER (100% intent)** (`docs/eval_voice.md`). Real human room audio (`T7.2`), 2h false-wake `dracula.onnx` gate (`T7.3`), and `mr`/`bho` native review (`T2.6`) remain **human-gated**.
 - **Orb & UI:** Pure Pillow 4× analytic orb (`DEC-018`) matching `design/orb/png/*@112.png` within `<= 2%` premultiplied RGBA error; Win32 uses native `Win32LayeredOverlay` (`WS_EX_LAYERED` + `UpdateLayeredWindow` per-pixel alpha, replacing `#00ff00` pywebview colour-key) verified on live Windows 11 (`0` green pixels) alongside supervised HUD/Tray/shutdown wiring; Linux uses GTK3 ARGB + `input_shape_combine_region` + optional `GtkLayerShell` overlay (`tray_fallback` on GNOME). Visual eye checks (`H1`, `H2`) remain **human-gated**.
 
-## Remaining Work Progress (`docs/archive/REMAINING_WORK.md`)
+## Remaining Work Progress (`R0`–`R9`)
 
 | Task | Scope | State | Evidence | Windows | Linux |
 |---|---|---|---|---|---|
@@ -64,6 +64,7 @@ Next action: Run `H1`–`H9` human/hardware/VM verification checklist (`STATUS.m
 ## Legacy Stages & Specialist Integrations (`T0`–`T10`, `Int-0`–`Int-7`)
 
 - **T0–T10:** Security boundaries (`TaskContract`, hash-chained SQLite audit, sandbox timeouts, encrypted `LearnedStore`, 300-case fuzz, EN/HI NLU packs, Chrome MV3 extension + mock Chromium `LoginHandoff` / `PromptDictation` + site YAML packs) verified locally. `mr.yaml` and `bho.yaml` remain `status: beta` pending native review (`T2.6`).
+- **Upgrade Plan (Steps 0–5):** Applied Steps 0–3 & 5 (`voice.speak=True` default, NLU multi-step guard, `youtube_play_query` + `winrt-*` media session check + `yt-dlp`, visible `terminal_run` + temp cleanup, `is_simple_request` chain guard), and built Step 4 Win32 rotating border (`core/orb/border.py`, `core/orb/border_win32.py`, `Orchestrator._execute` + `cancel()`). Automated checks: `test_upgrade_plan.py` + `test_border_win32.py` + `test_allowlist.py` (`49 passed`), full suite ran (`2136 passed, 27 skipped`; `test_r1_supervision.py` `4 passed` on rerun). Live Windows manual checks `M1`–`M10` remain **human-gated**.
 - **Specialists (`Int-0`–`Int-7`):** `Browser Use` (`DEC-013`) and Windows `UFO²` (`DEC-014`) run as isolated subprocess workers outside core dependencies when explicitly enabled and installed via `scripts/setup_local_specialists.py`; `01` rejected under AGPL (`DEC-012`).
 
 ## Blocked & Human-Gated Checklist (Never Fake-Verified)
@@ -80,6 +81,7 @@ Next action: Run `H1`–`H9` human/hardware/VM verification checklist (`STATUS.m
 | `H7` / `T10.5` | Clean Windows VM + Ubuntu VM installer (`build_windows.ps1` / `build_linux.sh`) & clean uninstall test | **human-gated** |
 | `H8` | Optional live multi-step E2E with `.venv-browser-use` & `.venv-ufo2` | **human-gated (optional)** |
 | `H9` | Pre-release live `OpenAI` / `Anthropic` / `Groq` API checks + `pip-audit` + security sign-off | **human-gated (only Gemini key configured)** |
+| `M1`–`M10` | Live Windows upgrade manual checks: typed chat spoken (`M1`), YouTube play (`M2`–`M4`), visible console `terminal_run` (`M5`–`M6`), kill switch during speech (`M7`), rotating red border follow/minimize/click-through/capture-exclude (`M8`–`M10`) | **human-gated** |
 
 ## Verified Facts About Libraries
 
