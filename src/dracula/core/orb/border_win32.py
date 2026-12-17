@@ -23,6 +23,8 @@ from .win32_overlay import (
     PM_REMOVE,
     SW_HIDE,
     SWP_NOACTIVATE,
+    SWP_NOMOVE,
+    SWP_NOSIZE,
     WS_EX_LAYERED,
     WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW,
@@ -68,7 +70,7 @@ def _window_title(u32: Any, hwnd: int) -> str:
 def _window_pid(u32: Any, hwnd: int) -> int | None:
     pid = wintypes.DWORD(0)
     u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    return int(pid.value) if pid.value else None
+    return pid.value if pid.value else None
 
 
 def _is_cloaked(dwmapi: Any, hwnd: int) -> bool:
@@ -116,7 +118,7 @@ def _extended_bounds(u32: Any, dwmapi: Any, hwnd: int) -> border.Rect | None:
             ok = hr == 0
     if not ok and not u32.GetWindowRect(hwnd, ctypes.byref(rect)):
         return None
-    left, top, right, bottom = int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)
+    left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
     if right - left <= 4 or bottom - top <= 4:
         return None
     return (left, top, right, bottom)
@@ -188,10 +190,16 @@ class Win32BorderController(BorderController):
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._hide_timer: threading.Timer | None = None
+        self._generation = 0  # bumped by clear(), so a late attach cannot redraw
+        self._armed = 0
+        self._pending_hide: float | None = None
         self._own_hwnds: set[int] = set()
         self._wndproc_ref: Any = None
 
     def snapshot_windows(self) -> set[int]:
+        with self._lock:
+            self._armed = self._generation
+            self._pending_hide = None
         if sys.platform != "win32":
             return set()
         return set(self._visible_windows())
@@ -206,7 +214,7 @@ class Win32BorderController(BorderController):
         enum_cb = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
         def _visit(hwnd: int, _lparam: int) -> bool:
-            h = int(hwnd)
+            h = hwnd
             if _is_border_candidate(u32, dwmapi, h, exclude):
                 found.append(h)
             return True
@@ -249,7 +257,7 @@ class Win32BorderController(BorderController):
             after = self._visible_windows()
             fg = self._foreground_candidate()
             chosen = border.pick_window(before, after, fg)
-        if chosen:
+        if chosen and self._armed == self._generation:
             self.show(chosen)
         return chosen
 
@@ -260,7 +268,7 @@ class Win32BorderController(BorderController):
             if self._hide_timer is not None:
                 self._hide_timer.cancel()
                 self._hide_timer = None
-            self._target_hwnd = int(hwnd)
+            self._target_hwnd = hwnd
             if self._thread is not None and self._thread.is_alive():
                 return
             self._stop = threading.Event()
@@ -268,20 +276,27 @@ class Win32BorderController(BorderController):
             t = threading.Thread(target=self._run_loop, args=(stop_evt,), name="dracula-border", daemon=True)
             self._thread = t
             t.start()
+            if self._pending_hide is not None:  # the run finished before the window was found
+                self._start_hide_timer(self._pending_hide)
 
     def schedule_hide(self, delay_s: float = border.BORDER_LINGER_S) -> None:
         with self._lock:
-            if self._thread is None or not self._thread.is_alive():
-                return
-            if self._hide_timer is not None:
-                self._hide_timer.cancel()
-            timer = threading.Timer(max(0.1, float(delay_s)), self.clear)
-            timer.daemon = True
-            self._hide_timer = timer
-            timer.start()
+            self._pending_hide = delay_s
+            if self._thread is not None and self._thread.is_alive():
+                self._start_hide_timer(delay_s)
+
+    def _start_hide_timer(self, delay_s: float) -> None:
+        """Caller holds the lock."""
+        if self._hide_timer is not None:
+            self._hide_timer.cancel()
+        self._hide_timer = threading.Timer(max(0.1, float(delay_s)), self.clear)
+        self._hide_timer.daemon = True
+        self._hide_timer.start()
 
     def clear(self) -> None:
         with self._lock:
+            self._generation += 1
+            self._pending_hide = None
             if self._hide_timer is not None:
                 self._hide_timer.cancel()
                 self._hide_timer = None
@@ -337,6 +352,8 @@ class Win32BorderController(BorderController):
         g32 = ctypes.windll.gdi32
         k32 = ctypes.windll.kernel32
         dwmapi = getattr(ctypes.windll, "dwmapi", None)
+        with contextlib.suppress(Exception):
+            u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
         strips = self._create_strip_windows(u32, k32)
         if len(strips) != 4:
             for h in strips:
@@ -345,6 +362,7 @@ class Win32BorderController(BorderController):
             return
         with self._lock:
             self._own_hwnds = set(strips)
+            initial_target = self._target_hwnd
 
         msg = wintypes.MSG()
         cached_key: tuple[border.Rect, int, bool] | None = None
@@ -352,6 +370,9 @@ class Win32BorderController(BorderController):
         hidden = False
         interval_s = 1.0 / border.BORDER_FPS
         started = self._clock()
+        tracked_target = initial_target
+        tracked_pid = _window_pid(u32, initial_target) if initial_target else None
+        last_fg = 0
 
         try:
             while not stop_evt.is_set():
@@ -362,6 +383,26 @@ class Win32BorderController(BorderController):
 
                 with self._lock:
                     target = self._target_hwnd
+                if target != tracked_target:
+                    tracked_target = target
+                    tracked_pid = _window_pid(u32, target) if target else None
+                    cached_key = None
+
+                fg = u32.GetForegroundWindow() or 0
+                if (
+                    fg
+                    and fg != target
+                    and fg not in self._own_hwnds
+                    and tracked_pid is not None
+                    and _window_pid(u32, fg) == tracked_pid
+                    and _is_border_candidate(u32, dwmapi, fg, self._own_hwnds)
+                ):
+                    target = fg
+                    tracked_target = fg
+                    with self._lock:
+                        self._target_hwnd = fg
+                    cached_key = None
+
                 if not target or not u32.IsWindow(target):
                     break
 
@@ -382,17 +423,23 @@ class Win32BorderController(BorderController):
                 thickness = max(8, round(border.BORDER_BASE_PX * scale))
                 inside = _draw_inside_window(u32, target, rect, thickness)
                 key = (rect, thickness, inside)
+                bounds_changed = key != cached_key or hidden
                 if key != cached_key:
                     cached_fields = border.build_strip_fields(rect, thickness, inside=inside)
                     cached_key = key
 
                 phase = ((self._clock() - started) / border.BORDER_TURN_S) % 1.0
+                fg_changed = fg != last_fg
+                last_fg = fg
                 for h, field in zip(strips, cached_fields, strict=True):
                     sx, sy, sr, sb = field.rect
                     sw, sh = sr - sx, sb - sy
                     bgra = border.render_strip_bgra(field, phase)
-                    u32.SetWindowPos(h, HWND_TOPMOST, sx, sy, sw, sh, SWP_NOACTIVATE | SWP_SHOWWINDOW)
                     layered.apply_bgra_surface(h, bgra, sw, sh, pos=(sx, sy), user32=u32, gdi32=g32)
+                    if bounds_changed:
+                        u32.SetWindowPos(h, HWND_TOPMOST, sx, sy, sw, sh, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+                    elif fg_changed:
+                        u32.SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
                 hidden = False
 
                 elapsed = self._clock() - tick_start

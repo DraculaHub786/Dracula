@@ -219,11 +219,11 @@ class DragHandleController:
         card_visible: bool | None = None,
     ) -> bool:
         if alt_held is not None:
-            self.alt_held = bool(alt_held)
+            self.alt_held = alt_held
         if edge_hovered is not None:
-            self.edge_hovered = bool(edge_hovered)
+            self.edge_hovered = edge_hovered
         if card_visible is not None:
-            self.card_visible = bool(card_visible)
+            self.card_visible = card_visible
         return self.interactive
 
 

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import webbrowser
+from typing import Any
 
 from pydantic import Field
 
@@ -20,11 +21,11 @@ from .registry import Args, ToolError, tool
 
 def _search(query: str, max_results: int) -> list[dict]:
     try:
-        import yt_dlp
+        import yt_dlp  # type: ignore[import-untyped]
     except ImportError as exc:
         raise ToolError("yt-dlp is not installed. Install optional extra 'media' (`uv sync --extra media`).") from exc
 
-    opts = {
+    opts: Any = {
         "quiet": True, "no_warnings": True, "skip_download": True,
         "extract_flat": True, "default_search": f"ytsearch{max_results}",
     }
@@ -78,12 +79,12 @@ async def youtube_play(a: PlayArgs) -> dict:
 
 def _get_transcript(url: str) -> str:
     try:
-        import yt_dlp
+        import yt_dlp  # type: ignore[import-untyped]
     except ImportError as exc:
         raise ToolError("yt-dlp is not installed. Install optional extra 'media' (`uv sync --extra media`).") from exc
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        opts = {
+        opts: Any = {
             "quiet": True, "no_warnings": True, "skip_download": True,
             "writesubtitles": True, "writeautomaticsub": True,
             "subtitleslangs": ["en", "en-US", "en-GB"],
@@ -176,7 +177,7 @@ def _playback_status(title: str) -> str:
         manager = await Manager.request_async()
         for session in manager.get_sessions():
             info = await session.try_get_media_properties_async()
-            if info.title and info.title.casefold() in title.casefold():
+            if info is not None and info.title and info.title.casefold() in title.casefold():
                 playing = int(session.get_playback_info().playback_status) == 4
                 return "playing" if playing else "paused"
         return "unknown"

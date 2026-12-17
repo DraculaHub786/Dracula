@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
 
-from dracula import tools
+from dracula.config import ProviderSpec
 from dracula.core.orb import border, border_win32
 from dracula.orchestrator import Orchestrator
+from dracula.outcome_verify import OutcomeVerifier, VerificationResult
 from dracula.providers import Completion, ProviderError, Router, ToolCall
+from dracula.providers.base import StreamEvent
 from dracula.store import Store
 
 
@@ -93,7 +98,7 @@ async def test_orchestrator_hooks_border_on_target_tools_and_clears_on_kill(
     ]
 
     class _Provider:
-        def __init__(self, spec):
+        def __init__(self, spec: ProviderSpec) -> None:
             self.spec = spec
 
         async def list_models(self) -> list[str]:
@@ -101,11 +106,27 @@ async def test_orchestrator_hooks_border_on_target_tools_and_clears_on_kill(
                 return ["m1"]
             raise ProviderError("down", retryable=True, kind="unreachable")
 
-        async def stream(self, model, system, messages, tools_):
+        async def stream(
+            self,
+            model: str,
+            system: str,
+            messages: list[dict[str, Any]],
+            tools: list[dict[str, Any]],
+        ) -> AsyncIterator[StreamEvent]:
             yield script.pop(0)
 
         async def aclose(self) -> None:
             pass
+
+    class _FakeVerifier(OutcomeVerifier):
+        async def verify(
+            self,
+            tool_name: str,
+            args: dict[str, Any],
+            result: Any,
+            intent: str | None = None,
+        ) -> VerificationResult:
+            return VerificationResult(verified=True, confidence=1.0, evidence="ok")
 
     router = Router(
         store.get_settings,
@@ -115,31 +136,20 @@ async def test_orchestrator_hooks_border_on_target_tools_and_clears_on_kill(
     await router.probe()
 
     term = __import__("dracula.tools.terminal_tools", fromlist=["terminal_tools"])
-    monkeypatch.setattr(tools, "REGISTRY", {**tools.REGISTRY, "terminal_run": SimpleNamespace(
-        name="terminal_run",
-        args_model=term.TerminalArgs,
-        tier=tools.REGISTRY["terminal_run"].tier,
-        effects=tools.REGISTRY["terminal_run"].effects,
-        sensitive=False,
-        taints=True,
-        timeout_s=5.0,
-        validate=tools.REGISTRY["terminal_run"].validate,
-        dump=tools.REGISTRY["terminal_run"].dump,
-        classify_call=tools.REGISTRY["terminal_run"].classify_call,
-        summary=tools.REGISTRY["terminal_run"].summary,
-        handler=lambda _a: asyncio.sleep(0, result={"command": "ipconfig /all", "output": "ok"}),
-    )})
+    # Stub the worker: the orchestrator resolves the real registry, and Windows would open a console.
+    monkeypatch.setattr(term, "_run", lambda _c: {"command": "ipconfig /all", "output": "ok"})
 
     fake_border = _FakeBorder()
     orch = Orchestrator(
         store,
         router,
         lambda _m: asyncio.sleep(0),
-        verifier=SimpleNamespace(verify=lambda *_a, **_k: asyncio.sleep(0, result=SimpleNamespace(verified=True, evidence="ok"))),
+        verifier=_FakeVerifier(),
         border=fake_border,
     )
     try:
         await orch.submit("open cmd and check my ip")
+        assert orch._task is not None
         await asyncio.wait_for(orch._task, timeout=3.0)
         if orch._border_task is not None:
             await asyncio.wait_for(orch._border_task, timeout=3.0)
@@ -167,4 +177,39 @@ def test_terminal_run_cleans_up_temp_directory(tmp_path: Path, monkeypatch: pyte
     res = terminal_tools._run("devices")
     assert res == {"command": "arp -a", "output": "arp output"}
     assert not created.exists()
+
+
+@pytest.mark.parametrize("kill", [False, True])
+def test_late_attach_does_not_leave_a_border_behind(monkeypatch: pytest.MonkeyPatch, kill: bool) -> None:
+    controller = border_win32.Win32BorderController()
+    controller.snapshot_windows()
+    monkeypatch.setattr(border_win32, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(controller, "_run_loop", lambda stop: stop.wait())
+    monkeypatch.setattr(controller, "_foreground_candidate", lambda: 5)
+    monkeypatch.setattr(controller, "_visible_windows", lambda: [5])
+    if kill:
+        controller.clear()
+    else:
+        controller.schedule_hide(0.1)
+    controller.attach_after("apps_open", set())
+    time.sleep(0.4)
+    assert controller._thread is None
+
+
+def test_shooting_star_profile_rotates_in_3s_with_head_and_fading_tail() -> None:
+    assert border.BORDER_TURN_S == 3.0
+    assert border.BORDER_FPS == 60
+    prof = border.shooting_star_profile(100, 0.5)
+    # Head at index 50 is peak (1.0), trailing tail behind it (e.g. index 40 -> 30) decays, ahead is near 0.
+    assert prof[50] == pytest.approx(1.0)
+    assert prof[42] > prof[32] > prof[20]
+    assert prof[60] < 0.05
+    assert np.allclose(prof, border.shooting_star_profile(100, 1.5))
+
+    fields = border.build_strip_fields((100, 100, 300, 220), 12)
+    top_buf = border.render_strip_bgra(fields[0], 0.0)
+    bot_buf = border.render_strip_bgra(fields[1], 0.0)
+    top_arr = np.frombuffer(top_buf, dtype=np.uint8).reshape(fields[0].height, fields[0].width, 4)
+    bot_arr = np.frombuffer(bot_buf, dtype=np.uint8).reshape(fields[1].height, fields[1].width, 4)
+    assert int(top_arr[..., 3].max()) > int(bot_arr[..., 3].max())
 

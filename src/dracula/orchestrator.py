@@ -501,7 +501,11 @@ class Orchestrator:
                     await self._set_state("acting", fp.spoken)
                     await self._broadcast(msg("assistant.start", run_id=run.id, provider="fast-path",
                                               provider_label="Fast Path", model="local"))
+                    track = orb_border.should_outline_tool(tool.name)
+                    before = await asyncio.to_thread(self._border.snapshot_windows) if track else set()
                     result = await run_bounded(tool.handler(args), TOOL_TIMEOUT_S)
+                    if track:
+                        self._attach_border(tool.name, before)
                     reply = fp.spoken
                     if isinstance(result, dict):
                         if "current" in result:
@@ -637,6 +641,14 @@ class Orchestrator:
         return {"role": "tool", "tool_call_id": call.id, "name": call.name, "is_error": is_error,
                 "content": json.dumps(payload, default=str, ensure_ascii=False)}
 
+    def _attach_border(self, tool_name: str, before: set[int]) -> None:
+        if self._border_task is not None and not self._border_task.done():
+            self._border_task.cancel()
+        self._border_task = spawn_tracked(
+            asyncio.to_thread(self._border.attach_after, tool_name, before),
+            name=f"border:{tool_name}",
+        )
+
     async def _execute(
         self, run: Run, call: ToolCall, *, step: int = 0, index: int = 0, total: int = 1
     ) -> dict[str, Any]:
@@ -763,12 +775,7 @@ class Orchestrator:
             status, error = "ok", None
             journal_state = "completed"
             if track_border:
-                if self._border_task is not None and not self._border_task.done():
-                    self._border_task.cancel()
-                self._border_task = spawn_tracked(
-                    asyncio.to_thread(self._border.attach_after, tool.name, before_windows),
-                    name=f"border:{tool.name}",
-                )
+                self._attach_border(tool.name, before_windows)
         except NeedsUser as exc:
             # T4.1: a step only the person can take. Not a failure and not a fault - the `handoff`
             # state stays until they act, because the work genuinely cannot continue without them.
@@ -846,7 +853,7 @@ class Orchestrator:
         if tool_name not in {"files_write", "files_delete", "files_move"}:
             return ()
         paths = (args.source, args.destination) if tool_name == "files_move" else (args.path,)
-        resolved = []
+        resolved: list[tuple[Any, tuple[int, ...] | None]] = []
         for raw_path in paths:
             path = canonical(raw_path)
             if is_sensitive_path(path):

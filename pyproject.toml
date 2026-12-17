@@ -118,4 +118,4 @@ pythonVersion = "3.12"
 
 [tool.pyrefly]
 python-version = "3.12"
-site-packages-path = [".venv/Lib/site-packages", ".venv/lib/python3.12/site-packages"]
+python-interpreter-path = ".venv/Scripts/python.exe"
