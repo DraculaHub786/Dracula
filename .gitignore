@@ -83,3 +83,7 @@ pro
 tmp
 docs/human_checks.md
 DRACULA_BORDER_FIXES.md
+Border-animation/border_preview.gif
+Border-animation/border_win32.py
+Border-animation/border.py
+Border-animation/shooting_star_border.patch

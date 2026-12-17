@@ -369,14 +369,18 @@ class Win32BorderController(BorderController):
         cached_fields: tuple[border.StripField, ...] = ()
         hidden = False
         interval_s = 1.0 / border.BORDER_FPS
-        started = self._clock()
+        # perf_counter: the monotonic clock can tick in 15.6 ms steps on Windows, which stutters.
+        started = time.perf_counter()
+        next_frame = started
+        winmm = getattr(ctypes.windll, "winmm", None)
+        if winmm is not None:
+            winmm.timeBeginPeriod(1)  # 1 ms sleeps while the border is visible
         tracked_target = initial_target
         tracked_pid = _window_pid(u32, initial_target) if initial_target else None
         last_fg = 0
 
         try:
             while not stop_evt.is_set():
-                tick_start = self._clock()
                 while u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
                     u32.TranslateMessage(ctypes.byref(msg))
                     u32.DispatchMessageW(ctypes.byref(msg))
@@ -428,7 +432,7 @@ class Win32BorderController(BorderController):
                     cached_fields = border.build_strip_fields(rect, thickness, inside=inside)
                     cached_key = key
 
-                phase = ((self._clock() - started) / border.BORDER_TURN_S) % 1.0
+                phase = ((time.perf_counter() - started) / border.BORDER_TURN_S) % 1.0
                 fg_changed = fg != last_fg
                 last_fg = fg
                 for h, field in zip(strips, cached_fields, strict=True):
@@ -442,13 +446,13 @@ class Win32BorderController(BorderController):
                         u32.SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
                 hidden = False
 
-                elapsed = self._clock() - tick_start
-                wait_s = interval_s - elapsed
-                if wait_s > 0:
-                    stop_evt.wait(wait_s)
+                next_frame = max(next_frame + interval_s, time.perf_counter())
+                stop_evt.wait(next_frame - time.perf_counter())
         except Exception:
             log.debug("border render loop exited", exc_info=True)
         finally:
+            if winmm is not None:
+                winmm.timeEndPeriod(1)
             with self._lock:
                 self._own_hwnds = set()
                 if self._stop is stop_evt:

@@ -10,7 +10,7 @@ Rect = tuple[int, int, int, int]  # left, top, right, bottom
 DARK = np.array([0x8A, 0x03, 0x03], dtype=float)
 BRIGHT = np.array([0xFF, 0x1A, 0x1A], dtype=float)
 
-BORDER_BASE_PX = 12
+BORDER_BASE_PX = 24
 BORDER_TURN_S = 3.0
 BORDER_FPS = 60
 BORDER_LINGER_S = 4.0
@@ -77,12 +77,15 @@ def glow_alpha(distances: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class StripField:
-    """Precomputed per-pixel perimeter index and alpha mask for one border strip."""
+    """Precomputed per-pixel geometry for one border strip."""
 
     rect: Rect
-    perim_idx: np.ndarray  # shape (h, w), int32
-    alpha: np.ndarray  # shape (h, w), uint8
-    perim_n: int
+    along: np.ndarray  # float32 (h, w): arc length in px, clockwise from the top-left
+    dist: np.ndarray  # float32 (h, w): distance in px from the rounded window edge
+    noise: np.ndarray  # float32 (h, w): fixed 0..1 value per pixel, used for sparks
+    fade: np.ndarray  # float32 (h, w): 1 near the window, 0 at the strip's open edge
+    perim: float
+    thickness: int
 
     @property
     def width(self) -> int:
@@ -93,99 +96,119 @@ class StripField:
         return max(0, self.rect[3] - self.rect[1])
 
 
-def build_strip_fields(rect: Rect, thickness: int, *, inside: bool = False) -> tuple[StripField, ...]:
-    """Precompute the four clockwise perimeter index & rounded-corner alpha fields."""
-    rects = strip_rects(rect, thickness, inside=inside)
-    dims = [(max(1, r[2] - r[0]), max(1, r[3] - r[1])) for r in rects]
-    (tw, th), (bw, bh), (lw, lh), (rw, rh) = dims
+def _project(
+    x: np.ndarray,
+    y: np.ndarray,
+    rect: tuple[float, float, float, float],
+    r: float,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Arc length and distance of each point relative to a rounded rectangle's outline."""
+    left, top, right, bottom = rect
+    w = max(1.0, right - left - 2 * r)
+    h = max(1.0, bottom - top - 2 * r)
+    arc = r * np.pi / 2
+    perim = 2 * w + 2 * h + 4 * arc
+    cx = np.clip(x, left + r, right - r)
+    cy = np.clip(y, top + r, bottom - r)
+    dx, dy = x - cx, y - cy
+    corner = (dx != 0) & (dy != 0)
 
-    if inside:
-        perim_n = max(1, tw + rh + bw + lh)
-        rows_t, cols_t = np.indices((th, tw), dtype=np.int32)
-        p_top = cols_t
-        d_top = rows_t.astype(float)
-
-        rows_b, cols_b = np.indices((bh, bw), dtype=np.int32)
-        p_bot = (tw + rh + bw - 1) - cols_b
-        d_bot = (bh - 1 - rows_b).astype(float)
-
-        rows_l, cols_l = np.indices((lh, lw), dtype=np.int32)
-        p_left = (tw + rh + bw + lh - 1) - rows_l
-        d_left = cols_l.astype(float)
-
-        rows_r, cols_r = np.indices((rh, rw), dtype=np.int32)
-        p_right = tw + rows_r
-        d_right = (rw - 1 - cols_r).astype(float)
-        return (
-            StripField(rects[0], p_top, glow_alpha(d_top), perim_n),
-            StripField(rects[1], p_bot, glow_alpha(d_bot), perim_n),
-            StripField(rects[2], p_left, glow_alpha(d_left), perim_n),
-            StripField(rects[3], p_right, glow_alpha(d_right), perim_n),
-        )
-
-    t = max(1, thickness)
-    w_in = max(1, right_span := (rects[0][2] - rects[0][0]) - 2 * t)
-    _ = right_span
-    h_in = max(1, rects[3][3] - rects[3][1])
-    perim_n = max(1, 2 * w_in + 2 * h_in)
-
-    # Top strip with rounded left & right corner fans
-    rows_t, cols_t = np.indices((th, tw), dtype=np.int32)
-    dx_lt = np.maximum(0, t - cols_t)
-    dx_rt = np.maximum(0, cols_t - (tw - t - 1))
-    dy_t = th - 1 - rows_t
-    d_top = np.hypot(np.maximum(dx_lt, dx_rt), dy_t)
-    p_top = np.clip(cols_t - t, 0, w_in - 1)
-    ang_lt = np.arctan2(dy_t, np.maximum(1, dx_lt)) / (np.pi / 2.0)
-    ang_rt = np.arctan2(dx_rt, np.maximum(1e-6, dy_t)) / (np.pi / 2.0)
-    p_top = np.where(dx_lt > 0, np.round(-t * (1.0 - ang_lt)).astype(np.int32) % perim_n, p_top)
-    p_top = np.where(dx_rt > 0, ((w_in - 1) + np.round(t * ang_rt).astype(np.int32)) % perim_n, p_top)
-
-    # Bottom strip with rounded right & left corner fans
-    rows_b, cols_b = np.indices((bh, bw), dtype=np.int32)
-    dx_lb = np.maximum(0, t - cols_b)
-    dx_rb = np.maximum(0, cols_b - (bw - t - 1))
-    dy_b = rows_b
-    d_bot = np.hypot(np.maximum(dx_lb, dx_rb), dy_b)
-    p_bot = (w_in + h_in + w_in - 1) - np.clip(cols_b - t, 0, w_in - 1)
-    ang_rb = np.arctan2(dy_b, np.maximum(1, dx_rb)) / (np.pi / 2.0)
-    ang_lb = np.arctan2(dx_lb, np.maximum(1e-6, dy_b)) / (np.pi / 2.0)
-    p_bot = np.where(dx_rb > 0, (w_in + h_in - 1 - np.round(t * (1.0 - ang_rb)).astype(np.int32)) % perim_n, p_bot)
-    p_bot = np.where(dx_lb > 0, (w_in + h_in + w_in + np.round(t * ang_lb).astype(np.int32)) % perim_n, p_bot)
-
-    # Left & right vertical strips
-    rows_l, cols_l = np.indices((lh, lw), dtype=np.int32)
-    p_left = (2 * w_in + h_in + lh - 1 - rows_l) % perim_n
-    d_left = (lw - 1 - cols_l).astype(float)
-
-    rows_r, cols_r = np.indices((rh, rw), dtype=np.int32)
-    p_right = (w_in + rows_r) % perim_n
-    d_right = cols_r.astype(float)
-
-    return (
-        StripField(rects[0], p_top, glow_alpha(d_top), perim_n),
-        StripField(rects[1], p_bot, glow_alpha(d_bot), perim_n),
-        StripField(rects[2], p_left, glow_alpha(d_left), perim_n),
-        StripField(rects[3], p_right, glow_alpha(d_right), perim_n),
+    # Straight edges. The nearest edge wins, which also covers strips drawn inside the window.
+    gaps = np.stack([np.abs(y - top), np.abs(x - right), np.abs(y - bottom), np.abs(x - left)])
+    edge = np.argmin(gaps, axis=0)
+    starts = (0.0, w + arc, 2 * w + h + 2 * arc - w, 2 * w + 2 * h + 3 * arc - h)
+    along = np.select(
+        [edge == 0, edge == 1, edge == 2],
+        [cx - left - r, starts[1] + (cy - top - r), w + h + 2 * arc + (right - r - cx)],
+        2 * w + h + 3 * arc + (bottom - r - cy),
     )
+    dist = np.min(gaps, axis=0)
+
+    # Quarter circles, so the light bends round each corner instead of turning sharply.
+    angle = np.arctan2(dy, dx)
+    for sx, sy, start, a0 in ((1, -1, w, -np.pi / 2), (1, 1, w + h + arc, 0.0),
+                              (-1, 1, 2 * w + h + 2 * arc, np.pi / 2),
+                              (-1, -1, 2 * w + 2 * h + 3 * arc, -np.pi)):
+        here = corner & (np.sign(dx) == sx) & (np.sign(dy) == sy)
+        along = np.where(here, start + r * np.mod(angle - a0, 2 * np.pi), along)
+    dist = np.where(corner, np.abs(np.hypot(dx, dy) - r), dist)
+    return along.astype(np.float32), dist.astype(np.float32), float(perim)
+
+
+def build_strip_fields(rect: Rect, thickness: int, *, inside: bool = False) -> tuple[StripField, ...]:
+    """Precompute the four strips. Only needed again when the window moves or resizes."""
+    radius = max(2.0, thickness * 0.8)
+    # The star orbits a little away from the window so that its head is fully round.
+    offset = thickness * (-0.3 if inside else 0.3)
+    left, top, right, bottom = rect
+    orbit = (left - offset, top - offset, right + offset, bottom + offset)
+    fields = []
+    for strip in strip_rects(rect, thickness, inside=inside):
+        width, height = max(1, strip[2] - strip[0]), max(1, strip[3] - strip[1])
+        x, y = np.meshgrid(np.arange(width, dtype=np.float32) + strip[0] + 0.5,
+                           np.arange(height, dtype=np.float32) + strip[1] + 0.5)
+        along, dist, perim = _project(x, y, orbit, radius)
+        if inside:
+            depth = np.minimum.reduce([x - left, right - x, y - top, bottom - y])
+        else:
+            depth = np.hypot(x - np.clip(x, left, right), y - np.clip(y, top, bottom))
+        fade = np.clip((thickness - depth) / (0.45 * thickness), 0.0, 1.0).astype(np.float32)
+        # Hash of the position relative to the window, so sparks stay put when it moves.
+        seed = np.sin((x - rect[0]) * 12.9898 + (y - rect[1]) * 78.233) * 43758.5453
+        fields.append(StripField(strip, along, dist, np.mod(seed, 1.0).astype(np.float32),
+                                 fade, perim, thickness))
+    return tuple(fields)
+
+
+HOT = np.array([255, 214, 196], dtype=np.float32)  # white-hot centre of the head
 
 
 def render_strip_bgra(field: StripField, phase: float) -> bytes:
-    """Render premultiplied top-down BGRA shooting-star bytes for one strip at `phase` (0..1)."""
-    star = shooting_star_profile(field.perim_n, phase)
-    palette = (DARK + (BRIGHT - DARK) * star[:, None]).round().astype(np.uint8)
-    rgb = palette[field.perim_idx]  # (h, w, 3) uint8
-    star_alpha = (0.14 + 0.86 * star)[field.perim_idx]
-    eff_alpha = np.clip(np.round(field.alpha.astype(float) * star_alpha), 0, 255).astype(np.uint8)
-    alpha_u16 = eff_alpha[..., None].astype(np.uint16)
-    rgb_pre = ((rgb.astype(np.uint16) * alpha_u16 + 127) // 255).astype(np.uint8)
-    h, w = eff_alpha.shape
-    bgra = np.empty((h, w, 4), dtype=np.uint8)
-    bgra[..., 0] = rgb_pre[..., 2]
-    bgra[..., 1] = rgb_pre[..., 1]
-    bgra[..., 2] = rgb_pre[..., 0]
-    bgra[..., 3] = eff_alpha
-    return bgra.tobytes()
+    """One frame: a tapered comet with a glowing head and sparks, as premultiplied BGRA."""
+    t = float(field.thickness)
+    head = (phase % 1.0) * field.perim
+    tail = 0.42 * field.perim
+    d = field.dist.ravel()
+    behind = np.mod(head - field.along.ravel(), field.perim)
+    ahead = field.perim - behind
+
+    out = np.zeros((d.size, 4), dtype=np.uint8)
+    # Faint rail so the outline stays readable between passes.
+    rail = 0.2 * np.exp(-((d / 1.4) ** 2)) * field.fade.ravel()
+    out[:, 2] = (0x8A * rail).astype(np.uint8)
+    out[:, 3] = (255 * rail).astype(np.uint8)
+
+    # Only the pixels the comet touches are computed, which keeps 60 fps cheap.
+    lit = np.flatnonzero((behind < tail) | (ahead < 2 * t))
+    d, behind, ahead = d[lit], behind[lit], ahead[lit]
+    noise = field.noise.ravel()[lit]
+
+    age = np.clip(1.0 - behind / tail, 0.0, 1.0)  # 1 at the head, 0 at the tip of the tail
+    body = np.where(behind < tail, age**2.2, 0.0)
+    core = body * np.exp(-((d / (0.7 + 2.6 * age**3)) ** 2))  # thins towards the tip
+    halo = 0.62 * body * np.exp(-((d / (1.0 + 0.42 * t * age**2)) ** 2))
+
+    gap = np.minimum(behind, ahead * 2.4)  # short rounded nose, longer back
+    r2 = gap**2 + d**2
+    flare = np.exp(-r2 / (2 * (0.3 * t) ** 2))
+    pin = np.exp(-r2 / (2 * (0.13 * t) ** 2))
+
+    twinkle = np.maximum(0.0, np.sin(2 * np.pi * (phase * 29 + noise * 37))) ** 4
+    spark = np.where(noise > 0.975, twinkle * age**3 * (behind < tail), 0.0)
+    spark *= np.exp(-((d / (0.45 * t)) ** 2))
+
+    alpha = 1.0 - (1 - core) * (1 - halo) * (1 - 0.9 * flare) * (1 - spark) * (1 - rail[lit])
+    alpha *= field.fade.ravel()[lit]  # never let a strip end in a hard edge
+
+    heat = np.clip(core + flare + spark, 0.0, 1.0)[:, None]
+    white = np.clip(pin + 0.35 * core * age**6, 0.0, 1.0)[:, None]
+    rgb = DARK.astype(np.float32) + (BRIGHT - DARK).astype(np.float32) * heat
+    rgb += (HOT - rgb) * white
+
+    pre = rgb * alpha[:, None]
+    out[lit, 0:3] = np.clip(pre[:, ::-1] + 0.5, 0, 255).astype(np.uint8)
+    out[lit, 3] = np.clip(np.ceil(alpha * 255), 0, 255).astype(np.uint8)
+    return out.tobytes()
 
 
 def pick_window(before: set[int], after: list[int], foreground: int) -> int:
