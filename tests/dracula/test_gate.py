@@ -172,7 +172,7 @@ def test_a_request_naming_the_effect_it_needs_is_always_enough(name):
     """
     spec = tools.REGISTRY[name]
     allowed = spec.effects - {"read"}  # read is always granted
-    if allowed & {"send_external", "delete", "install", "spend", "auth_grant"}:
+    if allowed & {"send_external", "delete", "install", "spend", "auth_grant", "disrupt"}:
         pytest.skip("always-confirm effect: no utterance alone may authorise it")
     # Write the one sentence per tool that grants exactly its effects.
     words = {

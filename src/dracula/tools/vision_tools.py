@@ -20,7 +20,9 @@ class ScreenshotArgs(Args):
       ScreenshotArgs, Tier.T0, summary=lambda a: "Capture screen")
 async def screen_capture(a: ScreenshotArgs) -> dict:
     from ..vision import capture_screen
-    region_tuple = tuple(a.region) if a.region and len(a.region) == 4 else None
+    region_tuple: tuple[int, int, int, int] | None = (
+        (a.region[0], a.region[1], a.region[2], a.region[3]) if a.region and len(a.region) == 4 else None
+    )
     img = await asyncio.to_thread(capture_screen, a.monitor, region_tuple)
     b64 = base64.b64encode(img).decode()
     return {"image_base64": b64, "size_bytes": len(img), "format": "png"}
@@ -31,7 +33,7 @@ class OcrArgs(Args):
 
 
 @tool("screen_ocr", "Run OCR on the latest screenshot and return text.",
-      OcrArgs, Tier.T0, summary=lambda a: "OCR screen")
+      OcrArgs, Tier.T0, taints=True, summary=lambda a: "OCR screen")
 async def screen_ocr(a: OcrArgs) -> dict:
     from ..vision import capture_screen, ocr_local
     img = await asyncio.to_thread(capture_screen)

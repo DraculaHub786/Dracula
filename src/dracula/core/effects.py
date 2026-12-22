@@ -19,6 +19,7 @@ from .text import normalise
 Effect = Literal[
     "read", "navigate", "type", "click", "submit", "send_external",
     "delete", "install", "spend", "auth_grant", "system_change",
+    "disrupt",  # interrupts the machine, the network or a running program: power, Wi-Fi, Bluetooth
 ]
 Risk = Literal["green", "yellow", "red", "black"]
 
@@ -27,7 +28,7 @@ RISK_ORDER: dict[str, int] = {"green": 0, "yellow": 1, "red": 2, "black": 3}
 
 # Act outside the machine, or cannot be undone. Never auto-approved.
 ALWAYS_CONFIRM: frozenset[str] = frozenset(
-    {"auth_grant", "send_external", "delete", "install", "spend"}
+    {"auth_grant", "send_external", "delete", "install", "spend", "disrupt"}
 )
 
 # Risk a contract carries once an effect is in it; the highest effect wins.
@@ -43,6 +44,7 @@ _EFFECT_RISK: dict[str, str] = {
     "delete": "red",
     "install": "red",
     "spend": "red",
+    "disrupt": "red",
 }
 
 
@@ -85,7 +87,9 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
             r"\b(settings?|preferences?|toggle|enable|disable|turn on|turn off|turn it up|turn it down|"
             + r"volume|mute|unmute|silence|louder|quieter|softer|play|pause|unpause|resume|next|previous|skip|"
             + r"last song|go back a track|stop music|stop playback|stop playing|lock|timer|countdown|note|screenshot|capture|"
-            + r"reminder|alarm|calendar|event|schedule|draft|cancel|"
+            + r"reminder|reminders|remind|alarm|calendar|event|schedule|draft|cancel|"
+            + r"rename|move|paste|create|make|new|organi[sz]e|sort|save|brightness|brighter|dimmer|dim|"
+            + r"wifi|wi-fi|bluetooth|yaad\s*dilao|folder|"
             + r"close|minimize|minimise|maximize|maximise|restore|copy|clipboard|"
             + r"badhao|badha\s*do|kam\s*karo|chalao|chala\s*do|shuru\s*karo|roko|rok\s*do|band\s*karo)\b"
         ),
@@ -96,7 +100,7 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
             r"(आवाज|वाल्यूम|वॉल्यूम|म्यूट|अनम्यूट|जोर\s*करो|बढाओ|बढा\s*दो|तेज\s*करो|धीमी\s*करो|"
             + r"कम\s*करो|कम\s*कर\s*दो|बंद\s*करो|बंद\s*कर\s*दो|चलाओ|शुरू\s*करो|रोको|रोक\s*दो|"
             + r"अगला|पिछला|लाक|लॉक|कापी|कॉपी|क्लिपबोर्ड|टाइमर|नोट|स्क्रीनशॉट|कैप्चर|लगाओ|फोटो\s*लो|"
-            + r"रिमाइंडर|अलार्म|कैलेंडर|ड्राफ्ट|रद्द|band\s*karo)"
+            + r"रिमाइंडर|अलार्म|कैलेंडर|ड्राफ्ट|रद्द|याद\s*दिला|बनाओ|बना\s*दो|नाम\s*बदल|सेव|band\s*karo)"
         ),
         "system_change",
     ),
@@ -110,7 +114,9 @@ _EFFECT_WORDS: tuple[tuple[str, str], ...] = (
     ),
     (r"(लिखो|लिखें|लिखिए|लिख\s*दो|टाइप|लिहा|टाइप\s*करा)", "type"),
     (r"\b(?:click|press|tap)\b|\bplay\s+(?!music\b|pause\b)[a-z0-9]", "click"),
-    (r"(क्लिक|दबाओ|दाबा|क्लिक\s*करा)", "click"),
+    (r"(क्लिक|दबाओ|दाबा|क्लिक\s*करा|स्क्रॉल)", "click"),
+    (r"\b(?:scroll|select|choose|drag|hover|tick|double[- ]?click|right[- ]?click)\b", "click"),
+    (r"\b(?:run|execute|show|display|view|list|check)\b", "navigate"),
     (
         (
             r"\b(open|launch|start|go to|goto|visit|browse|search|navigate|find|focus|switch|"

@@ -54,10 +54,10 @@ def test_t81_learned_items_approval_and_policy_hash_integrity(tmp_path: Path) ->
 async def test_t82_macros_inherit_highest_risk_and_reask() -> None:
     steps = (
         MacroStep("system_status", {}),
-        MacroStep("ui_click", {"ref": "e1"}),  # T2, yellow
+        MacroStep("ui_click", {"ref": "e1"}),  # T2; effect `click` only, so green
     )
     tier, risk = macro_risk(steps)
-    assert tier == Tier.T2 and risk == "yellow"
+    assert tier == Tier.T2 and risk == "green"  # still re-asks: run_macro confirms on tier >= T2
 
     unapproved = Macro(name="cleanup", steps=steps, approved=False)
     with pytest.raises(PermissionError, match="not approved"):
@@ -79,7 +79,7 @@ async def test_t82_macros_inherit_highest_risk_and_reask() -> None:
 
     approved = Macro(name="quick-check", steps=steps, approved=True)
     out = await run_macro(approved, contract=build_contract("check status, click and type"), confirm=confirm, execute=execute)
-    assert len(asked) == 1 and asked[0][1] == Tier.T2 and asked[0][2] == "yellow"
+    assert len(asked) == 1 and asked[0][1] == Tier.T2 and asked[0][2] == "green"
     assert [r["tool"] for r in out] == ["system_status", "ui_click"]
 
 

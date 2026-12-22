@@ -80,6 +80,22 @@ def _translate(exc: Exception) -> ProviderError:
     return ProviderError(f"Anthropic failed: {type(exc).__name__}", retryable=True, kind="error")
 
 
+_CONTEXT_MARK = "\n\nContext: "
+
+
+def _system_blocks(system: str) -> list[dict[str, Any]]:
+    """Split the system prompt into a cacheable stable part and the per-turn Context tail.
+
+    The Context line holds the clock (changes every minute), so it must stay out of the cached prefix
+    or the cache would miss on every request.
+    """
+    head, mark, tail = system.partition(_CONTEXT_MARK)
+    blocks: list[dict[str, Any]] = [{"type": "text", "text": head, "cache_control": {"type": "ephemeral"}}]
+    if mark:
+        blocks.append({"type": "text", "text": mark.lstrip("\n") + tail})
+    return blocks
+
+
 class AnthropicProvider:
     def __init__(self, spec: ProviderSpec, api_key: str | None, *, http_client: Any = None) -> None:
         self.spec = spec
@@ -102,12 +118,16 @@ class AnthropicProvider:
         self, model: str, system: str, messages: list[Message], tools: list[ToolSchema]
     ) -> AsyncIterator[StreamEvent]:
         kwargs: dict[str, Any] = {
-            "model": model, "max_tokens": MAX_TOKENS, "system": system, "messages": _to_wire(messages),
+            "model": model, "max_tokens": MAX_TOKENS, "system": _system_blocks(system),
+            "messages": _to_wire(messages),
         }
         if tools:
             kwargs["tools"] = [
                 {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools
             ]
+            # Prompt caching: tool schemas are ~5k tokens, identical every turn. Mark the last one so the
+            # whole tool block is read from cache (about 10% of the input price, and faster first token).
+            kwargs["tools"][-1]["cache_control"] = {"type": "ephemeral"}
         try:
             async with self._client.messages.stream(**kwargs) as stream:
                 async for text in stream.text_stream:

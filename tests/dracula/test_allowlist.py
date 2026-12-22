@@ -57,6 +57,15 @@ ADDED_AFTER_APPENDIX_A = frozenset({
     "email_send",
 })
 
+# Upgrade: file management, screen reading and system control that existed but were unreachable.
+# Every one has declared effects; the destructive ones are sensitive=True and always ask a person.
+ADDED_BY_UPGRADE = frozenset({
+    "files_mkdir", "files_move", "files_delete", "file_extract", "file_convert",
+    "screen_capture", "screen_ocr", "process_list",
+    "brightness_set", "open_settings", "memory_remember", "memory_recall", "stopwatch",
+    "power_action", "wifi_toggle", "bluetooth_toggle",
+})
+
 # Appendix A "Keep as the separate-profile fallback only" - 8 tools.
 BROWSER_FALLBACK = frozenset({
     "browser_open", "browser_snapshot", "browser_read", "browser_click",
@@ -74,7 +83,7 @@ REMOVED = frozenset({
 
 
 def test_default_allowlist_is_exactly_keep_plus_browser_fallback():
-    expected = KEEP | BROWSER_FALLBACK | ADDED_AFTER_APPENDIX_A
+    expected = KEEP | BROWSER_FALLBACK | ADDED_AFTER_APPENDIX_A | ADDED_BY_UPGRADE
     actual = tools.default_allowlist()
     print(f"\nallowlisted: {len(actual)} of {len(tools.REGISTRY)} registered")
     print(f"  keep      {len(KEEP)}")
@@ -85,14 +94,15 @@ def test_default_allowlist_is_exactly_keep_plus_browser_fallback():
 
 
 def test_every_allowlisted_name_exists_in_the_registry():
-    missing = sorted((KEEP | BROWSER_FALLBACK | RESTRICTED | ADDED_AFTER_APPENDIX_A) - tools.REGISTRY.keys())
+    missing = sorted((KEEP | BROWSER_FALLBACK | RESTRICTED | ADDED_AFTER_APPENDIX_A | ADDED_BY_UPGRADE)
+                     - tools.REGISTRY.keys())
     assert not missing, f"allowlist names that are not registered: {missing}"
 
 
 def test_exposed_schemas_equal_the_allowlist():
     exposed = {s["name"] for s in tools.schemas()}
     print(f"\nexposed to the model: {len(exposed)}")
-    assert exposed == KEEP | BROWSER_FALLBACK | ADDED_AFTER_APPENDIX_A
+    assert exposed == KEEP | BROWSER_FALLBACK | ADDED_AFTER_APPENDIX_A | ADDED_BY_UPGRADE
 
 
 def test_browser_launch_profile_can_only_navigate():
@@ -122,6 +132,12 @@ def test_restricted_tools_are_not_offered_by_default():
     for name in RESTRICTED:
         assert name in tools.REGISTRY, name
         assert tools.resolve(name) is None, name
+
+
+def test_restricted_tools_are_offered_only_when_the_orchestrator_passes_them():
+    names = {s["name"] for s in tools.schemas(extra=frozenset({"files_write", "process_kill"}))}
+    assert {"files_write", "process_kill"} <= names
+    assert "shell_run" not in names  # shell stays off unless settings["shell_enabled"]
 
 
 def test_a_granted_restricted_tool_can_be_resolved():

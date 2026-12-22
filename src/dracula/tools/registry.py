@@ -106,6 +106,12 @@ OFFERED: frozenset[str] = frozenset({
     # tool descriptions say this is Dracula's own profile, not the user's.
     "browser_open", "browser_snapshot", "browser_read", "browser_click",
     "browser_type", "browser_press", "browser_navigate", "browser_tabs",
+    # Upgrade: file management, screen reading, process/system control. Each has a declared effect set,
+    # a tier, and (for the destructive ones) sensitive=True, so a person approves every risky call.
+    "files_mkdir", "files_move", "files_delete", "file_extract", "file_convert",
+    "screen_capture", "screen_ocr", "process_list",
+    "brightness_set", "open_settings", "memory_remember", "memory_recall", "stopwatch",
+    "power_action", "wifi_toggle", "bluetooth_toggle",
 })
 
 # Appendix A "Restrict": reachable only under an explicit contract grant.
@@ -217,11 +223,12 @@ def strip_declaration_meta(decls: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return cleaned
 
 
-def schemas() -> list[dict[str, Any]]:
-    """The tool schemas offered to the model: the allowlist plus runtime-granted tools."""
+def schemas(extra: frozenset[str] | set[str] = frozenset()) -> list[dict[str, Any]]:
+    """The tool schemas offered to the model: the allowlist, runtime-granted tools, and any
+    restricted tool named in `extra` (those are approval-gated per call by the orchestrator)."""
     return strip_declaration_meta([
         t.schema() for t in sorted(REGISTRY.values(), key=lambda t: t.name)
-        if t.name in OFFERED or t.name in DYNAMIC
+        if t.name in OFFERED or t.name in DYNAMIC or (t.name in RESTRICTED and t.name in extra)
     ])
 
 
@@ -265,12 +272,16 @@ _EFFECTS: dict[str, frozenset[str]] = {
     "media_control": _S,
     # Appendix A "Keep now": an app's own controls
     "clipboard_write": _S,
-    "ui_click": _UI,
+    # `click` only: a click does not type. The old `_UI` (click+type) made "click the save button"
+    # fail the contract, because the sentence never said "type".
+    "ui_click": frozenset({"read", "click"}),
     # `type`, not `_UI`: typing into a field may focus it internally, but the user's
     # sentence says type and nothing else. Declaring `click` here refused
     # "open notepad and type hello", which is precisely what the tool is for.
     "ui_type": _T,
-    "ui_hotkey": frozenset({"read", "click", "type", "system_change"}),
+    # "press ctrl+s" grants `click` (press). Dangerous combos (alt+f4, ctrl+w, delete) are raised to a
+    # higher tier by _classify_hotkey, so they still ask; they no longer dead-end at the contract.
+    "ui_hotkey": frozenset({"read", "click"}),
     # T3.2: starts the user's own Chrome on a profile and hands it a URL. `navigate` and nothing
     # else - it cannot click, type, or script the page, which is what the no-debugging-port rule
     # and T3.4's "exactly one launch call, click or type is refused" both depend on.
@@ -309,12 +320,29 @@ _EFFECTS: dict[str, frozenset[str]] = {
     "browser_type": _T,
     "browser_press": _C,
     # Appendix A "Restrict": under a contract grant only
-    "files_write": frozenset({"read", "delete"}),
+    "files_write": frozenset({"read", "delete"}),      # can replace content irrecoverably (T3 on overwrite)
     # Arbitrary code: it can delete, install, change the system and send data outward.
     # Declaring only `system_change` left it looking auto-runnable while `sensitive=True`
     # still called it sensitive - the disagreement the effects test exists to catch.
     "shell_run": frozenset({"read", "system_change", "delete", "install", "send_external"}),
     "process_kill": frozenset({"read", "delete"}),
+    # --- Upgrade: reviewed tools that existed but were unreachable (see DRACULA_REPORT.md) ---
+    "files_mkdir": _S,                                   # T1, reversible
+    "files_move": _S,                                    # T2, never overwrites; classify raises risky moves
+    "files_delete": frozenset({"read", "delete"}),       # T3, sensitive, goes to Trash; always asks
+    "file_extract": _R,                                  # reads PDF/DOCX/XLSX/...; taints
+    "file_convert": _S,                                  # writes a converted copy
+    "screen_capture": _R,
+    "screen_ocr": _R,                                    # taints: the screen may show hostile text
+    "process_list": _R,
+    "brightness_set": _S,
+    "open_settings": _N,
+    "memory_remember": _S,
+    "memory_recall": _R,
+    "stopwatch": _S,
+    "power_action": frozenset({"read", "disrupt"}),      # T3 + sensitive: always asks (30 s cancel window)
+    "wifi_toggle": frozenset({"read", "disrupt"}),       # T2 + sensitive: always asks
+    "bluetooth_toggle": frozenset({"read", "disrupt"}),  # T2 + sensitive: always asks
 }
 
 for _effect_name, _effect_set in _EFFECTS.items():

@@ -121,7 +121,7 @@ class FileSummarizeArgs(Args):
 
 
 @tool("file_extract", "Extract and return text content from PDF, DOCX, XLSX, CSV, PPTX, JSON, ZIP, or any text file.",
-      FileSummarizeArgs, Tier.T0, summary=lambda a: f"Extract text from {Path(a.path).name}")
+      FileSummarizeArgs, Tier.T0, taints=True, summary=lambda a: f"Extract text from {Path(a.path).name}")
 async def file_extract(a: FileSummarizeArgs) -> dict:
     path = _guard(a.path)
     file_type, text = await asyncio.to_thread(_extract, path)

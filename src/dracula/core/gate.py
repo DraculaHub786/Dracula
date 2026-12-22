@@ -29,6 +29,13 @@ class Verdict:
     # The orchestrator turns this into a refusal the model can recover from (it may try the
     # read-only path instead), which is why it is not a hard stop.
     exceeded_contract: bool = False
+    # True when the only thing stopping the call is that a HUMAN has not said yes yet. The
+    # orchestrator turns this into an approval card instead of a dead-end refusal
+    # (AGENTS.md 3.1: "Out-of-contract requests become a question to the user").
+    askable: bool = False
+    # True when the missing grant is an ALWAYS_CONFIRM effect (send, delete, install, spend,
+    # auth). Those are asked in every autonomy mode, never auto-allowed.
+    always_confirm: bool = False
 
     @classmethod
     def allow(cls) -> Verdict:
@@ -68,7 +75,7 @@ def check(contract: TaskContract, tool_name: str, tool_effects: frozenset[str] |
             False,
             f"{tool_name} needs {', '.join(sorted(needed_always_confirm))}, which always "
             "needs the user's approval - it cannot be granted by the request alone.",
-            exceeded_contract=True,
+            exceeded_contract=True, askable=True, always_confirm=True,
         )
 
     missing = frozenset(tool_effects) - contract.allowed_effects
@@ -77,12 +84,14 @@ def check(contract: TaskContract, tool_name: str, tool_effects: frozenset[str] |
             False,
             f"{tool_name} needs {', '.join(sorted(missing))}, but the request did not ask "
             f"for that (allowed: {', '.join(sorted(contract.allowed_effects)) or 'nothing yet'}).",
-            exceeded_contract=True,
+            exceeded_contract=True, askable=True,
         )
 
     if not contract.permits_tool(tool_name, tool_effects):
-        return Verdict(False, f"{tool_name} is not permitted by the current task contract.",
-                       exceeded_contract=True)
+        # Only a restricted tool the sentence did not name reaches here (expiry and missing effects
+        # returned above). Restricted tools are all sensitive=True, so a person approves each call.
+        return Verdict(False, f"{tool_name} is restricted and needs the user's approval for each use.",
+                       exceeded_contract=True, askable=True, always_confirm=True)
 
     return Verdict.allow()
 

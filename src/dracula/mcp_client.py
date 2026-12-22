@@ -21,7 +21,15 @@ from .config import DATA_DIR
 from .core.task_supervisor import spawn_tracked
 from .mcp_oauth import SIGN_IN_TIMEOUT_S, SignIns, TokenStore
 from .policy import Tier
-from .tools.registry import REGISTRY, Args, Tool, ToolError, register_dynamic, unregister_dynamic
+from .tools.registry import (
+    REGISTRY,
+    Args,
+    Tool,
+    ToolError,
+    register_dynamic,
+    register_effects,
+    unregister_dynamic,
+)
 
 log = logging.getLogger(__name__)
 
@@ -227,5 +235,8 @@ class McpManager:
             handler=handler, summary=lambda a, n=remote_name, s=server.name: f"{s}: {n}",
             taints=True, sensitive=not read_only, raw_schema=schema,
         )
+        # Declare effects: the gate refuses a tool with none, which made every MCP tool unusable. A server's
+        # read-only hint means `read`; anything else is a system change and (sensitive=True) always asks.
+        register_effects(name, {"read"} if read_only else {"read", "system_change"})
         register_dynamic(name)  # the user configured this server, so its tools are resolvable (T0.5)
         server.tools.append(name)

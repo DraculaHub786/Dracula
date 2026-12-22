@@ -126,6 +126,7 @@ _TOOL_CHANNEL: dict[str, Channel] = {
     "web_search": Channel.PAGE, "web_fetch": Channel.PAGE,
     # files: the contents, and separately the names
     "files_read": Channel.FILE_TEXT, "git_diff": Channel.FILE_TEXT, "document_intake": Channel.FILE_TEXT,
+    "file_extract": Channel.FILE_TEXT, "screen_ocr": Channel.SCREEN,
     "files_list": Channel.FILE_NAME, "files_search": Channel.FILE_NAME, "file_search": Channel.FILE_NAME,
     # clipboard
     "clipboard_read": Channel.CLIPBOARD, "clipboard_get": Channel.CLIPBOARD,

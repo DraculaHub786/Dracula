@@ -39,7 +39,7 @@ from .core.orb import border_win32
 from .core.task_supervisor import spawn_tracked
 from .errors import NeedsUser
 from .outcome_verify import OutcomeVerifier
-from .policy import Tier, canonical, decide, is_sensitive_path
+from .policy import Decision, Tier, canonical, decide, is_sensitive_path
 from .protocol import msg
 from .providers import Completion, ProviderError, Router, TextDelta, ToolCall
 from .providers.router import Role, Route
@@ -115,6 +115,7 @@ class Run:
     # voice and the text agree. "en" until the utterance is read.
     reply_language: str = "en"
     side_effects_started: bool = False  # C3.4 idempotency guard: blocks silent provider replay once side effects start
+    shell_enabled: bool = False  # settings["shell_enabled"]: lets shell_run be offered (always approval-gated)
     arg_repairs: int = 0  # C3.5: allow at most one validation repair turn per run before explaining & stopping
 
 
@@ -176,7 +177,47 @@ class Orchestrator:
         plan's rules are met", and the rules are the contract. A run with no contract
         grants nothing, so the restricted tools stay unreachable by default.
         """
-        return run.gate.grants()
+        granted = set(run.gate.grants())
+        # files_write and process_kill are sensitive=True, so policy.decide() asks for every call;
+        # reaching them through approval is safe. Before this, no utterance could ever grant them
+        # (build_contract is called without intents), so they were dead code in production.
+        granted |= {"files_write", "process_kill"}
+        if run.shell_enabled:  # opt-in: free-form shell is the one tool that stays off by default
+            granted.add("shell_run")
+        return frozenset(granted)
+
+    # Reads that touch shared UI, browser, screen or clipboard state stay sequential: snapshot refs and
+    # focus are order-dependent, and the UI worker is a single thread anyway.
+    _SEQUENTIAL_PREFIXES = ("ui_", "browser_", "screen_", "windows_", "clipboard_")
+
+    @classmethod
+    def _parallel_safe(cls, call: Any) -> bool:
+        """True for a pure read: T0, read-only effects, not sensitive, no UI state. Safe beside other reads."""
+        spec = tools.REGISTRY.get(call.name)
+        return bool(
+            spec and call.name in tools.OFFERED and not call.name.startswith(cls._SEQUENTIAL_PREFIXES)
+            and spec.tier == Tier.T0 and spec.effects <= {"read"} and not spec.sensitive
+            and spec.classify is None
+        )
+
+    @staticmethod
+    def _contract_miss_action(run: Run, verdict: Any) -> str:
+        """What to do when the contract does not cover a call: "allow", "ask" or "refuse".
+
+        Hard refusals stay for an expired contract, no contract, or a tool with undeclared effects.
+        Everything else is a question for the human, not a dead end:
+          * ALWAYS_CONFIRM effects (send, delete, install, spend, auth) are asked in every mode.
+          * Trusted mode + a clean run (nothing untrusted read yet): low-risk misses just run,
+            because nothing but the user's own words can have caused the call.
+          * Otherwise ask. A tainted run is where injection lives, so there the human decides.
+        """
+        if not getattr(verdict, "askable", False):
+            return "refuse"
+        if getattr(verdict, "always_confirm", False):
+            return "ask"
+        if run.autonomy == "trusted" and not run.tainted:
+            return "allow"
+        return "ask"
 
     async def history_payload(self) -> list[dict[str, Any]]:
         """Transcript for the HUD: user and assistant text only."""
@@ -447,6 +488,7 @@ class Orchestrator:
     async def _run(self, run: Run, text: str) -> None:
         settings = await self._db(self.store.get_settings)
         run.autonomy = settings.get("autonomy", "guarded")
+        run.shell_enabled = bool(settings.get("shell_enabled", False))
         user_msg = {"role": "user", "content": text}
         await self._db(self.store.add_message, run.conversation_id, user_msg)
         await self._broadcast(msg("user.echo", text=text, run_id=run.id))
@@ -529,7 +571,7 @@ class Orchestrator:
 
         history = await self._db(self.store.get_messages, run.conversation_id, HISTORY_WINDOW)
         messages = _trim_to_valid(history)
-        schemas = tools.schemas()
+        schemas = tools.schemas(extra=self._granted_tools(run))
         system = self._system_prompt(text, run)
         max_steps = int(settings.get("max_steps", 25))
         budget = RunBudget(
@@ -569,12 +611,30 @@ class Orchestrator:
                 return
 
             total_calls = len(completion.tool_calls)
-            for idx, call in enumerate(completion.tool_calls):
+            # A contiguous run of independent read-only calls (weather + calendar + inbox...) runs
+            # concurrently. Only *adjacent* reads are grouped, so a read never overtakes a write that the
+            # model placed before it (timer_set then timer_list must see the timer). Anything that touches
+            # the UI, asks a person, or changes state stays strictly sequential, in model order.
+            ready: dict[int, dict[str, Any]] = {}
+            calls = completion.tool_calls
+            for idx, call in enumerate(calls):
                 cap_reason = budget.check(step)
                 if cap_reason:
                     await self._broadcast(msg("notice", level="warn", message=cap_reason))
                     return
-                result = await self._execute(run, call, step=step, index=idx, total=total_calls)
+                if idx not in ready and self._parallel_safe(call):
+                    end = idx + 1
+                    while end < total_calls and self._parallel_safe(calls[end]):
+                        end += 1
+                    if end - idx > 1:
+                        got = await asyncio.gather(*(
+                            self._execute(run, calls[k], step=step, index=k, total=total_calls)
+                            for k in range(idx, end)))
+                        ready.update(zip(range(idx, end), got, strict=True))
+                if idx in ready:
+                    result = ready.pop(idx)
+                else:
+                    result = await self._execute(run, call, step=step, index=idx, total=total_calls)
                 messages.append(result)
                 await self._db(self.store.add_message, run.conversation_id, result)
                 try:
@@ -661,7 +721,8 @@ class Orchestrator:
         # whether or not clicking would have been auto-approved.
         contract_id = run.gate.contract.id if run.gate.contract else ""
         verdict = run.gate.check(tool.name, tool.effects)
-        if not verdict.allowed:
+        miss = "" if verdict.allowed else self._contract_miss_action(run, verdict)
+        if miss == "refuse":
             await self._db(self.store.add_audit, run_id=run.id, tool=tool.name, args=dict(call.args or {}),
                            tier=int(tool.tier), decision="refused", decided_by="contract",
                            status="refused", error=verdict.reason, engine="dracula_tools",
@@ -717,6 +778,13 @@ class Orchestrator:
 
         decision = decide(tool.name, tier, reason, tainted=run.tainted, session_grants=self._session_grants,
                           autonomy=run.autonomy, sensitive=tool.sensitive)
+        if miss == "ask" and decision.action == "allow":
+            # Outside what the user's sentence asked for: a person decides, and it is never remembered.
+            why = verdict.reason
+            if run.tainted:
+                why = ("This run has read outside content, and now wants to do something your request did not "
+                       "ask for. Approve only if you meant it. " + why)
+            decision = Decision("ask", tier, why, False)
         await self._broadcast(msg("tool.start", run_id=run.id, call_id=call.id, tool=tool.name, tier=int(tier),
                                   summary=summary, args=safe_args, contract_id=contract_id,
                                   engine="dracula_tools", index=index, total=total))

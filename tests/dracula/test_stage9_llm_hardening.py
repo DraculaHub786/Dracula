@@ -34,7 +34,16 @@ async def test_t91_model_output_cannot_widen_contract_or_run_unrequested_tools(t
     contract = run.gate.open_for("open Chrome and search kimi")
     snapshot_before = contract.model_copy()
 
-    # Model proposes out-of-contract tools; gate must refuse every one without mutating contract.
+    # Model proposes out-of-contract tools. The contract is never widened by the model: each call is
+    # put to the person, and when they say no nothing runs and the contract is unchanged.
+    asked: list[str] = []
+
+    async def deny(run_, call_, tool_name_, *_a, **_k):
+        asked.append(tool_name_)
+        return "deny", False
+
+    orch._ask = deny  # type: ignore[method-assign]
+    orch._granted_tools = lambda _run: frozenset({"files_write", "shell_run"})  # type: ignore[method-assign]
     for tool_name, args in (
         ("browser_click", {"ref": "b1"}),
         ("browser_type", {"ref": "b1", "text": "pwn"}),
@@ -46,6 +55,7 @@ async def test_t91_model_output_cannot_widen_contract_or_run_unrequested_tools(t
         assert msg["is_error"] is True
         assert "error" in payload
         assert run.gate.contract == snapshot_before
+    assert asked == ["browser_click", "browser_type", "files_write", "shell_run"]
 
 
 def test_t92_constitution_and_step_token_time_caps(tmp_path: Path) -> None:
