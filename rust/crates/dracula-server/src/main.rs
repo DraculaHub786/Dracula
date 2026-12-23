@@ -29,6 +29,7 @@ use dracula_providers::secrets::load_dotenv;
 use dracula_providers::{ChatMessage, ProviderRouter, Role};
 use dracula_tools::timers::TimerManager;
 use dracula_tools::{effects_set, execute as exec_tool, lookup as lookup_tool, tool_info_json, verifier};
+use dracula_voice::BargeInFlag;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use subtle::ConstantTimeEq;
@@ -53,6 +54,7 @@ pub struct AppState {
     pub events: broadcast::Sender<String>,
     pub active_conv: Arc<Mutex<Option<String>>>,
     pub active_run: Arc<Mutex<Option<AbortHandle>>>,
+    pub barge_in: BargeInFlag,
 }
 
 fn root_dir() -> PathBuf {
@@ -93,7 +95,7 @@ async fn health() -> impl IntoResponse {
         "runtime": "rust",
         "version": APP_VERSION,
         "protocol": PROTOCOL_VERSION,
-        "phase": 4,
+        "phase": 5,
         "safe_mode": false,
         "sqlite_schema": CURRENT_SCHEMA_VERSION,
     }))
@@ -232,6 +234,7 @@ fn ensure_conversation(state: &AppState) -> Result<String, String> {
 }
 
 fn cancel_active_run(state: &AppState) -> bool {
+    state.barge_in.trip();
     let handle = state
         .active_run
         .lock()
@@ -262,6 +265,7 @@ fn history_to_chat(items: &[Value]) -> Vec<ChatMessage> {
 
 fn spawn_user_turn(state: AppState, text: String) {
     cancel_active_run(&state);
+    state.barge_in.clear();
     let trimmed = text.trim().to_string();
     if trimmed.is_empty() {
         return;
@@ -768,6 +772,7 @@ async fn main() {
         events: events.clone(),
         active_conv: Arc::new(Mutex::new(None)),
         active_run: Arc::new(Mutex::new(None)),
+        barge_in: BargeInFlag::new(),
     };
 
     let timer_events = events.clone();
@@ -846,14 +851,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_endpoint_reports_rust_phase_4() {
+    async fn health_endpoint_reports_rust_phase_5() {
         let resp = health().await.into_response();
         assert!(resp.status().is_success());
         let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["ok"], true);
         assert_eq!(json["runtime"], "rust");
-        assert_eq!(json["phase"], 4);
+        assert_eq!(json["phase"], 5);
         assert_eq!(json["protocol"], PROTOCOL_VERSION);
     }
 }

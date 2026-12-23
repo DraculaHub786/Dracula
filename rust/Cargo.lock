@@ -327,6 +327,7 @@ dependencies = [
  "dracula-overlay",
  "dracula-providers",
  "dracula-tools",
+ "dracula-voice",
  "futures-util",
  "serde_json",
  "subtle",
@@ -353,6 +354,13 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "dracula-voice"
+version = "0.8.0"
+dependencies = [
+ "dracula-core",
 ]
 
 [[package]]

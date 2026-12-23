@@ -1,0 +1,9 @@
+[package]
+name = "dracula-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust two-stage VAD, bounded wake-word matcher (Latin/Devanagari), WAV encoder for cloud STT, and barge-in kill flag."
+
+[dependencies]
+dracula-core = { path = "../dracula-core" }

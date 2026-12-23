@@ -10,6 +10,7 @@ dracula-core = { path = "../dracula-core" }
 dracula-overlay = { path = "../dracula-overlay" }
 dracula-providers = { path = "../dracula-providers" }
 dracula-tools = { path = "../dracula-tools" }
+dracula-voice = { path = "../dracula-voice" }
 axum.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
