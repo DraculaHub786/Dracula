@@ -1,13 +1,14 @@
 //! Pure-Rust HTTP/WebSocket server for the Dracula React HUD (`127.0.0.1` loopback only, SEC-2).
 //!
-//! Phase 1 implements health checks, token-authenticated WebSocket v1, live `sysinfo` telemetry,
-//! SQLite settings/conversation/audit operations, and SPA hosting for `ui/dist`. Unmigrated LLM
-//! and tool actions report an explicit Phase 2/3 notice rather than returning fake success.
+//! Phase 2 wires real `dracula-providers` (Gemini native SSE, OpenAI-compatible, Anthropic,
+//! OS keyring secrets, `privacy_mode=local` guard, `CircuitBreaker`), `packs/*.yaml` NLU matching,
+//! SQLite conversation persistence, and abortable streaming turns (`run.cancel` kill switch).
+//! Unmigrated Phase 3 tool executors return explicit honest notices rather than fake success.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -15,28 +16,38 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
+use dracula_core::gate::ContractGate;
+use dracula_core::packs::{load_all, match_any, CompiledPack};
 use dracula_core::protocol::{
     AgentState, AuditItem, ClientMessage, DiskInfo, Telemetry, TopProcess, APP_VERSION,
     PROTOCOL_VERSION,
 };
 use dracula_core::store::{Store, CURRENT_SCHEMA_VERSION};
+use dracula_providers::secrets::load_dotenv;
+use dracula_providers::{ChatMessage, ProviderRouter, Role};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use subtle::ConstantTimeEq;
 use sysinfo::{Disks, Networks, System};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
+use tokio::task::AbortHandle;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing::{info, warn};
 use uuid::Uuid;
 
 const DEFAULT_PORT: u16 = 47821;
 const WS_CLOSE_UNAUTHORIZED: u16 = 4401;
+const SYSTEM_PROMPT: &str = "You are Dracula, a concise, honest desktop voice assistant. Reply in the language the user speaks (English, Hindi, Hinglish, or Marathi). Never claim you executed a desktop or browser action unless a tool actually ran and verified it.";
 
 #[derive(Clone)]
 pub struct AppState {
     pub store: Arc<Store>,
+    pub router: Arc<ProviderRouter>,
+    pub packs: Arc<Vec<CompiledPack>>,
     pub token: String,
     pub events: broadcast::Sender<String>,
+    pub active_conv: Arc<Mutex<Option<String>>>,
+    pub active_run: Arc<Mutex<Option<AbortHandle>>>,
 }
 
 fn root_dir() -> PathBuf {
@@ -77,7 +88,7 @@ async fn health() -> impl IntoResponse {
         "runtime": "rust",
         "version": APP_VERSION,
         "protocol": PROTOCOL_VERSION,
-        "phase": 1,
+        "phase": 2,
         "safe_mode": false,
         "sqlite_schema": CURRENT_SCHEMA_VERSION,
     }))
@@ -89,17 +100,24 @@ async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl
 
 fn ready_payload(state: &AppState) -> Value {
     let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+    let privacy = settings
+        .get("privacy_mode")
+        .and_then(|v| v.as_str())
+        .unwrap_or("hybrid");
+    let (_, history) = state.store.latest_history(40).unwrap_or((None, Vec::new()));
+    let providers = state.router.snapshot(privacy);
+    let vault = state.router.vault_keys();
     json!({
         "type": "ready",
         "v": PROTOCOL_VERSION,
         "version": APP_VERSION,
         "state": AgentState::Idle,
         "settings": settings,
-        "providers": [],
-        "history": [],
+        "providers": providers,
+        "history": history,
         "approvals": [],
         "hotkeys": { "summon": "Ctrl+Alt+J", "kill": "Ctrl+Alt+BackSpace" },
-        "busy": false,
+        "busy": state.active_run.lock().is_ok_and(|g| g.is_some()),
         "has_window": false,
         "can_background": false,
         "integrations": {
@@ -119,7 +137,7 @@ fn ready_payload(state: &AppState) -> Value {
             },
             "voices": [],
             "default_voice": "",
-            "vault": []
+            "vault": vault
         }
     })
 }
@@ -131,7 +149,6 @@ fn verify_token(provided: &str, expected: &str) -> bool {
 async fn handle_socket(socket: WebSocket, state: AppState) {
     let (mut sender, mut receiver) = socket.split();
 
-    // First frame MUST be `{ "type": "hello", "token": ..., "v": 1 }`.
     let authed = match tokio::time::timeout(Duration::from_secs(10), receiver.next()).await {
         Ok(Some(Ok(Message::Text(txt)))) => match serde_json::from_str::<ClientMessage>(&txt) {
             Ok(ClientMessage::Hello { token, v }) if v == PROTOCOL_VERSION => {
@@ -188,16 +205,220 @@ async fn send_json(sender: &mut futures_util::stream::SplitSink<WebSocket, Messa
     let _ = sender.send(Message::Text(val.to_string().into())).await;
 }
 
+fn broadcast_json(events: &broadcast::Sender<String>, val: &Value) {
+    let _ = events.send(val.to_string());
+}
+
+fn ensure_conversation(state: &AppState) -> Result<String, String> {
+    let mut guard = state.active_conv.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(id) = guard.clone() {
+        return Ok(id);
+    }
+    if let Ok((Some(existing), _)) = state.store.latest_history(1) {
+        *guard = Some(existing.clone());
+        return Ok(existing);
+    }
+    let fresh = state
+        .store
+        .new_conversation("New chat")
+        .map_err(|e| e.to_string())?;
+    *guard = Some(fresh.clone());
+    Ok(fresh)
+}
+
+fn cancel_active_run(state: &AppState) -> bool {
+    let handle = state
+        .active_run
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    if let Some(h) = handle {
+        h.abort();
+        true
+    } else {
+        false
+    }
+}
+
+fn history_to_chat(items: &[Value]) -> Vec<ChatMessage> {
+    items
+        .iter()
+        .filter_map(|item| {
+            let role = match item.get("role").and_then(|v| v.as_str()) {
+                Some("user") => Role::User,
+                Some("assistant") => Role::Assistant,
+                _ => return None,
+            };
+            let content = item.get("text").and_then(|v| v.as_str())?.to_string();
+            Some(ChatMessage { role, content })
+        })
+        .collect()
+}
+
+fn spawn_user_turn(state: AppState, text: String) {
+    cancel_active_run(&state);
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() {
+        return;
+    }
+
+    let run_id = Uuid::new_v4().simple().to_string()[..12].to_string();
+    let conv_id = match ensure_conversation(&state) {
+        Ok(id) => id,
+        Err(err) => {
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "error", "code": "store", "message": err }),
+            );
+            return;
+        }
+    };
+
+    // Open Task Contract strictly from the user's utterance before any processing.
+    let mut gate = ContractGate::default();
+    let contract = gate.open_for(&trimmed).clone();
+    let _ = state.store.append_message(&conv_id, "user", &trimmed, None, None);
+
+    broadcast_json(
+        &state.events,
+        &json!({ "type": "user.echo", "text": trimmed, "run_id": run_id }),
+    );
+    broadcast_json(
+        &state.events,
+        &json!({ "type": "state", "state": AgentState::Thinking, "detail": "Thinking..." }),
+    );
+
+    // Report NLU fast-path match honestly until Phase 3 wires tool executors.
+    if let Some(m) = match_any(&state.packs, &trimmed) {
+        let _ = state.store.append_audit(
+            &run_id,
+            &m.tool,
+            &serde_json::Value::Object(m.args.clone()).to_string(),
+            0,
+            "deferred",
+            "contract",
+            "refused",
+            0,
+            Some("Phase 3 tool executor not migrated yet"),
+            "dracula_tools",
+            &contract.id,
+        );
+        broadcast_json(
+            &state.events,
+            &json!({
+                "type": "notice",
+                "level": "info",
+                "message": format!(
+                    "Matched intent '{}' (tool: {}). Tool executors arrive in Phase 3 of docs/RUST_MIGRATION.md; no action was executed.",
+                    m.template_id, m.tool
+                )
+            }),
+        );
+    }
+
+    let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+    let (_, raw_history) = state.store.latest_history(40).unwrap_or((None, Vec::new()));
+    let messages = history_to_chat(&raw_history);
+
+    let state_task = state.clone();
+    let run_id_task = run_id.clone();
+    let handle = tokio::spawn(async move {
+        let (delta_tx, mut delta_rx) = mpsc::channel::<String>(64);
+        let events_forward = state_task.events.clone();
+        let run_for_delta = run_id_task.clone();
+        let mut started = false;
+
+        let forwarder = tokio::spawn(async move {
+            while let Some(chunk) = delta_rx.recv().await {
+                if !started {
+                    started = true;
+                }
+                broadcast_json(
+                    &events_forward,
+                    &json!({ "type": "assistant.delta", "run_id": run_for_delta, "text": chunk }),
+                );
+            }
+        });
+
+        // Pre-announce the first candidate so the HUD displays provider/model while streaming.
+        if let Some((spec, model)) = state_task.router.pick_candidates(&settings).first() {
+            broadcast_json(
+                &state_task.events,
+                &json!({
+                    "type": "assistant.start",
+                    "run_id": run_id_task,
+                    "provider": spec.id,
+                    "provider_label": spec.label,
+                    "model": model,
+                }),
+            );
+        }
+
+        let res = state_task
+            .router
+            .stream_with_fallback(&settings, SYSTEM_PROMPT, &messages, delta_tx)
+            .await;
+        let _ = forwarder.await;
+
+        match res {
+            Ok((spec, model, comp)) => {
+                let _ = state_task.store.append_message(
+                    &conv_id,
+                    "assistant",
+                    &comp.text,
+                    Some(spec.id),
+                    Some(&model),
+                );
+                broadcast_json(
+                    &state_task.events,
+                    &json!({
+                        "type": "assistant.done",
+                        "run_id": run_id_task,
+                        "cancelled": false,
+                        "has_tools": false,
+                        "input_tokens": comp.input_tokens,
+                        "output_tokens": comp.output_tokens,
+                    }),
+                );
+                broadcast_json(
+                    &state_task.events,
+                    &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }),
+                );
+            }
+            Err(err) => {
+                broadcast_json(
+                    &state_task.events,
+                    &json!({
+                        "type": "error",
+                        "code": err.kind,
+                        "run_id": run_id_task,
+                        "message": err.message,
+                    }),
+                );
+                broadcast_json(
+                    &state_task.events,
+                    &json!({ "type": "state", "state": AgentState::Error, "detail": err.message }),
+                );
+            }
+        }
+        *state_task.active_run.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    });
+
+    *state.active_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.abort_handle());
+}
+
 async fn handle_client_message(
     msg: ClientMessage,
     state: &AppState,
     sender: &mut futures_util::stream::SplitSink<WebSocket, Message>,
 ) {
     match msg {
+        ClientMessage::UserMessage { text } => {
+            spawn_user_turn(state.clone(), text);
+        }
         ClientMessage::SettingsSet { patch } => match state.store.update_settings(&patch) {
             Ok(updated) => {
-                let out = json!({ "type": "settings", "settings": updated });
-                let _ = state.events.send(out.to_string());
+                broadcast_json(&state.events, &json!({ "type": "settings", "settings": updated }));
             }
             Err(err) => {
                 send_json(
@@ -207,18 +428,49 @@ async fn handle_client_message(
                 .await;
             }
         },
-        ClientMessage::ConversationNew => match state.store.new_conversation("New chat") {
-            Ok(_) => {
-                let _ = state.events.send(json!({ "type": "history", "messages": [] }).to_string());
+        ClientMessage::SecretSet { provider, value } => match state.router.set_secret(&provider, &value) {
+            Ok(()) => {
+                let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+                let privacy = settings
+                    .get("privacy_mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("hybrid");
+                let providers = state.router.refresh_all(privacy).await;
+                broadcast_json(&state.events, &json!({ "type": "providers", "providers": providers }));
             }
             Err(err) => {
                 send_json(
                     sender,
-                    &json!({ "type": "error", "code": "store", "message": err.to_string() }),
+                    &json!({ "type": "error", "code": "secret", "message": err }),
                 )
                 .await;
             }
         },
+        ClientMessage::ProvidersRefresh { .. } => {
+            let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+            let privacy = settings
+                .get("privacy_mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("hybrid");
+            let providers = state.router.refresh_all(privacy).await;
+            broadcast_json(&state.events, &json!({ "type": "providers", "providers": providers }));
+        }
+        ClientMessage::ConversationNew => {
+            cancel_active_run(state);
+            match state.store.new_conversation("New chat") {
+                Ok(id) => {
+                    *state.active_conv.lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
+                    broadcast_json(&state.events, &json!({ "type": "history", "messages": [] }));
+                }
+                Err(err) => {
+                    send_json(
+                        sender,
+                        &json!({ "type": "error", "code": "store", "message": err.to_string() }),
+                    )
+                    .await;
+                }
+            }
+        }
         ClientMessage::AuditQuery {
             before_id,
             tool,
@@ -265,9 +517,17 @@ async fn handle_client_message(
             }
         }
         ClientMessage::RunCancel => {
-            let _ = state
-                .events
-                .send(json!({ "type": "state", "state": AgentState::Idle, "detail": "Stopped." }).to_string());
+            let was_active = cancel_active_run(state);
+            if was_active {
+                broadcast_json(
+                    &state.events,
+                    &json!({ "type": "assistant.done", "run_id": "", "cancelled": true }),
+                );
+            }
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "state", "state": AgentState::Idle, "detail": "Stopped." }),
+            );
         }
         ClientMessage::ClientError { message, stack } => {
             warn!(target: "dracula_hud", "HUD error: {message} {:?}", stack);
@@ -279,7 +539,7 @@ async fn handle_client_message(
                 &json!({
                     "type": "notice",
                     "level": "info",
-                    "message": "This action is not migrated to the Rust backend yet (see docs/RUST_MIGRATION.md Phase 2/3). Legacy Python runtime under src/dracula/ remains available."
+                    "message": "This action is not migrated to the Rust backend yet (see docs/RUST_MIGRATION.md Phase 3–5). Legacy Python runtime under src/dracula/ remains available."
                 }),
             )
             .await;
@@ -396,19 +656,26 @@ async fn main() {
         .init();
 
     let root = root_dir();
-    let store = Arc::new(
-        Store::open(db_path(&root), None).expect("failed to open SQLite store"),
-    );
+    let _ = load_dotenv(root.join(".env"));
+    let packs = Arc::new(load_all(root.join("packs")));
+    info!("Loaded {} language packs", packs.len());
+
+    let store = Arc::new(Store::open(db_path(&root), None).expect("failed to open SQLite store"));
+    let router = Arc::new(ProviderRouter::new());
     let token = launch_token();
     let port: u16 = std::env::var("DRACULA_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(DEFAULT_PORT);
-    let (events, _) = broadcast::channel::<String>(64);
+    let (events, _) = broadcast::channel::<String>(128);
     let state = AppState {
         store,
+        router,
+        packs,
         token: token.clone(),
         events: events.clone(),
+        active_conv: Arc::new(Mutex::new(None)),
+        active_run: Arc::new(Mutex::new(None)),
     };
 
     tokio::spawn(async move {
@@ -455,13 +722,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_endpoint_reports_rust_runtime() {
+    async fn health_endpoint_reports_rust_phase_2() {
         let resp = health().await.into_response();
         assert!(resp.status().is_success());
         let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["ok"], true);
         assert_eq!(json["runtime"], "rust");
+        assert_eq!(json["phase"], 2);
         assert_eq!(json["protocol"], PROTOCOL_VERSION);
     }
 }

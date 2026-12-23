@@ -240,6 +240,80 @@ impl Store {
         Ok(id)
     }
 
+    pub fn append_message(
+        &self,
+        conv_id: &str,
+        role: &str,
+        content: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<i64, StoreError> {
+        let conn = self.conn.lock().map_err(|_| StoreError::Lock)?;
+        let ts = now_iso();
+        let content_json = serde_json::to_string(&json!({ "content": content }))?;
+        conn.execute(
+            "INSERT INTO messages(conversation_id, role, content_json, provider, model, created_at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+            params![conv_id, role, content_json, provider, model, ts],
+        )?;
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "UPDATE conversations SET updated_at = ?1 WHERE id = ?2",
+            params![ts, conv_id],
+        )?;
+        Ok(id)
+    }
+
+    pub fn latest_history(&self, limit: usize) -> Result<(Option<String>, Vec<Value>), StoreError> {
+        let conn = self.conn.lock().map_err(|_| StoreError::Lock)?;
+        let conv_id: Option<String> = conn
+            .query_row(
+                "SELECT id FROM conversations ORDER BY updated_at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(cid) = conv_id else {
+            return Ok((None, Vec::new()));
+        };
+        let lim = limit.clamp(1, 200) as i64;
+        let mut stmt = conn.prepare(
+            "SELECT role, content_json, provider, model, created_at
+             FROM messages
+             WHERE conversation_id = ?1 AND role IN ('user','assistant')
+             ORDER BY id DESC
+             LIMIT ?2",
+        )?;
+        let mut items: Vec<Value> = stmt
+            .query_map(params![cid, lim], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|(role, content_json, provider, model, ts)| {
+                let text = serde_json::from_str::<Value>(&content_json)
+                    .ok()
+                    .and_then(|v| v.get("content").and_then(|c| c.as_str()).map(str::to_string))
+                    .unwrap_or_default();
+                json!({
+                    "role": role,
+                    "text": text,
+                    "provider": provider,
+                    "model": model,
+                    "ts": ts,
+                })
+            })
+            .collect();
+        items.reverse();
+        Ok((Some(cid), items))
+    }
+
     /// Append-only audit log entry sealed with HMAC-SHA256 chaining if an audit key is present.
     #[allow(clippy::too_many_arguments)]
     pub fn append_audit(

@@ -9,6 +9,7 @@ pub mod contract;
 pub mod effects;
 pub mod gate;
 pub mod kernels;
+pub mod packs;
 pub mod policy;
 pub mod protocol;
 pub mod store;

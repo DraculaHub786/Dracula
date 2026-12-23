@@ -19,3 +19,4 @@ subtle.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
 url.workspace = true
+serde_yaml.workspace = true
