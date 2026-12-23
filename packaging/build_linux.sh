@@ -4,7 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-npm --prefix ui run build
+pnpm --dir ui run build
+uv run python scripts/build_native.py --optional
 uv run pyinstaller --noconfirm --clean packaging/linux.spec
 
 mkdir -p dist/releases

@@ -53,7 +53,7 @@ This fork tracks its implementation plan in [STATUS.md](STATUS.md). The table be
 | C5 | Two-Stage VAD/Wake & API-First Speech | **Verified** (automated + live Gemini STT; `T7.2`/`T7.3`/`T2.6` open) | `DEC-019`, `core/vad.py` (`VoiceActivityDetector`), `wake_model.py` SHA-256 verification + bounded 2 s `verify_wake_window` (`wake.py`), <=200 ms `trigger_barge_in()`, `SpeechToText`/`TextToSpeech` (`GeminiSpeechToText` verified live + `OpenAIWhisperSTT` Hinglish code-switch prompt + `DeepgramSTT` + `LocalWhisperSTT`), `TTS_FALLBACK_ORDER` putting official API/local voices ahead of `edge_tts` (`doctor` warning), `scripts/model_sweep.py --backend api` |
 | C6 | Linux Parity, Systemd Unit & AppImage (`DEC-020`) | **Verified** (automated + CI config; real X11/Wayland human open) | Non-mutating `scripts/linux_setup.sh`, `scripts/install_linux.py` (`dracula.service` systemd user unit + XDG autostart + hicolor icons), `shell.py` browser HUD fallback on Linux, `doctor._clipboard()` Xvfb WARN fix, `.github/workflows/ci.yml` 24-bit Xvfb + Linux apt deps, `docs/LINUX.md`, `DEC-020` (AppImage) |
 | C7 | Safe Capabilities, Unified Timers (`D-06`), Verifier Stop & Tool Audit | **Verified** (Windows) | SSRF-guarded `web_search`/`web_fetch`, unified SQLite `TimerManager` (`D-06`) across restarts, confirm-gated `calendar_create`, local `email_draft` vs send-word-gated `email_send`, multi-step `acting n/N` + verifier-failure stop, complete 237-tool safety audit (`docs/TOOLS.md`; 50 offered, 3 restricted) |
-| C8 | Security Re-Audit, Licence/Secret Scans & Expanded Fuzzing | **Verified** (Windows) | Dynamic `pyproject.toml` `licence_audit.py --check`, `scripts/security_scan.py` (0 secrets, clean `.gitignore`/history, `DEC-017`), `npm audit --omit=dev` (0 vulns), CI security gate, updated `SECURITY_CHECKLIST.md` (C2–C7 boundaries), dead-code trim (`scheduler.py`), 320-case Args/SSRF/Gemini-SSE fuzz suite |
+| **C8** | Security Re-Audit, Licence/Secret Scans & Expanded Fuzzing | **Verified** (Windows) | Dynamic `pyproject.toml` `licence_audit.py --check`, `scripts/security_scan.py` (0 secrets, clean `.gitignore`/history, `DEC-017`), `pnpm audit --prod` / `npm audit --omit=dev` (0 vulns), CI security gate, updated `SECURITY_CHECKLIST.md` (C2–C7 boundaries), dead-code trim (`scheduler.py`), 320-case Args/SSRF/Gemini-SSE fuzz suite |
 | C9 | Final Polish, Onboarding Flow, `DEC-021` & Release Ledger | **Verified** (Windows) | Guided 8-step HUD onboarding (including language/`Test Microphone`/orb state preview), `build_linux.sh` optional `appimagetool` AppImage step, verified `scripts/uninstall.py`, `DEC-021` (signed manual releases only), final `README.md` & `STATUS.md` truthfulness sweep |
 
 **Latest verification:** tracked in [STATUS.md](STATUS.md) — full randomized `pytest`, React/Vite HUD tests & build, Ruff, `check_no_jarvis.py --strict`, `gen_requirements.py --check`, `gen_readme_counts.py --check`, `licence_audit.py --check`, `security_scan.py`, live Gemini `gemini-flash-lite-latest` model discovery + tool calls + EN/HI voice sweep (`docs/eval_voice.md`), and `dracula --doctor`. Human-gated and clean-VM/Linux checks remain explicitly labeled `human-gated` / `unavailable` in [STATUS.md](STATUS.md).
@@ -346,15 +346,15 @@ Dracula
 **Windows (PowerShell)**
 ```powershell
 uv sync --locked
-npm --prefix ui install
-npm --prefix ui run build
+pnpm --dir ui install
+pnpm --dir ui run build
 uv run dracula
 ```
 
 **Linux (Ubuntu X11 / Wayland)** — see [docs/INSTALL.md](docs/INSTALL.md) for system helper packages, optional specialist workers (`.venv-browser-use`, `.venv-ufo2`), and clean uninstall (`scripts/uninstall.py`):
 ```bash
 uv pip install -e .
-npm --prefix ui install && npm --prefix ui run build
+pnpm --dir ui install && pnpm --dir ui run build
 uv run dracula --doctor
 uv run dracula
 ```
@@ -381,7 +381,7 @@ Checks every platform feature (key store, shell, clipboard, windows, audio, scre
 | Symptom | Fix |
 |---------|-----|
 | `uv: command not found` | Install uv first (see step 1). |
-| `npm: command not found` | Install Node.js first (see step 1). |
+| `pnpm: command not found` | Install Node.js first (see step 1), then enable pnpm (`corepack enable` or `npm i -g pnpm`). |
 | "All providers failed" | Open Settings → ensure your LLM is running and the model is loaded. Run `uv run dracula --doctor` for details. |
 | LM Studio connected but chat fails | Upgrade LM Studio to the latest version. If the problem persists, pin your model name in Settings. |
 | Window closed and Dracula is gone | On Windows it minimizes to the tray — look for the icon near the clock. |
@@ -417,13 +417,13 @@ uv run pytest
 uv run ruff check src tests
 
 # Build HUD (type-check + bundle)
-npm --prefix ui run build
+pnpm --dir ui run build
 
 # Run HUD in dev mode
-npm --prefix ui run dev
+pnpm --dir ui run dev
 
 # Run HUD tests
-npm --prefix ui test
+pnpm --dir ui test
 ```
 
 ## Android Build
@@ -444,7 +444,8 @@ cd android
 | Android | Kotlin, Jetpack Compose, OkHttp WebSocket |
 | Browser Automation | Playwright (Edge/Chrome) |
 | Speech | Wispr Flow, faster-whisper, NVIDIA Parakeet (gRPC), VoiceStudio, pyttsx3, Edge TTS |
-| Package Manager | uv (Python), npm (Node) |
+| Native Accel | Rust `cdylib` (`native/dracula_accel`) for 60 fps border shader, premultiplication, and int16 VAD scanning (optional with Python fallback) |
+| Package Manager | uv (Python), pnpm (Node), Cargo (Rust) |
 | Secrets | Windows Credential Manager / macOS Keychain via keyring |
 | Platform layer | `dracula.host`: Win32 on Windows; X11/Wayland/AT-SPI helpers on Linux; osascript/Quartz on macOS |
 

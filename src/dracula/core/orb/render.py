@@ -10,6 +10,7 @@ step-progress ``acting`` track, and horizontal ``error`` shake.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 
@@ -124,6 +125,14 @@ def _draw_glow(
     canvas.alpha_composite(layer)
 
 
+@functools.lru_cache(maxsize=24)
+def _cached_body_layer(side: int, dx_q: float, dy_q: float, r_q: float, state: OrbState) -> Image.Image:
+    """Render static obsidian body + vignette + glass specular layer once per quantized geometry."""
+    layer = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    _draw_body_uncached(layer, side / 2.0 + dx_q, side / 2.0 + dy_q, r_q, state)
+    return layer
+
+
 def _draw_body(
     canvas: Image.Image,
     cx: float,
@@ -132,6 +141,21 @@ def _draw_body(
     state: OrbState,
 ) -> None:
     """Obsidian circle with top-left depth gradient, edge vignette, and blurred specular crescent."""
+    side = canvas.width
+    dx_q = round(cx - side / 2.0, 2)
+    dy_q = round(cy - side / 2.0, 2)
+    r_q = round(radius, 2)
+    canvas.alpha_composite(_cached_body_layer(side, dx_q, dy_q, r_q, state))
+
+
+def _draw_body_uncached(
+    canvas: Image.Image,
+    cx: float,
+    cy: float,
+    radius: float,
+    state: OrbState,
+) -> None:
+    """Compute obsidian circle + vignette + specular mask into `canvas`."""
     side = canvas.width
     hi_rgb = (30, 31, 38)
     lo_rgb = BACKGROUND
@@ -194,8 +218,23 @@ def _draw_body(
     canvas.alpha_composite(spec_layer)
 
 
+@functools.lru_cache(maxsize=24)
+def _cached_ember_layer(side: int, dx_q: float, dy_q: float, r_q: float, opacity_q: float) -> Image.Image:
+    layer = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    _draw_ember_crescent_uncached(layer, side / 2.0 + dx_q, side / 2.0 + dy_q, r_q, opacity_q)
+    return layer
+
+
 def _draw_ember_crescent(canvas: Image.Image, cx: float, cy: float, radius: float, opacity: float) -> None:
     """Dracula signature lower-right crimson eclipse crescent (#D4142E / #FF465C)."""
+    side = canvas.width
+    canvas.alpha_composite(
+        _cached_ember_layer(side, round(cx - side / 2.0, 2), round(cy - side / 2.0, 2), round(radius, 2), round(opacity, 3))
+    )
+
+
+def _draw_ember_crescent_uncached(canvas: Image.Image, cx: float, cy: float, radius: float, opacity: float) -> None:
+    """Render lower-right crimson eclipse crescent into `canvas`."""
     a = 0.80 * radius
     offset = 0.20 * radius
     b = math.sqrt(a * a + offset * offset + 2 * a * offset * math.cos(math.radians(65)))
@@ -599,15 +638,13 @@ def render(
     out = canvas.resize((size, size), Image.Resampling.LANCZOS)
     # Never emit the Win32 transparency key colour (#00ff00) from faint antialiased dust.
     if not with_glow:
-        rgb_pixels = list(out.convert("RGB").get_flattened_data())
-        if (0, 255, 0) in rgb_pixels:
-            cleaned = bytearray()
-            for r, g, b, a in out.get_flattened_data():
-                if a == 0:
-                    cleaned.extend((0, 0, 0, 0))
-                elif (r, g, b) == (0, 255, 0):
-                    cleaned.extend((r, 254, b, a))
-                else:
-                    cleaned.extend((r, g, b, a))
+        raw = out.tobytes()
+        if any(raw[i] == 0 and raw[i + 1] == 255 and raw[i + 2] == 0 for i in range(0, len(raw), 4)):
+            cleaned = bytearray(raw)
+            for i in range(0, len(cleaned), 4):
+                if cleaned[i + 3] == 0:
+                    cleaned[i : i + 4] = b"\x00\x00\x00\x00"
+                elif cleaned[i] == 0 and cleaned[i + 1] == 255 and cleaned[i + 2] == 0:
+                    cleaned[i + 1] = 254
             out = Image.frombytes("RGBA", out.size, bytes(cleaned))
     return out

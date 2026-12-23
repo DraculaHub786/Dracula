@@ -41,6 +41,9 @@ DWMWA_EXTENDED_FRAME_BOUNDS = 9
 DWMWA_CLOAKED = 14
 WDA_EXCLUDEFROMCAPTURE = 0x11
 GWL_EXSTYLE = layered.GWL_EXSTYLE
+GW_HWNDPREV = 3
+HWND_TOP = 0
+HWND_NOTOPMOST = -2
 SWP_SHOWWINDOW = 0x0040
 MONITOR_DEFAULTTONEAREST = 0x00000002
 
@@ -87,6 +90,39 @@ def _is_cloaked(dwmapi: Any, hwnd: int) -> bool:
         if hr == 0:
             return bool(cloaked.value)
     return False
+
+
+def _is_topmost(u32: Any, hwnd: int) -> bool:
+    get_long = getattr(u32, "GetWindowLongPtrW", None) or u32.GetWindowLongW
+    return bool(get_long(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
+
+
+def _z_insert_after(u32: Any, target: int, own_hwnds: set[int]) -> tuple[int, bool]:
+    """Return `(hWndInsertAfter, target_is_topmost)` to place strips directly above `target`."""
+    target_tm = _is_topmost(u32, target)
+    prev = u32.GetWindow(target, GW_HWNDPREV)
+    steps = 0
+    while prev and steps < 64:
+        if prev in own_hwnds:
+            prev = u32.GetWindow(prev, GW_HWNDPREV)
+            steps += 1
+            continue
+        if not target_tm and _is_topmost(u32, prev):
+            return HWND_TOP, False
+        return prev, target_tm
+    return (HWND_TOPMOST if target_tm else HWND_TOP), target_tm
+
+
+def _strips_above_target(u32: Any, target: int, strips: list[int]) -> bool:
+    """True when `strips` already sit contiguously right above `target` in the same Z-band."""
+    if _is_topmost(u32, strips[0]) != _is_topmost(u32, target):
+        return False
+    cur = u32.GetWindow(target, GW_HWNDPREV)
+    for h in reversed(strips):
+        if cur != h:
+            return False
+        cur = u32.GetWindow(h, GW_HWNDPREV)
+    return True
 
 
 def _is_border_candidate(u32: Any, dwmapi: Any, hwnd: int, exclude: set[int]) -> bool:
@@ -324,7 +360,7 @@ class Win32BorderController(BorderController):
             if err not in (0, ERROR_CLASS_ALREADY_EXISTS):
                 log.debug("RegisterClassExW for border returned %s", err)
 
-        ex_style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        ex_style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
         hwnds: list[int] = []
         for idx in range(4):
             h = u32.CreateWindowExW(
@@ -362,7 +398,6 @@ class Win32BorderController(BorderController):
             return
         with self._lock:
             self._own_hwnds = set(strips)
-            initial_target = self._target_hwnd
 
         msg = wintypes.MSG()
         cached_key: tuple[border.Rect, int, bool] | None = None
@@ -375,9 +410,7 @@ class Win32BorderController(BorderController):
         winmm = getattr(ctypes.windll, "winmm", None)
         if winmm is not None:
             winmm.timeBeginPeriod(1)  # 1 ms sleeps while the border is visible
-        tracked_target = initial_target
-        tracked_pid = _window_pid(u32, initial_target) if initial_target else None
-        last_fg = 0
+        tracked_target = 0
 
         try:
             while not stop_evt.is_set():
@@ -389,22 +422,6 @@ class Win32BorderController(BorderController):
                     target = self._target_hwnd
                 if target != tracked_target:
                     tracked_target = target
-                    tracked_pid = _window_pid(u32, target) if target else None
-                    cached_key = None
-
-                fg = u32.GetForegroundWindow() or 0
-                if (
-                    fg
-                    and fg != target
-                    and fg not in self._own_hwnds
-                    and tracked_pid is not None
-                    and _window_pid(u32, fg) == tracked_pid
-                    and _is_border_candidate(u32, dwmapi, fg, self._own_hwnds)
-                ):
-                    target = fg
-                    tracked_target = fg
-                    with self._lock:
-                        self._target_hwnd = fg
                     cached_key = None
 
                 if not target or not u32.IsWindow(target):
@@ -433,17 +450,26 @@ class Win32BorderController(BorderController):
                     cached_key = key
 
                 phase = ((time.perf_counter() - started) / border.BORDER_TURN_S) % 1.0
-                fg_changed = fg != last_fg
-                last_fg = fg
                 for h, field in zip(strips, cached_fields, strict=True):
                     sx, sy, sr, sb = field.rect
                     sw, sh = sr - sx, sb - sy
                     bgra = border.render_strip_bgra(field, phase)
                     layered.apply_bgra_surface(h, bgra, sw, sh, pos=(sx, sy), user32=u32, gdi32=g32)
-                    if bounds_changed:
-                        u32.SetWindowPos(h, HWND_TOPMOST, sx, sy, sw, sh, SWP_NOACTIVATE | SWP_SHOWWINDOW)
-                    elif fg_changed:
-                        u32.SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
+                if bounds_changed or not _strips_above_target(u32, target, strips):
+                    insert_after, target_tm = _z_insert_after(u32, target, self._own_hwnds)
+                    if target_tm != _is_topmost(u32, strips[0]):
+                        band = HWND_TOPMOST if target_tm else HWND_NOTOPMOST
+                        for h in strips:
+                            u32.SetWindowPos(h, band, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
+                    after = insert_after
+                    for h, field in zip(strips, cached_fields, strict=True):
+                        sx, sy, sr, sb = field.rect
+                        sw, sh = sr - sx, sb - sy
+                        if bounds_changed:
+                            u32.SetWindowPos(h, after, sx, sy, sw, sh, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+                        else:
+                            u32.SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
+                        after = h
                 hidden = False
 
                 next_frame = max(next_frame + interval_s, time.perf_counter())

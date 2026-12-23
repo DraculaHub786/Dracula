@@ -1,0 +1,17 @@
+[package]
+name = "dracula_accel"
+version = "0.8.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-dependency Rust SIMD/buffer kernels for Dracula 60fps borders, premultiplication, and int16 VAD."
+
+[lib]
+name = "dracula_accel"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

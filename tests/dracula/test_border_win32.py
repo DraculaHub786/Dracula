@@ -213,3 +213,41 @@ def test_shooting_star_profile_rotates_in_3s_with_head_and_fading_tail() -> None
     bot_arr = np.frombuffer(bot_buf, dtype=np.uint8).reshape(fields[1].height, fields[1].width, 4)
     assert int(top_arr[..., 3].max()) > int(bot_arr[..., 3].max())
 
+
+def test_z_order_places_strips_above_target_and_under_foreground_windows() -> None:
+    class _FakeUser32:
+        def __init__(self, order: list[int], topmost: set[int]) -> None:
+            self.order = order  # index 0 is topmost in Win32 Z-order
+            self.topmost = topmost
+
+        def GetWindowLongPtrW(self, hwnd: int, _idx: int) -> int:
+            return border_win32.WS_EX_TOPMOST if hwnd in self.topmost else 0
+
+        def GetWindow(self, hwnd: int, cmd: int) -> int:
+            assert cmd == border_win32.GW_HWNDPREV
+            idx = self.order.index(hwnd)
+            return self.order[idx - 1] if idx > 0 else 0
+
+    strips = [101, 102, 103, 104]
+    own = set(strips)
+
+    # Background target behind an active foreground window -> strips stay directly below `front` (200),
+    # skipping existing strip handles and never promoting to HWND_TOPMOST.
+    u32_behind = _FakeUser32([900, 200, *strips, 300], topmost={900})
+    assert border_win32._z_insert_after(u32_behind, 300, own) == (200, False)
+    assert border_win32._strips_above_target(u32_behind, 300, strips) is True
+
+    # Misaligned when another window moves between the strips and target -> triggers re-anchoring.
+    u32_occluded = _FakeUser32([900, *strips, 200, 300], topmost={900})
+    assert border_win32._strips_above_target(u32_occluded, 300, strips) is False
+
+    # Normal target at top of normal band (only topmost window 900 above it) -> HWND_TOP, not HWND_TOPMOST.
+    u32_front = _FakeUser32([900, *strips, 300, 200], topmost={900})
+    assert border_win32._z_insert_after(u32_front, 300, own) == (border_win32.HWND_TOP, False)
+
+    # Always-on-top target itself keeps HWND_TOPMOST band parity.
+    u32_tm_target = _FakeUser32([*strips, 300, 200], topmost={300})
+    assert border_win32._z_insert_after(u32_tm_target, 300, own) == (border_win32.HWND_TOPMOST, True)
+    assert border_win32._strips_above_target(u32_tm_target, 300, strips) is False
+
+

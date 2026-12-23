@@ -41,14 +41,21 @@ jobs:
         with:
           enable-cache: true
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.6.0
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
 
       - name: Install Python dependencies
         run: uv sync --locked
+
+      - name: Build optional Rust native accelerator
+        run: uv run python scripts/build_native.py --optional
 
       - name: Install Linux Xvfb, PortAudio, xclip, GTK3/Cairo, and Playwright Chromium
         if: ${{ runner.os == 'Linux' }}
@@ -64,11 +71,11 @@ jobs:
 
       - name: Build the HUD
         run: |
-          npm --prefix ui ci
-          npm --prefix ui run build
+          pnpm --dir ui install --frozen-lockfile
+          pnpm --dir ui run build
 
       - name: HUD tests
-        run: npm --prefix ui test
+        run: pnpm --dir ui test
 
       - name: Python tests
         if: ${{ runner.os != 'Linux' }}
@@ -114,7 +121,7 @@ jobs:
         run: |
           uv run python scripts/licence_audit.py --check
           uv run python scripts/security_scan.py
-          npm --prefix ui audit --omit=dev --audit-level=high
+          pnpm --dir ui audit --prod --audit-level=high
           if command -v pip-audit >/dev/null 2>&1; then pip-audit -r requirements.txt; fi
 
       - name: Verify systemd unit syntax (Linux, R4.2)

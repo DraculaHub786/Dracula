@@ -15,8 +15,8 @@ Target: first working voice or text command within 10 minutes on Windows 11 or U
 uv sync --locked
 
 # 2. Build the HUD frontend
-npm --prefix ui install
-npm --prefix ui run build
+pnpm --dir ui install
+pnpm --dir ui run build
 
 # 3. Verify environment health
 uv run dracula --doctor
@@ -41,7 +41,7 @@ sudo apt-get update && sudo apt-get install -y \
 
 # 3. Core runtime dependencies + HUD build
 uv sync --locked
-npm --prefix ui install && npm --prefix ui run build
+pnpm --dir ui install && pnpm --dir ui run build
 uv run dracula --doctor
 
 # 4. Optional: install systemd user unit, XDG autostart, and desktop icons

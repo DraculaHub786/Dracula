@@ -78,6 +78,12 @@ external/
 project_info__1.md
 project_info__2.md
 
+# Native Rust accelerator build outputs
+native/*/target/
+src/dracula/core/_native/*.dll
+src/dracula/core/_native/*.so
+src/dracula/core/_native/*.dylib
+
 # Truncated scratch filenames from writing temp scripts into the repo
 pro
 tmp

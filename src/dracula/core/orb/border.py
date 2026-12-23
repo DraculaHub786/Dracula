@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .. import accel
+
 Rect = tuple[int, int, int, int]  # left, top, right, bottom
 DARK = np.array([0x8A, 0x03, 0x03], dtype=float)
 BRIGHT = np.array([0xFF, 0x1A, 0x1A], dtype=float)
@@ -165,6 +167,17 @@ HOT = np.array([255, 214, 196], dtype=np.float32)  # white-hot centre of the hea
 
 def render_strip_bgra(field: StripField, phase: float) -> bytes:
     """One frame: a tapered comet with a glowing head and sparks, as premultiplied BGRA."""
+    fast = accel.render_border_strip_bgra(
+        field.along,
+        field.dist,
+        field.noise,
+        field.fade,
+        field.perim,
+        field.thickness,
+        phase,
+    )
+    if fast is not None:
+        return fast
     t = float(field.thickness)
     head = (phase % 1.0) * field.perim
     tail = 0.42 * field.perim

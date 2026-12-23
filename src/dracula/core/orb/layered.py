@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from .. import accel
 from .spec import STATE_MEANINGS, OrbState, look
 
 log = logging.getLogger("dracula.orb.layered")
@@ -71,7 +72,11 @@ class _BITMAPINFO(ctypes.Structure):
 
 def image_to_premultiplied_bgra(image: Image.Image) -> bytes:
     """Convert a Pillow RGBA image into premultiplied top-down BGRA bytes for `UpdateLayeredWindow`."""
-    rgba = np.asarray(image.convert("RGBA"), dtype=np.uint16)
+    rgba_img = image.convert("RGBA")
+    fast = accel.premultiply_rgba_to_bgra(rgba_img.tobytes(), rgba_img.width * rgba_img.height)
+    if fast is not None:
+        return fast
+    rgba = np.asarray(rgba_img, dtype=np.uint16)
     alpha = rgba[..., 3:4]
     rgb_pre = (rgba[..., :3] * alpha + 127) // 255
     bgra = np.empty_like(rgba, dtype=np.uint8)

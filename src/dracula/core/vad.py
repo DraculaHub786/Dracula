@@ -6,6 +6,8 @@ import importlib.util
 import math
 from typing import Any, Literal
 
+from . import accel
+
 VadBackend = Literal["silero", "webrtcvad", "spectral"]
 
 
@@ -36,7 +38,7 @@ class VoiceActivityDetector:
         min_speech_ms: float = 120.0,
         prefer_backend: str = "auto",
     ) -> None:
-        self.sample_rate = max(8000, int(sample_rate))
+        self.sample_rate = max(8000, sample_rate)
         self.energy_threshold = float(energy_threshold)
         self.min_speech_ms = float(min_speech_ms)
         self.noise_floor = energy_threshold * 0.4
@@ -76,10 +78,14 @@ class VoiceActivityDetector:
 
     def is_speech_frame(self, pcm_frame: Any) -> bool:
         """Fast per-frame check used during streaming wake & barge-in detection."""
-        samples = _as_floats(pcm_frame)
-        if not samples:
-            return False
-        rms, zcr = self.frame_energy_and_zcr(samples)
+        fast = accel.vad_rms_zcr_i16(pcm_frame)
+        if fast is not None:
+            rms, zcr = fast
+        else:
+            samples = _as_floats(pcm_frame)
+            if not samples:
+                return False
+            rms, zcr = self.frame_energy_and_zcr(samples)
         threshold = max(self.energy_threshold, self.noise_floor * 2.2)
         # Voice typically spans 0.002 <= ZCR <= 0.68 (wide enough for crisp English fricatives).
         active = rms >= threshold and 0.002 <= zcr <= 0.68
@@ -89,8 +95,15 @@ class VoiceActivityDetector:
 
     def speech_ratio(self, pcm: Any) -> float:
         """Fraction of 40 ms windows inside `pcm` that contain speech energy."""
-        samples = _as_floats(pcm)
         win = max(160, int(self.sample_rate * 0.04))
+        fast = accel.vad_count_speech_i16(
+            pcm, win=win, energy_threshold=self.energy_threshold, noise_floor=self.noise_floor,
+        )
+        if fast is not None:
+            voiced, total, new_nf = fast
+            self.noise_floor = new_nf
+            return voiced / max(1, total)
+        samples = _as_floats(pcm)
         if len(samples) < win:
             return 1.0 if self.is_speech_frame(samples) else 0.0
         total = 0
@@ -103,11 +116,18 @@ class VoiceActivityDetector:
 
     def is_speech(self, pcm: Any) -> bool:
         """Return True only when voiced audio exceeds `min_speech_ms` across `pcm`."""
+        win = max(160, int(self.sample_rate * 0.04))
+        min_windows = max(1, math.ceil(self.min_speech_ms / 40.0))
+        fast = accel.vad_count_speech_i16(
+            pcm, win=win, energy_threshold=self.energy_threshold, noise_floor=self.noise_floor,
+        )
+        if fast is not None:
+            voiced, _total, new_nf = fast
+            self.noise_floor = new_nf
+            return voiced >= min_windows
         samples = _as_floats(pcm)
         if not samples:
             return False
-        win = max(160, int(self.sample_rate * 0.04))
-        min_windows = max(1, math.ceil(self.min_speech_ms / 40.0))
         if len(samples) < win:
             return self.is_speech_frame(samples)
         voiced = sum(

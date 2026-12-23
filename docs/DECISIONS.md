@@ -401,3 +401,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Implicit `hey_jarvis` ONNX model download/load fallback in `src/dracula/wake.py`.
 
 **Revisit if:** Real 2-hour room recordings (`T7.2`) and synthetic + real training data produce a verified `packs/wake/dracula.onnx` passing `core/wake_model.py` (`T7.3`).
+
+
+---
+
+## DEC-024 2026-12-23 Switch HUD to `pnpm` and add optional Rust `cdylib` native accelerator (`native/dracula_accel`)
+
+**Decision:** Migrate `ui/` from `npm` to **`pnpm@9.6.0`** (`ui/pnpm-lock.yaml`) and add a zero-external-dependency Rust `cdylib` crate at `native/dracula_accel/` (built cleanly with `cargo build --release` via `scripts/build_native.py` into `src/dracula/core/_native/`) loaded transparently via `dracula.core.accel` with pure-Python/NumPy fallbacks, plus static body/ember layer caching in `core/orb/render.py`.
+
+**Reason:** Keep Dracula's verified Python safety core (`ContractGate`, taint tracking, 68 tools, Win32/UIA, voice, 2,200+ tests) intact while fixing measured CPU bottlenecks: 1080p 60 fps border rendering (`16.74 ms/frame` in NumPy), 4× Pillow orb rendering (`22.74 ms/frame`), RGBA->BGRA premultiplication, and continuous `int16` PCM VAD window scanning (`struct.unpack` list allocations), while accelerating HUD installs with `pnpm`.
+
+**Replaces:** `npm`/`package-lock.json` for `ui/` and pure-NumPy/Python inner loops in `border.py`, `layered.py`, and `vad.py`.
+
+**Revisit if:** Cloud/offline workflows later require shipping a separate native wheel via `maturin` or GPU shader composition.

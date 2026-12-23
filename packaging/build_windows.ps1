@@ -7,7 +7,8 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Push-Location $Root
 try {
-    npm --prefix ui run build
+    pnpm --dir ui run build
+    uv run python scripts/build_native.py --optional
     uv run pyinstaller --noconfirm --clean packaging/windows.spec
 
     $ExePath = Join-Path $Root "dist\dracula\dracula.exe"
