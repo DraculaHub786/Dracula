@@ -84,6 +84,11 @@ src/dracula/core/_native/*.dll
 src/dracula/core/_native/*.so
 src/dracula/core/_native/*.dylib
 
+# Pure-Rust backend & Tauri v2 build outputs
+rust/target/
+rust/src-tauri/target/
+rust/src-tauri/gen/
+
 # Truncated scratch filenames from writing temp scripts into the repo
 pro
 tmp

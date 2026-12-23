@@ -1,0 +1,21 @@
+[package]
+name = "dracula-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust security contracts, policy, Unicode NLU text handling, HMAC-SHA256 audit log, SQLite store, wire protocol v1, and DSP/pixel kernels."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+regex.workspace = true
+unicode-normalization.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+hex.workspace = true
+subtle.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+url.workspace = true

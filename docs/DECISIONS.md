@@ -414,3 +414,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** `npm`/`package-lock.json` for `ui/` and pure-NumPy/Python inner loops in `border.py`, `layered.py`, and `vad.py`.
 
 **Revisit if:** Cloud/offline workflows later require shipping a separate native wheel via `maturin` or GPU shader composition.
+
+
+---
+
+## DEC-025 2026-12-23 Full pure-Rust + Tauri v2 + React (`pnpm`) backend migration (retaining Python as legacy)
+
+**Decision:** Migrate Dracula's backend (`44,543` lines across `211` Python files) to a **100% pure-Rust** Cargo workspace under `rust/` paired with a **Tauri v2** desktop shell (`rust/src-tauri/`) hosting the existing **Node.js (`pnpm`) + React 19 + TypeScript** HUD (`ui/`). Retain `src/dracula/` intact as legacy reference code until every subsystem reaches verified Rust parity. Go may be introduced only where a specific protocol/tool genuinely needs it. Language packs (`packs/*.yaml`) and the Chrome MV3 extension (`extension/`) are reused verbatim.
+
+**Reason:** Eliminate Python runtime/GIL overhead, PyInstaller bundling weight, and dual-language maintenance across desktop overlays, audio math, security gates, and HTTP/WebSocket serving, targeting a single native binary with native `windows-rs`/X11 overlays and zero Python dependency at runtime.
+
+**Replaces:** Python/FastAPI/uvicorn/pywebview runtime as the target production backend (retained as legacy code under `src/dracula/` during migration). `native/dracula_accel` remains available for the legacy Python runtime and its pure-Rust kernels are reused inside `rust/`.
+
+**Revisit if:** A specific ML/OS capability (e.g. offline local wake-word training) has no viable Rust crate or cloud equivalent.
