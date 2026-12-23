@@ -1687,8 +1687,9 @@ pub fn spawn_server(
                 let orb_child = Arc::new(Mutex::new(if is_desktop_mode {
                     find_python_exe(&root).and_then(|py| {
                         let code = format!(
-                            "from pathlib import Path; from dracula.core.orb.child import run_orb_child; raise SystemExit(run_orb_child(data_dir=Path(r'{}'), emit_heartbeats=False))",
-                            data_dir.display()
+                            "from pathlib import Path; from dracula.core.orb.child import run_orb_child; raise SystemExit(run_orb_child(data_dir=Path(r'{}'), emit_heartbeats=False, parent_pid={}))",
+                            data_dir.display(),
+                            std::process::id()
                         );
                         std::process::Command::new(py)
                             .args(["-c", &code])

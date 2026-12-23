@@ -58,6 +58,7 @@ async def _ws_pump(
     emit_heartbeats: bool,
     outgoing: queue.SimpleQueue[dict[str, Any]] | None = None,
     startup_grace_s: float = 0.0,
+    parent_pid: int | None = None,
 ) -> None:
     import websockets
 
@@ -68,6 +69,13 @@ async def _ws_pump(
     core_down_error = False
     connected_once = False
 
+    def _exit_if_parent_gone() -> None:
+        if parent_pid is not None and not _pid_alive(parent_pid):
+            stop.set()
+            with contextlib.suppress(Exception):
+                orb_host.window.destroy()
+            os._exit(0)
+
     def _emit_hb() -> None:
         nonlocal last_hb
         if emit_heartbeats and (time.monotonic() - last_hb) >= 1.5:
@@ -75,10 +83,16 @@ async def _ws_pump(
             print(json.dumps({"type": "heartbeat", "pid": os.getpid(), "ts": time.time()}), flush=True)
 
     while not stop.is_set():
+        _exit_if_parent_gone()
         _emit_hb()
 
         info = load_control_info(data_dir=data_dir, timeout_s=0.5)
         if not info:
+            if connected_once and parent_pid is not None:
+                stop.set()
+                with contextlib.suppress(Exception):
+                    orb_host.window.destroy()
+                os._exit(0)
             if offline_since is None:
                 offline_since = time.monotonic()
             if connected_once or (time.monotonic() - offline_since) >= startup_grace_s:
@@ -100,6 +114,7 @@ async def _ws_pump(
                     if orb_host.controller.state == "error":
                         orb_host.dismiss()
                 while not stop.is_set():
+                    _exit_if_parent_gone()
                     _emit_hb()
                     await _flush_outgoing(ws, out_q)
                     try:
@@ -128,7 +143,13 @@ async def _ws_pump(
             await asyncio.sleep(0.5)
 
 
-def run_orb_child(*, data_dir: Path | None = None, emit_heartbeats: bool = True, startup_grace_s: float = 8.0) -> int:
+def run_orb_child(
+    *,
+    data_dir: Path | None = None,
+    emit_heartbeats: bool = True,
+    startup_grace_s: float = 8.0,
+    parent_pid: int | None = None,
+) -> int:
     """Start the standalone orb window connected to the running Dracula core over loopback `/ws`."""
     target_dir = data_dir or DATA_DIR
     reduced = os_reduced_motion()
@@ -173,6 +194,7 @@ def run_orb_child(*, data_dir: Path | None = None, emit_heartbeats: bool = True,
                     emit_heartbeats=emit_heartbeats,
                     outgoing=outgoing,
                     startup_grace_s=startup_grace_s,
+                    parent_pid=parent_pid,
                 )
             )
 

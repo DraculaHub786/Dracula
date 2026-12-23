@@ -84,8 +84,21 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Dracula Tauri desktop app");
 
-    app.run(move |_app_handle, event| {
-        if matches!(event, RunEvent::Exit) {
+    app.run(move |app_handle, event| match event {
+        RunEvent::WindowEvent {
+            event: tauri::WindowEvent::CloseRequested { .. },
+            ..
+        } => {
+            if let Some(srv) = handle_for_exit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+            {
+                srv.shutdown();
+            }
+            app_handle.exit(0);
+        }
+        RunEvent::Exit => {
             if let Some(srv) = handle_for_exit
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -94,5 +107,6 @@ fn main() {
                 srv.shutdown();
             }
         }
+        _ => {}
     });
 }
