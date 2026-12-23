@@ -8,6 +8,7 @@ description = "Pure-Rust axum HTTP/WebSocket backend serving the Dracula React H
 [dependencies]
 dracula-core = { path = "../dracula-core" }
 dracula-providers = { path = "../dracula-providers" }
+dracula-tools = { path = "../dracula-tools" }
 axum.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true

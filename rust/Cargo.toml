@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/dracula-core",
     "crates/dracula-providers",
+    "crates/dracula-tools",
     "crates/dracula-server",
 ]
 

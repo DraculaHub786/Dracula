@@ -317,6 +317,7 @@ dependencies = [
  "axum",
  "dracula-core",
  "dracula-providers",
+ "dracula-tools",
  "futures-util",
  "serde_json",
  "subtle",
@@ -325,6 +326,23 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "dracula-tools"
+version = "0.8.0"
+dependencies = [
+ "chrono",
+ "dracula-core",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "thiserror",
+ "tokio",
+ "url",
  "uuid",
 ]
 

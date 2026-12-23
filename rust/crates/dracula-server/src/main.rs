@@ -18,6 +18,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use dracula_core::gate::ContractGate;
 use dracula_core::packs::{load_all, match_any, CompiledPack};
+use dracula_core::policy::{decide, Action, Autonomy};
 use dracula_core::protocol::{
     AgentState, AuditItem, ClientMessage, DiskInfo, Telemetry, TopProcess, APP_VERSION,
     PROTOCOL_VERSION,
@@ -25,6 +26,8 @@ use dracula_core::protocol::{
 use dracula_core::store::{Store, CURRENT_SCHEMA_VERSION};
 use dracula_providers::secrets::load_dotenv;
 use dracula_providers::{ChatMessage, ProviderRouter, Role};
+use dracula_tools::timers::TimerManager;
+use dracula_tools::{effects_set, execute as exec_tool, lookup as lookup_tool, tool_info_json, verifier};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use subtle::ConstantTimeEq;
@@ -43,6 +46,7 @@ const SYSTEM_PROMPT: &str = "You are Dracula, a concise, honest desktop voice as
 pub struct AppState {
     pub store: Arc<Store>,
     pub router: Arc<ProviderRouter>,
+    pub timers: Arc<TimerManager>,
     pub packs: Arc<Vec<CompiledPack>>,
     pub token: String,
     pub events: broadcast::Sender<String>,
@@ -88,7 +92,7 @@ async fn health() -> impl IntoResponse {
         "runtime": "rust",
         "version": APP_VERSION,
         "protocol": PROTOCOL_VERSION,
-        "phase": 2,
+        "phase": 3,
         "safe_mode": false,
         "sqlite_schema": CURRENT_SCHEMA_VERSION,
     }))
@@ -123,8 +127,8 @@ fn ready_payload(state: &AppState) -> Value {
         "integrations": {
             "email": { "configured": false, "has_password": false },
             "mcp": [],
-            "tool_count": 0,
-            "tools": [],
+            "tool_count": tool_info_json().len(),
+            "tools": tool_info_json(),
             "wake": {
                 "state": "off",
                 "error": "",
@@ -288,20 +292,105 @@ fn spawn_user_turn(state: AppState, text: String) {
         &json!({ "type": "state", "state": AgentState::Thinking, "detail": "Thinking..." }),
     );
 
-    // Report NLU fast-path match honestly until Phase 3 wires tool executors.
+    let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+
+    // Check NLU fast-path match: run migrated core tools through ContractGate + Policy + Audit + Verifier.
     if let Some(m) = match_any(&state.packs, &trimmed) {
+        let args_val = serde_json::Value::Object(m.args.clone());
+        let args_json = args_val.to_string();
+        if let Some(meta) = lookup_tool(&m.tool) {
+            let effs = effects_set(meta);
+            let verdict = gate.check(&m.tool, &effs);
+            let autonomy = if settings.get("autonomy").and_then(|v| v.as_str()) == Some("trusted") {
+                Autonomy::Trusted
+            } else {
+                Autonomy::Guarded
+            };
+            let decision = decide(meta.name, meta.tier, meta.description, false, &Default::default(), autonomy, meta.sensitive);
+            if verdict.allowed && decision.action == Action::Allow {
+                let call_id = Uuid::new_v4().simple().to_string()[..12].to_string();
+                broadcast_json(
+                    &state.events,
+                    &json!({
+                        "type": "tool.start",
+                        "run_id": run_id,
+                        "call_id": call_id,
+                        "tool": meta.name,
+                        "tier": meta.tier as u8,
+                        "summary": meta.description,
+                        "args": args_val,
+                        "engine": "dracula_tools",
+                        "contract_id": contract.id,
+                    }),
+                );
+                let timers = state.timers.clone();
+                let store = state.store.clone();
+                let events = state.events.clone();
+                let tool_name = meta.name;
+                let tier_num = meta.tier as i64;
+                let contract_id = contract.id.clone();
+                let run_id_exec = run_id.clone();
+                let spoken = m.spoken.clone();
+                let conv_exec = conv_id.clone();
+                let handle = tokio::spawn(async move {
+                    let t0 = std::time::Instant::now();
+                    let outcome = exec_tool(tool_name, &args_val, &timers).await;
+                    let ms = t0.elapsed().as_millis() as i64;
+                    match outcome {
+                        Ok(res_val) => {
+                            let ver = verifier::verify(tool_name, &args_val, &res_val);
+                            let _ = store.append_audit(
+                                &run_id_exec, tool_name, &args_json, tier_num, "allow",
+                                "policy", if ver.verified { "ok" } else { "error" }, ms,
+                                if ver.verified { None } else { Some(&ver.evidence) },
+                                "dracula_tools", &contract_id,
+                            );
+                            broadcast_json(&events, &json!({
+                                "type": "tool.end", "call_id": call_id,
+                                "status": if ver.verified { "ok" } else { "error" },
+                                "duration_ms": ms,
+                                "error": if ver.verified { Value::Null } else { Value::String(ver.evidence.clone()) },
+                            }));
+                            broadcast_json(&events, &json!({
+                                "type": "verify.result", "tool": tool_name,
+                                "verified": ver.verified, "evidence": ver.evidence,
+                            }));
+                            let reply = if ver.verified {
+                                spoken.unwrap_or_else(|| format!("{tool_name}: {}", res_val))
+                            } else {
+                                format!("Could not verify {tool_name}: {}", ver.evidence)
+                            };
+                            let _ = store.append_message(&conv_exec, "assistant", &reply, Some("dracula-tools"), Some(tool_name));
+                            broadcast_json(&events, &json!({ "type": "assistant.start", "run_id": run_id_exec, "provider": "dracula-tools", "provider_label": "Dracula Tools", "model": tool_name }));
+                            broadcast_json(&events, &json!({ "type": "assistant.delta", "run_id": run_id_exec, "text": reply }));
+                            broadcast_json(&events, &json!({ "type": "assistant.done", "run_id": run_id_exec, "cancelled": false, "has_tools": true }));
+                            broadcast_json(&events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
+                        }
+                        Err(err) => {
+                            let _ = store.append_audit(
+                                &run_id_exec, tool_name, &args_json, tier_num, "allow",
+                                "policy", "error", ms, Some(&err), "dracula_tools", &contract_id,
+                            );
+                            broadcast_json(&events, &json!({ "type": "tool.end", "call_id": call_id, "status": "error", "duration_ms": ms, "error": err }));
+                            broadcast_json(&events, &json!({ "type": "error", "code": "tool", "run_id": run_id_exec, "message": err }));
+                            broadcast_json(&events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
+                        }
+                    }
+                });
+                *state.active_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.abort_handle());
+                return;
+            }
+            let reason = if !verdict.allowed { verdict.reason } else { decision.reason };
+            let _ = state.store.append_audit(
+                &run_id, meta.name, &args_json, meta.tier as i64, "ask", "policy", "denied", 0, Some(&reason), "dracula_tools", &contract.id,
+            );
+            broadcast_json(&state.events, &json!({ "type": "notice", "level": "warn", "message": reason }));
+            broadcast_json(&state.events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
+            return;
+        }
         let _ = state.store.append_audit(
-            &run_id,
-            &m.tool,
-            &serde_json::Value::Object(m.args.clone()).to_string(),
-            0,
-            "deferred",
-            "contract",
-            "refused",
-            0,
-            Some("Phase 3 tool executor not migrated yet"),
-            "dracula_tools",
-            &contract.id,
+            &run_id, &m.tool, &args_json, 0, "deferred", "contract", "refused", 0,
+            Some("Tool not migrated to Rust yet"), "dracula_tools", &contract.id,
         );
         broadcast_json(
             &state.events,
@@ -309,14 +398,13 @@ fn spawn_user_turn(state: AppState, text: String) {
                 "type": "notice",
                 "level": "info",
                 "message": format!(
-                    "Matched intent '{}' (tool: {}). Tool executors arrive in Phase 3 of docs/RUST_MIGRATION.md; no action was executed.",
+                    "Matched intent '{}' (tool: {}). Platform tool executor is not migrated to Rust yet (see docs/RUST_MIGRATION.md); no action was executed.",
                     m.template_id, m.tool
                 )
             }),
         );
     }
 
-    let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
     let (_, raw_history) = state.store.latest_history(40).unwrap_or((None, Vec::new()));
     let messages = history_to_chat(&raw_history);
 
@@ -660,7 +748,9 @@ async fn main() {
     let packs = Arc::new(load_all(root.join("packs")));
     info!("Loaded {} language packs", packs.len());
 
-    let store = Arc::new(Store::open(db_path(&root), None).expect("failed to open SQLite store"));
+    let db = db_path(&root);
+    let store = Arc::new(Store::open(&db, None).expect("failed to open SQLite store"));
+    let timers = Arc::new(TimerManager::open(&db).expect("failed to open SQLite timers"));
     let router = Arc::new(ProviderRouter::new());
     let token = launch_token();
     let port: u16 = std::env::var("DRACULA_PORT")
@@ -671,12 +761,29 @@ async fn main() {
     let state = AppState {
         store,
         router,
+        timers: timers.clone(),
         packs,
         token: token.clone(),
         events: events.clone(),
         active_conv: Arc::new(Mutex::new(None)),
         active_run: Arc::new(Mutex::new(None)),
     };
+
+    let timer_events = events.clone();
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            ticker.tick().await;
+            if let Ok(due) = timers.pop_due() {
+                for t in due {
+                    broadcast_json(
+                        &timer_events,
+                        &json!({ "type": "schedule.fire", "name": t.label, "id": t.id }),
+                    );
+                }
+            }
+        }
+    });
 
     tokio::spawn(async move {
         let mut sys = System::new_all();
@@ -722,14 +829,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_endpoint_reports_rust_phase_2() {
+    async fn health_endpoint_reports_rust_phase_3() {
         let resp = health().await.into_response();
         assert!(resp.status().is_success());
         let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["ok"], true);
         assert_eq!(json["runtime"], "rust");
-        assert_eq!(json["phase"], 2);
+        assert_eq!(json["phase"], 3);
         assert_eq!(json["protocol"], PROTOCOL_VERSION);
     }
 }
