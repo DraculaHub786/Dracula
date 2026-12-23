@@ -3,12 +3,13 @@ name = "dracula-desktop"
 version = "0.8.0"
 edition = "2021"
 license = "MIT"
-description = "Tauri v2 desktop shell hosting the Dracula React HUD (DEC-025)."
+description = "Tauri v2 native desktop shell bundling the Dracula Rust backend and React HUD (DEC-025)."
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+dracula-server = { path = "../crates/dracula-server" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri = { version = "2", features = [] }

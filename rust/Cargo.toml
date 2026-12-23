@@ -8,6 +8,7 @@ members = [
     "crates/dracula-voice",
     "crates/dracula-server",
 ]
+exclude = ["src-tauri"]
 
 [workspace.package]
 version = "0.8.0"

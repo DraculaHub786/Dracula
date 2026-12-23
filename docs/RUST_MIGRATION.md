@@ -1,6 +1,6 @@
 # Dracula Pure-Rust + Tauri v2 + React (`pnpm`) Migration Plan
 
-Status: **Phases 1–6 + unified Rust ↔ Python JSONL tool bridge complete on `rust-migration`** (`DEC-025`; Phase 1 `b521a76`, Phase 2 `7a80a44`, Phase 3 `c77c195`, Phase 4 `90851b8`, Phase 5 `48298be`, Phase 6 `0f299a3`). All `68` offered Python tools are live behind Rust's `ContractGate`, `policy::decide`, approval cards, and HMAC audit log via `src/dracula/rust_bridge.py` (`rust_tools: 9`, `python_bridge_tools: 68`, `tools_offered: 70`).  
+Status: **Phases 1–6 + Rust ↔ Python JSONL tool bridge + compiled Tauri v2 native desktop `.exe` (`rust/src-tauri/`) complete on `rust-migration`** (`DEC-025`; Phase 1 `b521a76`, Phase 2 `7a80a44`, Phase 3 `c77c195`, Phase 4 `90851b8`, Phase 5 `48298be`, Phase 6 `0f299a3`, Bridge `33f6a8e`). All `68` offered Python tools run behind Rust's `ContractGate`, `policy::decide`, approval cards, and HMAC audit log (`rust_tools: 9`, `python_bridge_tools: 68`, `tools_offered: 70`). Build `dracula-desktop.exe` with `cargo +stable build --manifest-path rust/src-tauri/Cargo.toml` (requires `rustc >= 1.92`).  
 Legacy Python codebase (`src/dracula/`, 211 files / 44,543 lines) is **retained untouched as legacy code** while each subsystem is rebuilt in pure Rust (`rust/`) with zero stubs pretending to succeed.
 
 ## Target Architecture
