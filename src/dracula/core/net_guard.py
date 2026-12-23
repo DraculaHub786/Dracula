@@ -161,10 +161,17 @@ def _check_host_syntax(raw_host: str) -> tuple[str, bool]:
 
 
 def _parse_url(raw_url: str) -> tuple[str, str, str, int | None, str, bool]:
-    raw = raw_url.strip().rstrip(",;!?")
+    raw = raw_url.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
+        raw = raw[1:-1].strip()
+    raw = raw.rstrip(",;!?")
     # Strip a single trailing sentence period only outside IP/host confusion; keep urlsplit honest for `localhost.`
-    if not raw or any(ord(c) < 32 or c in ' "<>\\' for c in raw):
+    if not raw or any(ord(c) < 32 or c in '"<>\\' for c in raw):
         raise ToolError("Only http:// or https:// web URLs are permitted.")
+    # Repair single-slash or missing-slash http(s) typos from voice/LLM output (e.g. `https:/example.com`).
+    raw = re.sub(r"^(https?):/(?!/)", r"\1://", raw, flags=re.IGNORECASE)
+    if re.match(r"^https?:(?!//)[A-Za-z0-9]", raw, flags=re.IGNORECASE):
+        raw = re.sub(r"^(https?):", r"\1://", raw, count=1, flags=re.IGNORECASE)
     candidate = raw if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", raw) else f"https://{raw}"
     try:
         parts = urlsplit(candidate)
@@ -177,13 +184,15 @@ def _parse_url(raw_url: str) -> tuple[str, str, str, int | None, str, bool]:
         raise ToolError("Only http:// or https:// web URLs are permitted.")
     if parts.username is not None or parts.password is not None:
         raise ToolError("URLs containing embedded credentials are not permitted.")
-    if not parts.hostname:
+    if not parts.hostname or any(ch.isspace() for ch in parts.netloc):
         raise ToolError("Only http:// or https:// web URLs are permitted.")
 
     host, is_ip = _check_host_syntax(parts.hostname)
     host_net = f"[{host}]" if ":" in host else host
     netloc = f"{host_net}:{port}" if port is not None else host_net
-    clean_url = urlunsplit((scheme, netloc, parts.path or "", parts.query, ""))
+    safe_path = (parts.path or "").replace(" ", "%20")
+    safe_query = parts.query.replace(" ", "%20")
+    clean_url = urlunsplit((scheme, netloc, safe_path, safe_query, ""))
     return clean_url, scheme, host, port, netloc, is_ip
 
 

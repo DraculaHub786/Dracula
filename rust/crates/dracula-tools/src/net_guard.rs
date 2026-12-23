@@ -141,11 +141,46 @@ pub fn validate_target_url<F>(raw: &str, resolver: F) -> Result<(Url, IpAddr), N
 where
     F: Fn(&str, u16) -> Result<Vec<IpAddr>, NetGuardError>,
 {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.chars().any(|c| matches!(c, ' ' | '\n' | '\r' | '\t' | '\\')) {
+    let mut raw = raw.trim();
+    if raw.len() >= 2
+        && ((raw.starts_with('"') && raw.ends_with('"'))
+            || (raw.starts_with('\'') && raw.ends_with('\'')))
+    {
+        raw = raw[1..raw.len() - 1].trim();
+    }
+    let trimmed = raw.trim_end_matches([',', ';', '!', '?']);
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .any(|c| (c as u32) < 32 || matches!(c, '"' | '<' | '>' | '\\'))
+    {
         return Err(NetGuardError("Invalid URL syntax.".into()));
     }
-    let parsed = Url::parse(trimmed).map_err(|_| NetGuardError("Only valid http:// or https:// URLs are permitted.".into()))?;
+    let lower = trimmed.to_ascii_lowercase();
+    let repaired = if lower.starts_with("https:/") && !lower.starts_with("https://") {
+        format!("https://{}", &trimmed[7..])
+    } else if lower.starts_with("http:/") && !lower.starts_with("http://") {
+        format!("http://{}", &trimmed[6..])
+    } else if lower.starts_with("https:") && !lower.starts_with("https://") {
+        format!("https://{}", &trimmed[6..])
+    } else if lower.starts_with("http:") && !lower.starts_with("http://") {
+        format!("http://{}", &trimmed[5..])
+    } else {
+        trimmed.to_string()
+    };
+    let candidate = if repaired.contains("://") {
+        repaired
+    } else {
+        format!("https://{repaired}")
+    };
+    // Reject whitespace inside authority/host while encoding spaces in path/query.
+    let after_scheme = candidate.split_once("://").map(|(_, rest)| rest).unwrap_or("");
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.chars().any(char::is_whitespace) {
+        return Err(NetGuardError("Invalid URL host syntax.".into()));
+    }
+    let encoded = candidate.replace(' ', "%20");
+    let parsed = Url::parse(&encoded).map_err(|_| NetGuardError("Only valid http:// or https:// URLs are permitted.".into()))?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(NetGuardError("Only http:// or https:// URLs are permitted.".into()));
     }
@@ -244,6 +279,10 @@ mod tests {
         let fake_rebind = |_h: &str, _p: u16| Ok(vec![IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))]);
 
         assert!(validate_target_url("https://example.org/", fake_ok).is_ok());
+        assert!(validate_target_url("example.org/search?q=kimi ai", fake_ok).is_ok());
+        assert!(validate_target_url("\"https://www.youtube.com/results?search_query=kimi ai\"", fake_ok).is_ok());
+        assert!(validate_target_url("https:/example.org/", fake_ok).is_ok());
+        assert!(validate_target_url("http://evil .example.org/", fake_ok).is_err());
         for bad in [
             "http://127.0.0.1/",
             "http://localhost./",
