@@ -145,3 +145,16 @@ jobs:
           done
           kill $pid 2>/dev/null || true
           if [ -z "$ok" ]; then echo "core did not start"; cat core.log; exit 1; fi
+
+  rust:
+    name: Rust workspace tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path rust/Cargo.toml --workspace
+      - run: cargo build --manifest-path rust/Cargo.toml -p dracula-server

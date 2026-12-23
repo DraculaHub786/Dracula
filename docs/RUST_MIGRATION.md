@@ -1,6 +1,6 @@
 # Dracula Pure-Rust + Tauri v2 + React (`pnpm`) Migration Plan
 
-Status: **Phase 5 complete on `rust-migration`** (`DEC-025`; Phase 1 `b521a76`, Phase 2 `7a80a44`, Phase 3 `c77c195`, Phase 4 `90851b8`).  
+Status: **Phases 1–6 foundations complete & pushed on `rust-migration`** (`DEC-025`; Phase 1 `b521a76`, Phase 2 `7a80a44`, Phase 3 `c77c195`, Phase 4 `90851b8`, Phase 5 `48298be`). Remaining parity work (remaining 59 tools, live `cpal`/TTS loop, Win32/X11 window hosts, `rust/src-tauri/` compile & installers) is explicitly tracked in `STATUS.md`.  
 Legacy Python codebase (`src/dracula/`, 211 files / 44,543 lines) is **retained untouched as legacy code** while each subsystem is rebuilt in pure Rust (`rust/`) with zero stubs pretending to succeed.
 
 ## Target Architecture

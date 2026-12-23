@@ -95,7 +95,7 @@ async fn health() -> impl IntoResponse {
         "runtime": "rust",
         "version": APP_VERSION,
         "protocol": PROTOCOL_VERSION,
-        "phase": 5,
+        "phase": 6,
         "safe_mode": false,
         "sqlite_schema": CURRENT_SCHEMA_VERSION,
     }))
@@ -751,6 +751,29 @@ async fn main() {
     let root = root_dir();
     let _ = load_dotenv(root.join(".env"));
     let packs = Arc::new(load_all(root.join("packs")));
+
+    if std::env::args().any(|a| a == "--doctor") {
+        let db = db_path(&root);
+        let store_ok = Store::open(&db, None).is_ok();
+        let router = ProviderRouter::new();
+        let vault = router.vault_keys();
+        let report = json!({
+            "runtime": "rust",
+            "version": APP_VERSION,
+            "protocol": PROTOCOL_VERSION,
+            "phase": 6,
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "packs_loaded": packs.len(),
+            "tools_offered": tool_info_json().len(),
+            "sqlite_ok": store_ok,
+            "ui_dist_present": root.join("ui").join("dist").join("index.html").is_file(),
+            "configured_providers": vault,
+        });
+        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        return;
+    }
+
     info!("Loaded {} language packs", packs.len());
 
     let db = db_path(&root);
@@ -851,14 +874,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_endpoint_reports_rust_phase_5() {
+    async fn health_endpoint_reports_rust_phase_6() {
         let resp = health().await.into_response();
         assert!(resp.status().is_success());
         let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["ok"], true);
         assert_eq!(json["runtime"], "rust");
-        assert_eq!(json["phase"], 5);
+        assert_eq!(json["phase"], 6);
         assert_eq!(json["protocol"], PROTOCOL_VERSION);
     }
 }
