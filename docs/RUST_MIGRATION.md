@@ -1,6 +1,6 @@
 # Dracula Pure-Rust + Tauri v2 + React (`pnpm`) Migration Plan
 
-Status: **Phase 3 complete on `rust-migration`** (`DEC-025`; Phase 1 `b521a76`, Phase 2 `7a80a44`).  
+Status: **Phase 4 complete on `rust-migration`** (`DEC-025`; Phase 1 `b521a76`, Phase 2 `7a80a44`, Phase 3 `c77c195`).  
 Legacy Python codebase (`src/dracula/`, 211 files / 44,543 lines) is **retained untouched as legacy code** while each subsystem is rebuilt in pure Rust (`rust/`) with zero stubs pretending to succeed.
 
 ## Target Architecture

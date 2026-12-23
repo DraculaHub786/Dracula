@@ -294,6 +294,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dracula-overlay"
+version = "0.8.0"
+dependencies = [
+ "dracula-core",
+ "serde",
+]
+
+[[package]]
 name = "dracula-providers"
 version = "0.8.0"
 dependencies = [
@@ -316,6 +324,7 @@ version = "0.8.0"
 dependencies = [
  "axum",
  "dracula-core",
+ "dracula-overlay",
  "dracula-providers",
  "dracula-tools",
  "futures-util",

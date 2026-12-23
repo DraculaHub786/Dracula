@@ -24,6 +24,7 @@ use dracula_core::protocol::{
     PROTOCOL_VERSION,
 };
 use dracula_core::store::{Store, CURRENT_SCHEMA_VERSION};
+use dracula_overlay::hotkeys;
 use dracula_providers::secrets::load_dotenv;
 use dracula_providers::{ChatMessage, ProviderRouter, Role};
 use dracula_tools::timers::TimerManager;
@@ -92,7 +93,7 @@ async fn health() -> impl IntoResponse {
         "runtime": "rust",
         "version": APP_VERSION,
         "protocol": PROTOCOL_VERSION,
-        "phase": 3,
+        "phase": 4,
         "safe_mode": false,
         "sqlite_schema": CURRENT_SCHEMA_VERSION,
     }))
@@ -807,6 +808,22 @@ async fn main() {
         }
     });
 
+    let hotkey_events_summon = state.events.clone();
+    let hotkey_state_kill = state.clone();
+    let _hotkeys = hotkeys::start(
+        Arc::new(move || {
+            broadcast_json(&hotkey_events_summon, &json!({ "type": "ui.focus", "reason": "hotkey" }));
+        }),
+        Arc::new(move || {
+            let was_active = cancel_active_run(&hotkey_state_kill);
+            if was_active {
+                broadcast_json(&hotkey_state_kill.events, &json!({ "type": "assistant.done", "run_id": "", "cancelled": true }));
+            }
+            broadcast_json(&hotkey_state_kill.events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "Stopped by kill switch." }));
+        }),
+    );
+    info!("Hotkeys: {} ({})", _hotkeys.status.backend, _hotkeys.status.detail);
+
     let app = build_router(state, root.join("ui").join("dist"));
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr)
@@ -829,14 +846,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_endpoint_reports_rust_phase_3() {
+    async fn health_endpoint_reports_rust_phase_4() {
         let resp = health().await.into_response();
         assert!(resp.status().is_success());
         let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["ok"], true);
         assert_eq!(json["runtime"], "rust");
-        assert_eq!(json["phase"], 3);
+        assert_eq!(json["phase"], 4);
         assert_eq!(json["protocol"], PROTOCOL_VERSION);
     }
 }

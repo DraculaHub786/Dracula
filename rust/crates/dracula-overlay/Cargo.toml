@@ -1,0 +1,10 @@
+[package]
+name = "dracula-overlay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust native shooting-star border geometry, Win32 global hotkeys (Ctrl+Alt+J / BackSpace), orb state profiles, and Linux Wayland/X11 capability honesty."
+
+[dependencies]
+dracula-core = { path = "../dracula-core" }
+serde.workspace = true

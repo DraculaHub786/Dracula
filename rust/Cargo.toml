@@ -4,6 +4,7 @@ members = [
     "crates/dracula-core",
     "crates/dracula-providers",
     "crates/dracula-tools",
+    "crates/dracula-overlay",
     "crates/dracula-server",
 ]
 
