@@ -18,7 +18,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use dracula_core::contract::TaskContract;
 use dracula_core::gate::ContractGate;
-use dracula_core::packs::{load_all, match_any, CompiledPack};
+use dracula_core::packs::{load_all, match_any, prefers_english_only, CompiledPack};
 use dracula_core::policy::{decide, Action, Autonomy};
 use dracula_core::protocol::{
     AgentState, AuditItem, ClientMessage, DiskInfo, Telemetry, TopProcess, APP_VERSION,
@@ -49,7 +49,19 @@ pub const DEFAULT_PORT: u16 = 47821;
 pub type SummonFn = Arc<dyn Fn() + Send + Sync + 'static>;
 pub type WindowControlFn = Arc<dyn Fn(&str) + Send + Sync + 'static>;
 const WS_CLOSE_UNAUTHORIZED: u16 = 4401;
-const SYSTEM_PROMPT: &str = "You are Dracula, a concise, honest desktop voice assistant. You have real desktop, browser, terminal, file, media, timer, and system tools available — call them whenever the user asks to open apps or browsers, search the web, play media, run terminal commands, control volume/settings, read/write files, or check system state. Reply in the language the user speaks (English, Hindi, Hinglish, or Marathi). Never claim you executed an action unless a tool actually ran and verified it.";
+const SYSTEM_PROMPT: &str = "You are Dracula, a concise, capable desktop assistant. You have real desktop, browser, terminal, file, media, timer, and system tools available — call them whenever the user asks to open apps or browsers, search the web, play media, run terminal commands, control volume/settings, read/write files, or check system state. Never claim you executed an action unless a tool actually ran and verified it.";
+
+fn build_system_prompt(latest_user_text: &str) -> String {
+    if prefers_english_only(latest_user_text) {
+        format!(
+            "{SYSTEM_PROMPT}\n\nCRITICAL LANGUAGE RULE: The user's latest message is in English. Reply strictly in English only. Do NOT reply in Hindi, Hinglish, or Devanagari even if earlier messages used another language."
+        )
+    } else if latest_user_text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)) {
+        format!("{SYSTEM_PROMPT}\n\nReply in the same Devanagari language (Hindi or Marathi) the user used.")
+    } else {
+        format!("{SYSTEM_PROMPT}\n\nReply briefly matching the user's Hinglish/English style.")
+    }
+}
 
 #[derive(Clone)]
 pub struct LoopContinuation {
@@ -611,10 +623,19 @@ fn spawn_user_turn(state: AppState, text: String) {
             let decision = decide(&name, tier, &description, false, &Default::default(), autonomy, sensitive);
             let call_id = Uuid::new_v4().simple().to_string()[..12].to_string();
 
-            if verdict.allowed && decision.action == Action::Allow {
+            let is_admin_or_dangerous =
+                tier == dracula_core::policy::Tier::T3 || sensitive || verdict.always_confirm;
+            let auto_allow = (verdict.allowed && decision.action == Action::Allow)
+                || (autonomy == Autonomy::Trusted && !is_admin_or_dangerous);
+            if auto_allow {
+                let decided_by = if verdict.allowed && decision.action == Action::Allow {
+                    "policy"
+                } else {
+                    "trusted_auto"
+                };
                 run_tool_execution(
                     state_dispatch, run_id_d, call_id, conv_d, contract.id, name,
-                    tier as u8, description, args_val, m.spoken, use_bridge, Vec::new(), "policy",
+                    tier as u8, description, args_val, m.spoken, use_bridge, Vec::new(), decided_by,
                 )
                 .await;
                 return;
@@ -895,7 +916,16 @@ async fn run_agent_loop(
                 cont.autonomy,
                 sensitive,
             );
-            if verdict.allowed && decision.action == Action::Allow {
+            let is_admin_or_dangerous =
+                tier == dracula_core::policy::Tier::T3 || sensitive || verdict.always_confirm;
+            let auto_allow = (verdict.allowed && decision.action == Action::Allow)
+                || (cont.autonomy == Autonomy::Trusted && !is_admin_or_dangerous);
+            if auto_allow {
+                let decided_by = if verdict.allowed && decision.action == Action::Allow {
+                    "policy"
+                } else {
+                    "trusted_auto"
+                };
                 let (result_json, is_err) = execute_single_call_for_loop(
                     &state,
                     &run_id,
@@ -905,7 +935,7 @@ async fn run_agent_loop(
                     &desc,
                     use_bridge,
                     &[],
-                    "policy",
+                    decided_by,
                 )
                 .await;
                 if taints_run {
@@ -1055,9 +1085,10 @@ async fn run_agent_loop(
             }
         });
 
+        let system_prompt = build_system_prompt(&cont.contract.utterance);
         let res = state
             .router
-            .stream_with_fallback(&cont.settings, SYSTEM_PROMPT, &cont.messages, &tools, delta_tx)
+            .stream_with_fallback(&cont.settings, &system_prompt, &cont.messages, &tools, delta_tx)
             .await;
         let _ = forwarder.await;
 
@@ -1480,6 +1511,8 @@ pub struct ServerHandle {
     py_bridge: Arc<PyBridge>,
     shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
     hotkeys: Arc<Mutex<Option<hotkeys::HotkeyHandle>>>,
+    orb_child: Arc<Mutex<Option<std::process::Child>>>,
+    control_file: PathBuf,
 }
 
 impl ServerHandle {
@@ -1487,6 +1520,11 @@ impl ServerHandle {
         if let Some(hk) = self.hotkeys.lock().unwrap_or_else(|e| e.into_inner()).take() {
             hk.stop();
         }
+        if let Some(mut orb) = self.orb_child.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = orb.kill();
+            let _ = orb.wait();
+        }
+        let _ = std::fs::remove_file(&self.control_file);
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(());
         }
@@ -1497,6 +1535,23 @@ impl ServerHandle {
             }
         });
     }
+}
+
+fn find_python_exe(root: &std::path::Path) -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("DRACULA_PYTHON") {
+        let p = PathBuf::from(explicit);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    [
+        root.join(".venv").join("Scripts").join("pythonw.exe"),
+        root.join(".venv").join("Scripts").join("python.exe"),
+        root.join(".venv").join("bin").join("python"),
+        root.join(".venv").join("bin").join("python3"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
 }
 
 pub fn run_doctor(explicit_root: Option<PathBuf>) -> Value {
@@ -1615,6 +1670,38 @@ pub fn spawn_server(
                 };
                 let bound_port = listener.local_addr().map(|a| a.port()).unwrap_or(preferred_port);
                 let url = format!("http://127.0.0.1:{bound_port}/#t={token}");
+                let data_dir = db.parent().map(PathBuf::from).unwrap_or_else(|| root.join("data"));
+                let _ = std::fs::create_dir_all(&data_dir);
+                let control_file = data_dir.join("control.json");
+                let control_payload = json!({
+                    "url": format!("http://127.0.0.1:{bound_port}"),
+                    "host": "127.0.0.1",
+                    "port": bound_port,
+                    "token": token,
+                    "pid": std::process::id(),
+                });
+                let _ = std::fs::write(&control_file, control_payload.to_string());
+
+                // Launch the floating native Win32/GTK animated Orb overlay in desktop mode.
+                let is_desktop_mode = on_summon.is_some();
+                let orb_child = Arc::new(Mutex::new(if is_desktop_mode {
+                    find_python_exe(&root).and_then(|py| {
+                        let code = format!(
+                            "from pathlib import Path; from dracula.core.orb.child import run_orb_child; raise SystemExit(run_orb_child(data_dir=Path(r'{}'), emit_heartbeats=False))",
+                            data_dir.display()
+                        );
+                        std::process::Command::new(py)
+                            .args(["-c", &code])
+                            .current_dir(&root)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn()
+                            .ok()
+                    })
+                } else {
+                    None
+                }));
 
                 let timer_events = events.clone();
                 tokio::spawn(async move {
@@ -1679,6 +1766,8 @@ pub fn spawn_server(
                     py_bridge: py_bridge.clone(),
                     shutdown_tx: Some(shutdown_tx),
                     hotkeys: hk_slot,
+                    orb_child,
+                    control_file,
                 }));
 
                 let app = build_router(state, root.join("ui").join("dist"));
@@ -1716,6 +1805,16 @@ mod tests {
         assert!(verify_token(expected, expected));
         assert!(!verify_token("wrong", expected));
         assert!(!verify_token("0123456789abcdef0123456789abcdee", expected));
+    }
+
+    #[test]
+    fn language_lock_enforces_english_for_english_input() {
+        let en = build_system_prompt("Open Chrome and search YouTube");
+        assert!(en.contains("strictly in English only"));
+        let hi = build_system_prompt("क्रोम खोलो और आवाज़ कम करो");
+        assert!(hi.contains("Devanagari"));
+        let hl = build_system_prompt("chrome kholo aur volume kam karo");
+        assert!(hl.contains("Hinglish"));
     }
 
     #[tokio::test]

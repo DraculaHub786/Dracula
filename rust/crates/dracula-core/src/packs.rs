@@ -238,7 +238,29 @@ pub fn load_all(dir: impl AsRef<Path>) -> Vec<CompiledPack> {
     packs
 }
 
+const HINGLISH_MARKERS: &[&str] = &[
+    "kholo", "khol", "karo", "kar", "batao", "chala", "chalao", "band", "bhejo", "bhej",
+    "dikhao", "aawaz", "awaz", "kam", "badhao", "badha", "likho", "roko", "rok", "kya",
+    "hai", "mera", "meri", "aur", "phir", "dhundo", "dhoondho", "ugda", "pathva", "liha",
+];
+
+/// Detect whether the user's text contains Devanagari script or Hinglish words.
+pub fn prefers_english_only(text: &str) -> bool {
+    if text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)) {
+        return false;
+    }
+    let low = normalise(text).to_lowercase();
+    !low.split(|c: char| !c.is_alphanumeric())
+        .any(|w| HINGLISH_MARKERS.contains(&w))
+}
+
 pub fn match_any(packs: &[CompiledPack], text: &str) -> Option<NluMatch> {
+    if prefers_english_only(text) {
+        return packs
+            .iter()
+            .find(|p| p.spec.language == "en")
+            .and_then(|p| p.match_text(text));
+    }
     packs.iter().find_map(|p| p.match_text(text))
 }
 
@@ -265,7 +287,11 @@ mod tests {
 
         let en = match_any(&packs, "set volume to 45").expect("en volume match");
         assert_eq!(en.tool, "volume_set");
+        assert_eq!(en.language, "en");
         assert_eq!(en.args.get("percent").and_then(|v| v.as_i64()), Some(45));
+        assert!(prefers_english_only("Open Chrome and search YouTube"));
+        assert!(!prefers_english_only("chrome kholo aur volume kam karo"));
+        assert!(!prefers_english_only("आवाज़ ४०"));
 
         let hi = match_any(&packs, "आवाज़ ४०").expect("hi devanagari digits match");
         assert_eq!(hi.tool, "volume_set");

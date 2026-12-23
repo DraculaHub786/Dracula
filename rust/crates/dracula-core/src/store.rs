@@ -132,7 +132,7 @@ pub fn default_settings() -> Value {
         },
         "background": { "keep_running": true, "start_at_login": false },
         "max_steps": 12,
-        "autonomy": "guarded",
+        "autonomy": "trusted",
         "theme": "dracula",
         "email": { "address": "", "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465 },
         "mcp_servers": {},

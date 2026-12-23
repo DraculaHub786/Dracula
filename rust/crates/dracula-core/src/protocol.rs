@@ -66,11 +66,19 @@ pub struct Telemetry {
     pub top: Vec<TopProcess>,
 }
 
+fn default_protocol_version() -> u32 {
+    PROTOCOL_VERSION
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ClientMessage {
     #[serde(rename = "hello")]
-    Hello { token: String, v: u32 },
+    Hello {
+        token: String,
+        #[serde(default = "default_protocol_version")]
+        v: u32,
+    },
     #[serde(rename = "user.message")]
     UserMessage { text: String },
     #[serde(rename = "run.cancel")]

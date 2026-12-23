@@ -17,12 +17,24 @@ import asyncio
 import json
 import logging
 import sys
+import threading
 from typing import Any
 
 # Route all logs to stderr so stdout remains clean JSON-lines IPC.
 logging.basicConfig(stream=sys.stderr, level=logging.WARNING, format="%(name)s: %(message)s")
 
+from .core.orb import border as orb_border
+from .core.orb.border_win32 import create_border_controller
 from .tools import OFFERED, REGISTRY, RESTRICTED, ToolError, effects_for
+
+_BORDER = None
+
+
+def _border() -> Any:
+    global _BORDER
+    if _BORDER is None:
+        _BORDER = create_border_controller()
+    return _BORDER
 
 
 def _json_safe(value: Any) -> Any:
@@ -90,6 +102,14 @@ async def _handle_call(req: dict[str, Any]) -> dict[str, Any]:
     except ToolError as exc:
         return {"id": req_id, "ok": False, "error": str(exc)}
 
+    outline = orb_border.should_outline_tool(name)
+    before: set[int] = set()
+    if outline:
+        try:
+            before = _border().snapshot_windows()
+        except Exception:
+            outline = False
+
     timeout_s = max(1.0, min(float(tool.timeout_s or 30.0), 120.0))
     try:
         result = await asyncio.wait_for(tool.handler(validated), timeout=timeout_s)
@@ -99,6 +119,16 @@ async def _handle_call(req: dict[str, Any]) -> dict[str, Any]:
         return {"id": req_id, "ok": False, "error": str(exc)}
     except Exception as exc:
         return {"id": req_id, "ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    if outline:
+        def _attach() -> None:
+            try:
+                _border().attach_after(name, before)
+                _border().schedule_hide()
+            except Exception:
+                pass
+
+        threading.Thread(target=_attach, name="dracula-bridge-border", daemon=True).start()
 
     return {
         "id": req_id,
@@ -144,7 +174,19 @@ async def _serve_loop() -> int:
             _emit({"id": req_id, "ok": True, "tools": _list_tools()})
         elif op == "call":
             _emit(await _handle_call(req))
+        elif op == "border_clear":
+            if _BORDER is not None:
+                try:
+                    _BORDER.clear()
+                except Exception:
+                    pass
+            _emit({"id": req_id, "ok": True})
         elif op == "shutdown":
+            if _BORDER is not None:
+                try:
+                    _BORDER.clear()
+                except Exception:
+                    pass
             _emit({"id": req_id, "ok": True})
             return 0
         else:
