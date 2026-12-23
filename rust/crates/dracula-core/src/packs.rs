@@ -93,6 +93,30 @@ pub struct NluMatch {
     pub spoken: Option<String>,
 }
 
+fn compile_literal_with_choices(raw: &str) -> String {
+    let mut out = String::new();
+    let mut rest = raw;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&regex::escape(&rest[..open]));
+        let after = &rest[open + 1..];
+        if let Some(close) = after.find(']') {
+            let alts: Vec<String> = after[..close]
+                .split('|')
+                .map(|a| regex::escape(a.trim()))
+                .collect();
+            out.push_str("(?:");
+            out.push_str(&alts.join("|"));
+            out.push(')');
+            rest = &after[close + 1..];
+        } else {
+            out.push_str(&regex::escape("["));
+            rest = after;
+        }
+    }
+    out.push_str(&regex::escape(rest));
+    out
+}
+
 fn compile_pattern(raw: &str, slots: &BTreeMap<String, SlotSpec>) -> Option<(Regex, Vec<String>)> {
     let norm = normalise(raw).trim().to_lowercase();
     let mut expr = String::from("(?i)^");
@@ -100,19 +124,20 @@ fn compile_pattern(raw: &str, slots: &BTreeMap<String, SlotSpec>) -> Option<(Reg
     let mut rest = norm.as_str();
     while let Some(open) = rest.find('{') {
         let before = &rest[..open];
-        expr.push_str(&regex::escape(before));
+        expr.push_str(&compile_literal_with_choices(before));
         let after = &rest[open + 1..];
         let close = after.find('}')?;
         let slot_name = after[..close].trim();
         let group = match slots.get(slot_name).map(|s| s.kind.as_str()) {
             Some("number") => r"(\d+(?:\.\d+)?)",
+            Some("domain") => r"((?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?)",
             _ => r"(.+?)",
         };
         expr.push_str(group);
         names.push(slot_name.to_string());
         rest = &after[close + 1..];
     }
-    expr.push_str(&regex::escape(rest));
+    expr.push_str(&compile_literal_with_choices(rest));
     expr.push('$');
     Regex::new(&expr).ok().map(|r| (r, names))
 }
@@ -202,7 +227,27 @@ impl CompiledPack {
                             serde_json::Value::from(num)
                         }
                     }
-                    _ => serde_json::Value::String(raw_val.to_string()),
+                    Some("domain") => {
+                        if raw_val.contains(' ') || !raw_val.contains('.') {
+                            valid = false;
+                            break;
+                        }
+                        serde_json::Value::String(raw_val.to_string())
+                    }
+                    _ => {
+                        // Never swallow multi-step sentences (e.g. "notepad and paste ...") into a single-step slot.
+                        if matches!(tpl.tool.as_str(), "apps_open" | "web_open" | "window_focus" | "window_close")
+                            && (raw_val.contains(" and ")
+                                || raw_val.contains(" then ")
+                                || raw_val.contains(" aur ")
+                                || raw_val.contains(" और ")
+                                || raw_val.contains(" फिर "))
+                        {
+                            valid = false;
+                            break;
+                        }
+                        serde_json::Value::String(raw_val.to_string())
+                    }
                 };
                 if let Some(s) = spoken.as_mut() {
                     *s = s.replace(&format!("{{{slot_name}}}"), raw_val);
@@ -298,5 +343,12 @@ mod tests {
         assert_eq!(hi.args.get("percent").and_then(|v| v.as_i64()), Some(40));
 
         assert!(match_any(&packs, "set volume to 250").is_none(), "out-of-range slot rejected");
+        assert!(
+            match_any(&packs, "open notepad and paste the lyrics of the worlds smallest violin there").is_none(),
+            "multi-step natural request must go to the LLM tool loop, not web_open"
+        );
+        let site = match_any(&packs, "open example.org").expect("domain match");
+        assert_eq!(site.tool, "web_open");
+        assert_eq!(site.args.get("url").and_then(|v| v.as_str()), Some("example.org"));
     }
 }

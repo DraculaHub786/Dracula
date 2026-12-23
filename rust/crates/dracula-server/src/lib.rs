@@ -1703,6 +1703,19 @@ pub fn spawn_server(
                     None
                 }));
 
+                let probe_router = state.router.clone();
+                let probe_store = state.store.clone();
+                let probe_events = state.events.clone();
+                tokio::spawn(async move {
+                    let privacy = probe_store
+                        .get_settings()
+                        .ok()
+                        .and_then(|s| s.get("privacy_mode").and_then(|v| v.as_str()).map(str::to_string))
+                        .unwrap_or_else(|| "hybrid".into());
+                    let providers = probe_router.refresh_all(&privacy).await;
+                    broadcast_json(&probe_events, &json!({ "type": "providers", "providers": providers }));
+                });
+
                 let timer_events = events.clone();
                 tokio::spawn(async move {
                     let mut ticker = tokio::time::interval(Duration::from_secs(1));
