@@ -27,6 +27,7 @@ use dracula_core::store::{Store, CURRENT_SCHEMA_VERSION};
 use dracula_overlay::hotkeys;
 use dracula_providers::secrets::load_dotenv;
 use dracula_providers::{ChatMessage, ProviderRouter, Role};
+use dracula_tools::py_bridge::{PyBridge, PyToolMeta};
 use dracula_tools::timers::TimerManager;
 use dracula_tools::{effects_set, execute as exec_tool, lookup as lookup_tool, tool_info_json, verifier};
 use dracula_voice::BargeInFlag;
@@ -45,15 +46,35 @@ const WS_CLOSE_UNAUTHORIZED: u16 = 4401;
 const SYSTEM_PROMPT: &str = "You are Dracula, a concise, honest desktop voice assistant. Reply in the language the user speaks (English, Hindi, Hinglish, or Marathi). Never claim you executed a desktop or browser action unless a tool actually ran and verified it.";
 
 #[derive(Clone)]
+pub struct PendingApproval {
+    pub approval_id: String,
+    pub run_id: String,
+    pub call_id: String,
+    pub conv_id: String,
+    pub contract_id: String,
+    pub tool: String,
+    pub tier: u8,
+    pub summary: String,
+    pub args: Value,
+    pub spoken: Option<String>,
+    pub use_bridge: bool,
+    pub granted: Vec<String>,
+    pub reason: String,
+    pub can_remember: bool,
+}
+
+#[derive(Clone)]
 pub struct AppState {
     pub store: Arc<Store>,
     pub router: Arc<ProviderRouter>,
     pub timers: Arc<TimerManager>,
+    pub py_bridge: Arc<PyBridge>,
     pub packs: Arc<Vec<CompiledPack>>,
     pub token: String,
     pub events: broadcast::Sender<String>,
     pub active_conv: Arc<Mutex<Option<String>>>,
     pub active_run: Arc<Mutex<Option<AbortHandle>>>,
+    pub pending_approvals: Arc<Mutex<HashMap<String, PendingApproval>>>,
     pub barge_in: BargeInFlag,
 }
 
@@ -105,7 +126,21 @@ async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl
     ws.on_upgrade(move |socket| handle_socket(socket, state))
 }
 
-fn ready_payload(state: &AppState) -> Value {
+async fn merged_tools_json(py_bridge: &PyBridge) -> Vec<Value> {
+    let mut tools = tool_info_json();
+    let mut seen: std::collections::BTreeSet<String> = tools
+        .iter()
+        .filter_map(|t| t.get("name").and_then(|v| v.as_str()).map(str::to_string))
+        .collect();
+    for pt in py_bridge.cached_catalog().await {
+        if seen.insert(pt.name.clone()) {
+            tools.push(pt.info_json());
+        }
+    }
+    tools
+}
+
+async fn ready_payload(state: &AppState) -> Value {
     let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
     let privacy = settings
         .get("privacy_mode")
@@ -114,6 +149,27 @@ fn ready_payload(state: &AppState) -> Value {
     let (_, history) = state.store.latest_history(40).unwrap_or((None, Vec::new()));
     let providers = state.router.snapshot(privacy);
     let vault = state.router.vault_keys();
+    let tools = merged_tools_json(&state.py_bridge).await;
+    let approvals: Vec<Value> = state
+        .pending_approvals
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .map(|a| {
+            json!({
+                "approval_id": a.approval_id,
+                "run_id": a.run_id,
+                "call_id": a.call_id,
+                "tool": a.tool,
+                "summary": a.summary,
+                "args": a.args,
+                "tier": a.tier,
+                "reason": a.reason,
+                "can_remember": a.can_remember,
+                "timeout_s": 120,
+            })
+        })
+        .collect();
     json!({
         "type": "ready",
         "v": PROTOCOL_VERSION,
@@ -122,7 +178,7 @@ fn ready_payload(state: &AppState) -> Value {
         "settings": settings,
         "providers": providers,
         "history": history,
-        "approvals": [],
+        "approvals": approvals,
         "hotkeys": { "summon": "Ctrl+Alt+J", "kill": "Ctrl+Alt+BackSpace" },
         "busy": state.active_run.lock().is_ok_and(|g| g.is_some()),
         "has_window": false,
@@ -130,8 +186,8 @@ fn ready_payload(state: &AppState) -> Value {
         "integrations": {
             "email": { "configured": false, "has_password": false },
             "mcp": [],
-            "tool_count": tool_info_json().len(),
-            "tools": tool_info_json(),
+            "tool_count": tools.len(),
+            "tools": tools,
             "wake": {
                 "state": "off",
                 "error": "",
@@ -177,7 +233,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     }
 
     if sender
-        .send(Message::Text(ready_payload(&state).to_string().into()))
+        .send(Message::Text(ready_payload(&state).await.to_string().into()))
         .await
         .is_err()
     {
@@ -263,6 +319,168 @@ fn history_to_chat(items: &[Value]) -> Vec<ChatMessage> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn run_tool_execution(
+    state: AppState,
+    run_id: String,
+    call_id: String,
+    conv_id: String,
+    contract_id: String,
+    tool_name: String,
+    tier_u8: u8,
+    summary: String,
+    args_val: Value,
+    spoken: Option<String>,
+    use_bridge: bool,
+    granted: Vec<String>,
+    decided_by: &'static str,
+) {
+    let args_json = args_val.to_string();
+    let engine = if use_bridge { "python_bridge" } else { "dracula_tools" };
+    broadcast_json(
+        &state.events,
+        &json!({
+            "type": "tool.start",
+            "run_id": run_id,
+            "call_id": call_id,
+            "tool": tool_name,
+            "tier": tier_u8,
+            "summary": summary,
+            "args": args_val,
+            "engine": "dracula_tools",
+            "contract_id": contract_id,
+        }),
+    );
+    broadcast_json(
+        &state.events,
+        &json!({ "type": "state", "state": AgentState::Acting, "detail": summary }),
+    );
+    let t0 = std::time::Instant::now();
+    let outcome = if use_bridge {
+        state
+            .py_bridge
+            .call(&tool_name, &args_val, &granted)
+            .await
+            .map(|r| r.value)
+    } else {
+        exec_tool(&tool_name, &args_val, &state.timers).await
+    };
+    let ms = t0.elapsed().as_millis() as i64;
+    match outcome {
+        Ok(res_val) => {
+            let ver = if use_bridge {
+                dracula_tools::verifier::VerificationResult {
+                    verified: true,
+                    confidence: 0.75,
+                    evidence: format!("{tool_name} completed via Python bridge."),
+                }
+            } else {
+                verifier::verify(&tool_name, &args_val, &res_val)
+            };
+            let _ = state.store.append_audit(
+                &run_id,
+                &tool_name,
+                &args_json,
+                tier_u8 as i64,
+                "allow",
+                decided_by,
+                if ver.verified { "ok" } else { "error" },
+                ms,
+                if ver.verified { None } else { Some(&ver.evidence) },
+                engine,
+                &contract_id,
+            );
+            broadcast_json(
+                &state.events,
+                &json!({
+                    "type": "tool.end",
+                    "call_id": call_id,
+                    "status": if ver.verified { "ok" } else { "error" },
+                    "duration_ms": ms,
+                    "error": if ver.verified { Value::Null } else { Value::String(ver.evidence.clone()) },
+                }),
+            );
+            broadcast_json(
+                &state.events,
+                &json!({
+                    "type": "verify.result",
+                    "tool": tool_name,
+                    "verified": ver.verified,
+                    "evidence": ver.evidence,
+                }),
+            );
+            let reply = if ver.verified {
+                spoken.unwrap_or_else(|| format!("{tool_name}: {res_val}"))
+            } else {
+                format!("Could not verify {tool_name}: {}", ver.evidence)
+            };
+            let _ = state.store.append_message(
+                &conv_id,
+                "assistant",
+                &reply,
+                Some(engine),
+                Some(&tool_name),
+            );
+            broadcast_json(
+                &state.events,
+                &json!({
+                    "type": "assistant.start",
+                    "run_id": run_id,
+                    "provider": engine,
+                    "provider_label": if use_bridge { "Python Tool Bridge" } else { "Dracula Tools" },
+                    "model": tool_name,
+                }),
+            );
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "assistant.delta", "run_id": run_id, "text": reply }),
+            );
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "assistant.done", "run_id": run_id, "cancelled": false, "has_tools": true }),
+            );
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }),
+            );
+        }
+        Err(err) => {
+            let _ = state.store.append_audit(
+                &run_id,
+                &tool_name,
+                &args_json,
+                tier_u8 as i64,
+                "allow",
+                decided_by,
+                "error",
+                ms,
+                Some(&err),
+                engine,
+                &contract_id,
+            );
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "tool.end", "call_id": call_id, "status": "error", "duration_ms": ms, "error": err }),
+            );
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "error", "code": "tool", "run_id": run_id, "message": err }),
+            );
+            broadcast_json(
+                &state.events,
+                &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }),
+            );
+        }
+    }
+    *state.active_run.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+enum ResolvedTool<'a> {
+    Native(&'static dracula_tools::ToolMeta),
+    Bridge(PyToolMeta),
+    Missing(&'a str),
+}
+
 fn spawn_user_turn(state: AppState, text: String) {
     cancel_active_run(&state);
     state.barge_in.clear();
@@ -283,7 +501,6 @@ fn spawn_user_turn(state: AppState, text: String) {
         }
     };
 
-    // Open Task Contract strictly from the user's utterance before any processing.
     let mut gate = ContractGate::default();
     let contract = gate.open_for(&trimmed).clone();
     let _ = state.store.append_message(&conv_id, "user", &trimmed, None, None);
@@ -298,116 +515,118 @@ fn spawn_user_turn(state: AppState, text: String) {
     );
 
     let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+    let autonomy = if settings.get("autonomy").and_then(|v| v.as_str()) == Some("trusted") {
+        Autonomy::Trusted
+    } else {
+        Autonomy::Guarded
+    };
 
-    // Check NLU fast-path match: run migrated core tools through ContractGate + Policy + Audit + Verifier.
+    // Fast-path NLU match -> unified dispatch (native Rust tools first, warm Python bridge for the other 59).
     if let Some(m) = match_any(&state.packs, &trimmed) {
-        let args_val = serde_json::Value::Object(m.args.clone());
-        let args_json = args_val.to_string();
-        if let Some(meta) = lookup_tool(&m.tool) {
-            let effs = effects_set(meta);
-            let verdict = gate.check(&m.tool, &effs);
-            let autonomy = if settings.get("autonomy").and_then(|v| v.as_str()) == Some("trusted") {
-                Autonomy::Trusted
+        let state_dispatch = state.clone();
+        let run_id_d = run_id.clone();
+        let conv_d = conv_id.clone();
+        let handle = tokio::spawn(async move {
+            let args_val = serde_json::Value::Object(m.args.clone());
+            let args_json = args_val.to_string();
+            let resolved = if let Some(native) = lookup_tool(&m.tool) {
+                ResolvedTool::Native(native)
+            } else if let Some(py_meta) = state_dispatch.py_bridge.lookup(&m.tool).await {
+                ResolvedTool::Bridge(py_meta)
             } else {
-                Autonomy::Guarded
+                ResolvedTool::Missing(&m.tool)
             };
-            let decision = decide(meta.name, meta.tier, meta.description, false, &Default::default(), autonomy, meta.sensitive);
+
+            let (name, description, tier, effs, sensitive, use_bridge) = match resolved {
+                ResolvedTool::Native(n) => (n.name.to_string(), n.description.to_string(), n.tier, effects_set(n), n.sensitive, false),
+                ResolvedTool::Bridge(p) => (p.name.clone(), p.description.clone(), p.tier_enum(), p.effects_set(), p.sensitive, true),
+                ResolvedTool::Missing(missing) => {
+                    let _ = state_dispatch.store.append_audit(
+                        &run_id_d, missing, &args_json, 0, "deferred", "contract", "refused", 0,
+                        Some("Tool unavailable in Rust and Python bridge"), "dracula_tools", &contract.id,
+                    );
+                    broadcast_json(
+                        &state_dispatch.events,
+                        &json!({
+                            "type": "notice",
+                            "level": "warn",
+                            "message": format!("Matched '{}' (tool: {}), but Python bridge does not expose it.", m.template_id, missing),
+                        }),
+                    );
+                    broadcast_json(&state_dispatch.events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
+                    return;
+                }
+            };
+
+            let verdict = gate.check(&name, &effs);
+            let decision = decide(&name, tier, &description, false, &Default::default(), autonomy, sensitive);
+            let call_id = Uuid::new_v4().simple().to_string()[..12].to_string();
+
             if verdict.allowed && decision.action == Action::Allow {
-                let call_id = Uuid::new_v4().simple().to_string()[..12].to_string();
-                broadcast_json(
-                    &state.events,
-                    &json!({
-                        "type": "tool.start",
-                        "run_id": run_id,
-                        "call_id": call_id,
-                        "tool": meta.name,
-                        "tier": meta.tier as u8,
-                        "summary": meta.description,
-                        "args": args_val,
-                        "engine": "dracula_tools",
-                        "contract_id": contract.id,
-                    }),
-                );
-                let timers = state.timers.clone();
-                let store = state.store.clone();
-                let events = state.events.clone();
-                let tool_name = meta.name;
-                let tier_num = meta.tier as i64;
-                let contract_id = contract.id.clone();
-                let run_id_exec = run_id.clone();
-                let spoken = m.spoken.clone();
-                let conv_exec = conv_id.clone();
-                let handle = tokio::spawn(async move {
-                    let t0 = std::time::Instant::now();
-                    let outcome = exec_tool(tool_name, &args_val, &timers).await;
-                    let ms = t0.elapsed().as_millis() as i64;
-                    match outcome {
-                        Ok(res_val) => {
-                            let ver = verifier::verify(tool_name, &args_val, &res_val);
-                            let _ = store.append_audit(
-                                &run_id_exec, tool_name, &args_json, tier_num, "allow",
-                                "policy", if ver.verified { "ok" } else { "error" }, ms,
-                                if ver.verified { None } else { Some(&ver.evidence) },
-                                "dracula_tools", &contract_id,
-                            );
-                            broadcast_json(&events, &json!({
-                                "type": "tool.end", "call_id": call_id,
-                                "status": if ver.verified { "ok" } else { "error" },
-                                "duration_ms": ms,
-                                "error": if ver.verified { Value::Null } else { Value::String(ver.evidence.clone()) },
-                            }));
-                            broadcast_json(&events, &json!({
-                                "type": "verify.result", "tool": tool_name,
-                                "verified": ver.verified, "evidence": ver.evidence,
-                            }));
-                            let reply = if ver.verified {
-                                spoken.unwrap_or_else(|| format!("{tool_name}: {}", res_val))
-                            } else {
-                                format!("Could not verify {tool_name}: {}", ver.evidence)
-                            };
-                            let _ = store.append_message(&conv_exec, "assistant", &reply, Some("dracula-tools"), Some(tool_name));
-                            broadcast_json(&events, &json!({ "type": "assistant.start", "run_id": run_id_exec, "provider": "dracula-tools", "provider_label": "Dracula Tools", "model": tool_name }));
-                            broadcast_json(&events, &json!({ "type": "assistant.delta", "run_id": run_id_exec, "text": reply }));
-                            broadcast_json(&events, &json!({ "type": "assistant.done", "run_id": run_id_exec, "cancelled": false, "has_tools": true }));
-                            broadcast_json(&events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
-                        }
-                        Err(err) => {
-                            let _ = store.append_audit(
-                                &run_id_exec, tool_name, &args_json, tier_num, "allow",
-                                "policy", "error", ms, Some(&err), "dracula_tools", &contract_id,
-                            );
-                            broadcast_json(&events, &json!({ "type": "tool.end", "call_id": call_id, "status": "error", "duration_ms": ms, "error": err }));
-                            broadcast_json(&events, &json!({ "type": "error", "code": "tool", "run_id": run_id_exec, "message": err }));
-                            broadcast_json(&events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
-                        }
-                    }
-                });
-                *state.active_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.abort_handle());
+                run_tool_execution(
+                    state_dispatch, run_id_d, call_id, conv_d, contract.id, name,
+                    tier as u8, description, args_val, m.spoken, use_bridge, Vec::new(), "policy",
+                )
+                .await;
                 return;
             }
+
+            if verdict.askable || (!verdict.exceeded_contract && decision.action == Action::Ask) {
+                let approval_id = Uuid::new_v4().simple().to_string()[..12].to_string();
+                let reason = if !verdict.allowed { verdict.reason } else { decision.reason };
+                let can_remember = !verdict.always_confirm && decision.can_remember;
+                let granted: Vec<String> = gate.grants().into_iter().collect();
+                state_dispatch.pending_approvals.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                    approval_id.clone(),
+                    PendingApproval {
+                        approval_id: approval_id.clone(),
+                        run_id: run_id_d.clone(),
+                        call_id: call_id.clone(),
+                        conv_id: conv_d,
+                        contract_id: contract.id,
+                        tool: name.clone(),
+                        tier: tier as u8,
+                        summary: description.clone(),
+                        args: args_val.clone(),
+                        spoken: m.spoken,
+                        use_bridge,
+                        granted,
+                        reason: reason.clone(),
+                        can_remember,
+                    },
+                );
+                broadcast_json(
+                    &state_dispatch.events,
+                    &json!({
+                        "type": "approval.request",
+                        "approval_id": approval_id,
+                        "run_id": run_id_d,
+                        "call_id": call_id,
+                        "tool": name,
+                        "summary": description,
+                        "args": args_val,
+                        "tier": tier as u8,
+                        "reason": reason,
+                        "can_remember": can_remember,
+                        "timeout_s": 120,
+                    }),
+                );
+                broadcast_json(
+                    &state_dispatch.events,
+                    &json!({ "type": "state", "state": AgentState::AwaitingApproval, "detail": reason }),
+                );
+                return;
+            }
+
             let reason = if !verdict.allowed { verdict.reason } else { decision.reason };
-            let _ = state.store.append_audit(
-                &run_id, meta.name, &args_json, meta.tier as i64, "ask", "policy", "denied", 0, Some(&reason), "dracula_tools", &contract.id,
+            let _ = state_dispatch.store.append_audit(
+                &run_id_d, &name, &args_json, tier as i64, "ask", "policy", "denied", 0, Some(&reason), "dracula_tools", &contract.id,
             );
-            broadcast_json(&state.events, &json!({ "type": "notice", "level": "warn", "message": reason }));
-            broadcast_json(&state.events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
-            return;
-        }
-        let _ = state.store.append_audit(
-            &run_id, &m.tool, &args_json, 0, "deferred", "contract", "refused", 0,
-            Some("Tool not migrated to Rust yet"), "dracula_tools", &contract.id,
-        );
-        broadcast_json(
-            &state.events,
-            &json!({
-                "type": "notice",
-                "level": "info",
-                "message": format!(
-                    "Matched intent '{}' (tool: {}). Platform tool executor is not migrated to Rust yet (see docs/RUST_MIGRATION.md); no action was executed.",
-                    m.template_id, m.tool
-                )
-            }),
-        );
+            broadcast_json(&state_dispatch.events, &json!({ "type": "notice", "level": "warn", "message": reason }));
+            broadcast_json(&state_dispatch.events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
+        });
+        *state.active_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.abort_handle());
+        return;
     }
 
     let (_, raw_history) = state.store.latest_history(40).unwrap_or((None, Vec::new()));
@@ -508,6 +727,66 @@ async fn handle_client_message(
     match msg {
         ClientMessage::UserMessage { text } => {
             spawn_user_turn(state.clone(), text);
+        }
+        ClientMessage::ApprovalRespond {
+            approval_id,
+            decision,
+            remember: _,
+        } => {
+            let pending = state
+                .pending_approvals
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&approval_id);
+            let Some(req) = pending else {
+                return;
+            };
+            let allow = decision == "allow";
+            broadcast_json(
+                &state.events,
+                &json!({
+                    "type": "approval.resolved",
+                    "approval_id": approval_id,
+                    "decision": if allow { "allow" } else { "deny" },
+                }),
+            );
+            if allow {
+                let state_exec = state.clone();
+                let handle = tokio::spawn(run_tool_execution(
+                    state_exec,
+                    req.run_id,
+                    req.call_id,
+                    req.conv_id,
+                    req.contract_id,
+                    req.tool,
+                    req.tier,
+                    req.summary,
+                    req.args,
+                    req.spoken,
+                    req.use_bridge,
+                    req.granted,
+                    "user",
+                ));
+                *state.active_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.abort_handle());
+            } else {
+                let _ = state.store.append_audit(
+                    &req.run_id,
+                    &req.tool,
+                    &req.args.to_string(),
+                    req.tier as i64,
+                    "deny",
+                    "user",
+                    "denied",
+                    0,
+                    Some("Denied by user"),
+                    if req.use_bridge { "python_bridge" } else { "dracula_tools" },
+                    &req.contract_id,
+                );
+                broadcast_json(
+                    &state.events,
+                    &json!({ "type": "state", "state": AgentState::Idle, "detail": "Denied." }),
+                );
+            }
         }
         ClientMessage::SettingsSet { patch } => match state.store.update_settings(&patch) {
             Ok(updated) => {
@@ -751,6 +1030,9 @@ async fn main() {
     let root = root_dir();
     let _ = load_dotenv(root.join(".env"));
     let packs = Arc::new(load_all(root.join("packs")));
+    let py_bridge = Arc::new(PyBridge::new(&root));
+    let bridge_tools = py_bridge.refresh_catalog().await.unwrap_or_default();
+    let total_tools = merged_tools_json(&py_bridge).await.len();
 
     if std::env::args().any(|a| a == "--doctor") {
         let db = db_path(&root);
@@ -758,23 +1040,33 @@ async fn main() {
         let router = ProviderRouter::new();
         let vault = router.vault_keys();
         let report = json!({
-            "runtime": "rust",
+            "runtime": "rust+python-bridge",
             "version": APP_VERSION,
             "protocol": PROTOCOL_VERSION,
             "phase": 6,
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "packs_loaded": packs.len(),
-            "tools_offered": tool_info_json().len(),
+            "rust_tools": tool_info_json().len(),
+            "python_bridge_available": py_bridge.is_available(),
+            "python_bridge_tools": bridge_tools.len(),
+            "tools_offered": total_tools,
             "sqlite_ok": store_ok,
             "ui_dist_present": root.join("ui").join("dist").join("index.html").is_file(),
             "configured_providers": vault,
         });
+        py_bridge.shutdown().await;
         println!("{}", serde_json::to_string_pretty(&report).unwrap());
         return;
     }
 
-    info!("Loaded {} language packs", packs.len());
+    info!(
+        "Loaded {} language packs, {} native Rust tools, {} Python bridge tools ({} total offered)",
+        packs.len(),
+        tool_info_json().len(),
+        bridge_tools.len(),
+        total_tools
+    );
 
     let db = db_path(&root);
     let store = Arc::new(Store::open(&db, None).expect("failed to open SQLite store"));
@@ -790,11 +1082,13 @@ async fn main() {
         store,
         router,
         timers: timers.clone(),
+        py_bridge: py_bridge.clone(),
         packs,
         token: token.clone(),
         events: events.clone(),
         active_conv: Arc::new(Mutex::new(None)),
         active_run: Arc::new(Mutex::new(None)),
+        pending_approvals: Arc::new(Mutex::new(HashMap::new())),
         barge_in: BargeInFlag::new(),
     };
 

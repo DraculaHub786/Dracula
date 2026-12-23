@@ -2,6 +2,7 @@
 
 pub mod native_host;
 pub mod net_guard;
+pub mod py_bridge;
 pub mod timers;
 pub mod verifier;
 
