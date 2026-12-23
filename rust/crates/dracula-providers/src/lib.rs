@@ -139,13 +139,90 @@ pub enum Role {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolSchema {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: Role,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolCall>,
+    #[serde(default)]
+    pub is_error: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_gemini_parts: Option<Vec<Value>>,
+}
+
+impl ChatMessage {
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: Role::User,
+            content: content.into(),
+            tool_call_id: None,
+            tool_name: None,
+            tool_calls: Vec::new(),
+            is_error: false,
+            raw_gemini_parts: None,
+        }
+    }
+
+    pub fn assistant(content: impl Into<String>) -> Self {
+        Self {
+            role: Role::Assistant,
+            content: content.into(),
+            tool_call_id: None,
+            tool_name: None,
+            tool_calls: Vec::new(),
+            is_error: false,
+            raw_gemini_parts: None,
+        }
+    }
+
+    pub fn assistant_tool_calls(
+        content: impl Into<String>,
+        tool_calls: Vec<ToolCall>,
+        raw_gemini_parts: Vec<Value>,
+    ) -> Self {
+        Self {
+            role: Role::Assistant,
+            content: content.into(),
+            tool_call_id: None,
+            tool_name: None,
+            tool_calls,
+            is_error: false,
+            raw_gemini_parts: (!raw_gemini_parts.is_empty()).then_some(raw_gemini_parts),
+        }
+    }
+
+    pub fn tool_result(
+        tool_call_id: impl Into<String>,
+        tool_name: impl Into<String>,
+        content: impl Into<String>,
+        is_error: bool,
+    ) -> Self {
+        Self {
+            role: Role::Tool,
+            content: content.into(),
+            tool_call_id: Some(tool_call_id.into()),
+            tool_name: Some(tool_name.into()),
+            tool_calls: Vec::new(),
+            is_error,
+            raw_gemini_parts: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCall {
+    pub id: String,
     pub name: String,
     pub args: Value,
 }
@@ -154,6 +231,7 @@ pub struct ToolCall {
 pub struct Completion {
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
+    pub raw_gemini_parts: Vec<Value>,
     pub input_tokens: u64,
     pub output_tokens: u64,
 }
@@ -514,6 +592,7 @@ impl ProviderRouter {
         settings: &Value,
         system: &str,
         messages: &[ChatMessage],
+        tools: &[ToolSchema],
         delta_tx: mpsc::Sender<String>,
     ) -> Result<(&'static ProviderSpec, String, Completion), ProviderError> {
         let privacy = settings
@@ -533,7 +612,7 @@ impl ProviderRouter {
         for (spec, model) in candidates {
             let key = self.secret_for(spec.id);
             let client = if spec.local { &self.local_client } else { &self.cloud_client };
-            match sse::stream_chat(client, spec, key.as_deref(), privacy, &model, system, messages, delta_tx.clone()).await {
+            match sse::stream_chat(client, spec, key.as_deref(), privacy, &model, system, messages, tools, delta_tx.clone()).await {
                 Ok(comp) => {
                     self.breaker.record_success(spec.id);
                     return Ok((spec, model, comp));
@@ -632,6 +711,11 @@ mod tests {
         assert_eq!(models, vec!["gemini-flash-lite-latest".to_string()]);
 
         let (tx, mut rx) = mpsc::channel(16);
+        let tools = vec![ToolSchema {
+            name: "apps_open".into(),
+            description: "Open an app".into(),
+            parameters: json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
+        }];
         let comp = sse::stream_chat(
             &client,
             &spec,
@@ -639,7 +723,8 @@ mod tests {
             "local",
             "gemini-flash-lite-latest",
             "You are Dracula.",
-            &[ChatMessage { role: Role::User, content: "Hi".into() }],
+            &[ChatMessage::user("Hi")],
+            &tools,
             tx,
         )
         .await
@@ -650,6 +735,70 @@ mod tests {
         assert_eq!(rx.recv().await.as_deref(), Some("Hello "));
         assert_eq!(rx.recv().await.as_deref(), Some("from Rust!"));
 
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn sse_gemini_parses_function_call_and_preserves_thought_signature() {
+        let app = Router::new().route(
+            "/v1beta/models/gemini-flash-lite-latest:streamGenerateContent",
+            post(|| async {
+                let events = vec![Ok::<_, Infallible>(
+                    Event::default().data(
+                        json!({
+                            "candidates":[{
+                                "content":{
+                                    "parts":[{
+                                        "functionCall":{"name":"apps_open","args":{"name":"chrome"}},
+                                        "thoughtSignature":"sig-123"
+                                    }]
+                                }
+                            }]
+                        })
+                        .to_string(),
+                    ),
+                )];
+                Sse::new(stream::iter(events))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base: &'static str = Box::leak(format!("http://{addr}/v1beta").into_boxed_str());
+        let spec = ProviderSpec {
+            id: "gemini",
+            label: "Mock Gemini",
+            kind: ProviderKind::GeminiNative,
+            base_url: base,
+            local: true,
+            needs_key: false,
+            default_model: "gemini-flash-lite-latest",
+            key_help: "",
+        };
+        let client = sse::build_http_client(true);
+        let (tx, _rx) = mpsc::channel(8);
+        let tools = vec![ToolSchema {
+            name: "apps_open".into(),
+            description: "Open an application".into(),
+            parameters: json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
+        }];
+        let comp = sse::stream_chat(
+            &client,
+            &spec,
+            None,
+            "local",
+            "gemini-flash-lite-latest",
+            "Sys",
+            &[ChatMessage::user("open chrome")],
+            &tools,
+            tx,
+        )
+        .await
+        .unwrap();
+        assert_eq!(comp.tool_calls.len(), 1);
+        assert_eq!(comp.tool_calls[0].name, "apps_open");
+        assert_eq!(comp.tool_calls[0].args["name"], "chrome");
+        assert_eq!(comp.raw_gemini_parts[0]["thoughtSignature"], "sig-123");
         server.abort();
     }
 }

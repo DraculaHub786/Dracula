@@ -122,6 +122,51 @@ pub fn effects_set(meta: &ToolMeta) -> BTreeSet<Effect> {
     meta.effects.iter().copied().collect()
 }
 
+pub fn tool_parameters(name: &str) -> Value {
+    match name {
+        "system_status" | "time_now" | "timer_list" => json!({ "type": "object", "properties": {} }),
+        "files_list" => json!({
+            "type": "object",
+            "properties": { "path": { "type": "string", "description": "Directory path to list." } },
+        }),
+        "files_read" => json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "File path to read." },
+                "max_bytes": { "type": "integer", "description": "Maximum bytes to read (default 65536)." }
+            },
+            "required": ["path"],
+        }),
+        "files_write" => json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Destination file path." },
+                "content": { "type": "string", "description": "UTF-8 text content to write." }
+            },
+            "required": ["path", "content"],
+        }),
+        "web_fetch" => json!({
+            "type": "object",
+            "properties": { "url": { "type": "string", "description": "Public HTTP(S) URL." } },
+            "required": ["url"],
+        }),
+        "timer_set" => json!({
+            "type": "object",
+            "properties": {
+                "label": { "type": "string", "description": "Label for the countdown timer." },
+                "duration_s": { "type": "number", "description": "Countdown length in seconds." }
+            },
+            "required": ["duration_s"],
+        }),
+        "timer_cancel" => json!({
+            "type": "object",
+            "properties": { "id": { "type": "string", "description": "Timer id to cancel." } },
+            "required": ["id"],
+        }),
+        _ => json!({ "type": "object", "properties": {} }),
+    }
+}
+
 pub fn tool_info_json() -> Vec<Value> {
     CORE_TOOLS
         .iter()
