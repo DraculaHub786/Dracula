@@ -45,6 +45,16 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         key_help: "aistudio.google.com -> Get API key",
     },
     ProviderSpec {
+        id: "nvidia",
+        label: "NVIDIA NIM",
+        kind: ProviderKind::OpenAiCompat,
+        base_url: "https://integrate.api.nvidia.com/v1",
+        local: false,
+        needs_key: true,
+        default_model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+        key_help: "build.nvidia.com -> API key (nvapi-...)",
+    },
+    ProviderSpec {
         id: "anthropic",
         label: "Anthropic",
         kind: ProviderKind::Anthropic,
@@ -73,16 +83,6 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         needs_key: true,
         default_model: "llama-3.3-70b-versatile",
         key_help: "console.groq.com -> API keys",
-    },
-    ProviderSpec {
-        id: "nvidia",
-        label: "NVIDIA NIM",
-        kind: ProviderKind::OpenAiCompat,
-        base_url: "https://integrate.api.nvidia.com/v1",
-        local: false,
-        needs_key: true,
-        default_model: "nvidia/nemotron-3.5-lightning-30b-a3b",
-        key_help: "build.nvidia.com -> API key (nvapi-...)",
     },
     ProviderSpec {
         id: "openrouter",
@@ -698,7 +698,7 @@ mod tests {
         });
         let cands: Vec<&str> = router.pick_candidates(&settings).into_iter().map(|(s, _)| s.id).collect();
         assert_eq!(cands[0], "gemini");
-        assert!(cands.contains(&"nvidia"), "expected nvidia fallback in {cands:?}");
+        assert_eq!(cands[1], "nvidia", "expected nvidia second after gemini in {cands:?}");
 
         let manual = json!({
             "privacy_mode": "hybrid",

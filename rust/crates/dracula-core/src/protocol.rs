@@ -109,6 +109,11 @@ pub enum ClientMessage {
     },
     #[serde(rename = "window.control")]
     WindowControl { action: String },
+    #[serde(rename = "voice.preview")]
+    VoicePreview {
+        #[serde(default)]
+        voice: String,
+    },
     #[serde(rename = "client.error")]
     ClientError {
         message: String,

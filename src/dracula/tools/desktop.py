@@ -320,11 +320,22 @@ def _classify_url(a: UrlArgs) -> tuple[Tier, str]:
     return Tier.T1, ""
 
 
-@tool("web_open", "Open a web page in the default browser.", UrlArgs, Tier.T1,
+def _open_url_in_chrome(url: str) -> bool:
+    """Open URLs in Google Chrome when installed; fall back to default browser otherwise."""
+    from ..core.browser import launch
+
+    exe = launch.chrome_executable()
+    if exe:
+        subprocess.Popen([exe, url])
+        return True
+    return bool(webbrowser.open(url))
+
+
+@tool("web_open", "Open a web page in Google Chrome (falls back to default browser).", UrlArgs, Tier.T1,
       summary=lambda a: f"Open {a.url}", classify=_classify_url)
 async def web_open(a: UrlArgs) -> dict:
     url = _normalise_url(a.url, resolve_dns=True)
-    if not await asyncio.to_thread(webbrowser.open, url):
+    if not await asyncio.to_thread(_open_url_in_chrome, url):
         raise ToolError("No browser could be opened.")
     return {"opened": url}
 

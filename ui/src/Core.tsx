@@ -23,7 +23,7 @@ const PROFILE: Record<Visual, { spin: number; radius: number; turb: number; glow
   handoff: { spin: 0.04, radius: 0.8, turb: 0.008, glow: 0.9 },
 };
 
-const POINTS = 2200;
+const POINTS = 900;
 const TAU = Math.PI * 2;
 
 interface Cloud { x: Float32Array; y: Float32Array; z: Float32Array; r: Float32Array; phase: Float32Array }
@@ -114,7 +114,13 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     let raf = 0;
     let intro = 0.35; // assembly animation on mount; never starts from nothing, so a stalled frame still shows the Core
 
+    let lastDraw = 0;
     const draw = (now: number) => {
+      if (document.hidden) { raf = 0; return; }
+      const vNow = live.current.visual;
+      const minFrameMs = vNow === 'idle' || vNow === 'offline' || vNow === 'handoff' || vNow === 'awaiting_approval' ? 66 : 33;
+      if (now - lastDraw < minFrameMs) { raf = requestAnimationFrame(draw); return; }
+      lastDraw = now;
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       const still = reduced.matches;
@@ -374,7 +380,14 @@ export function Core({ listening, compact }: { listening: boolean; compact: bool
     };
 
     // Restart on focus/visibility as a second line of defence, and so `dt` does not jump after a pause.
-    const resume = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(draw); };
+    const resume = () => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      if (document.hidden) return;
+      last = performance.now();
+      lastDraw = 0;
+      raf = requestAnimationFrame(draw);
+    };
     window.addEventListener('focus', resume);
     document.addEventListener('visibilitychange', resume);
     raf = requestAnimationFrame(draw);

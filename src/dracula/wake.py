@@ -292,6 +292,31 @@ def transcribe(stt: Any, pcm: Any, language: str | None = "en") -> str:
     return transcribe_detailed(stt, pcm, language)[0]
 
 
+_WHISPER_NOISE_RE = re.compile(
+    r"^\s*[\"']?(?:"
+    r"i(?:'m| am)\s+going\s+to\s+(?:do\s+a\s+little\s+bit|be\s+off\s+now)"
+    r"|thank\s+you(?:\s+so\s+much)?\s+for\s+watching"
+    r"|thanks\s+for\s+watching"
+    r"|please\s+(?:like\s+and\s+)?subscribe"
+    r"|like\s+and\s+subscribe"
+    r"|subtitles\s+by[^\n.]*"
+    r"|transcribed\s+by[^\n.]*"
+    r")[\s.\"'!?,;:]*",
+    re.IGNORECASE,
+)
+
+
+def _strip_whisper_noise(text: str) -> str:
+    """Remove well-known Whisper silence-hallucination boilerplate from quiet rooms."""
+    cleaned = text.strip()
+    while cleaned:
+        updated = _WHISPER_NOISE_RE.sub("", cleaned, count=1).strip()
+        if updated == cleaned:
+            break
+        cleaned = updated
+    return cleaned
+
+
 def transcribe_detailed(
     stt: Any,
     pcm: Any,
@@ -334,7 +359,7 @@ def transcribe_detailed(
             condition_on_previous_text=False,
             without_timestamps=True,
         )
-    text = " ".join(s.text.strip() for s in segments).strip()
+    text = _strip_whisper_noise(" ".join(s.text.strip() for s in segments).strip())
     return text, str(getattr(info, "language", "") or "")
 
 
@@ -453,7 +478,7 @@ class WakeListener:
         self._ptt_active = False
         self._ptt_frames: list[Any] = []
         self._chime_until = 0.0
-        self.vad = VoiceActivityDetector(energy_threshold=35.0)
+        self.vad = VoiceActivityDetector(energy_threshold=180.0)
 
     def trigger_barge_in(self) -> None:
         """Immediately stop active TTS playback on wake/user interruption (C5.4 <= 200ms)."""

@@ -49,7 +49,7 @@ pub const DEFAULT_PORT: u16 = 47821;
 pub type SummonFn = Arc<dyn Fn() + Send + Sync + 'static>;
 pub type WindowControlFn = Arc<dyn Fn(&str) + Send + Sync + 'static>;
 const WS_CLOSE_UNAUTHORIZED: u16 = 4401;
-const SYSTEM_PROMPT: &str = "You are Dracula, a concise, capable desktop assistant. You have real desktop, browser, terminal, file, media, timer, clipboard, and system tools available — call them whenever the user asks to open apps or browsers, search the web, copy to clipboard, play media, run terminal commands, control volume/settings, read/write files, or check system state. Never claim you executed an action unless a tool actually ran and verified it. CRITICAL FOCUS RULE: Execute ONLY the user's latest message; never re-execute or resume an unrelated earlier task from conversation history. SEQUENCING RULE: When a later step depends on data from an earlier step (e.g. search results or system stats going into the clipboard or a file), call the read/search tools first, wait for their real results, and only then copy or write the final output containing those exact values.";
+const SYSTEM_PROMPT: &str = "You are Dracula, a concise, capable desktop assistant. You have real desktop, browser, terminal, file, media, timer, clipboard, and system tools available — call them whenever the user asks to open apps or browsers, search the web, copy to clipboard, play media, run terminal commands, control volume/settings, read/write files, or check system state. Never claim you executed an action unless a tool actually ran and verified it. BROWSER RULE: To play a YouTube song/video, call youtube_play_query directly (it opens Google Chrome). To open any website or URL, call web_open (opens Google Chrome directly) rather than browser_open; only use browser_open when you need to read, snapshot, or click inside a page. CRITICAL FOCUS RULE: Execute ONLY the user's latest message; never re-execute or resume an unrelated earlier task from conversation history. SEQUENCING RULE: When a later step depends on data from an earlier step (e.g. search results or system stats going into the clipboard or a file), call the read/search tools first, wait for their real results, and only then copy or write the final output containing those exact values.";
 
 fn build_system_prompt(latest_user_text: &str) -> String {
     if prefers_english_only(latest_user_text) {
@@ -1849,6 +1849,27 @@ async fn handle_client_message(
                 cb(&action);
             }
         }
+        ClientMessage::VoicePreview { voice } => {
+            let mut preview_settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+            if let Some(obj) = preview_settings.as_object_mut() {
+                let v = obj.entry("voice").or_insert_with(|| json!({}));
+                if let Some(vo) = v.as_object_mut() {
+                    vo.insert("speak".into(), Value::Bool(true));
+                    if !voice.trim().is_empty() {
+                        vo.insert("tts_voice".into(), Value::String(voice.trim().to_string()));
+                    }
+                }
+            }
+            if state.active_run.lock().is_ok_and(|g| g.is_none()) {
+                state.barge_in.clear();
+            }
+            spawn_speak(
+                state,
+                &preview_settings,
+                "Good day. I am Dracula, at your service.",
+                "Good day. I am Dracula, at your service.",
+            );
+        }
         ClientMessage::ClientError { message, stack } => {
             warn!(target: "dracula_hud", "HUD error: {message} {:?}", stack);
         }
@@ -1867,15 +1888,60 @@ async fn handle_client_message(
     }
 }
 
+fn parse_nvidia_smi(raw: &str) -> Option<Value> {
+    let line = raw.lines().find(|l| !l.trim().is_empty())?;
+    let cols: Vec<&str> = line.split(',').map(str::trim).collect();
+    if cols.len() < 5 {
+        return None;
+    }
+    let name = cols[0].to_string();
+    let percent = cols[1].parse::<f64>().ok()?;
+    let used_mb = cols[2].parse::<f64>().ok()?;
+    let total_mb = cols[3].parse::<f64>().ok()?;
+    let temp_c = cols[4].parse::<f64>().ok();
+    Some(json!({
+        "name": name,
+        "percent": percent.round(),
+        "vram_used_gb": (used_mb / 1024.0 * 100.0).round() / 100.0,
+        "vram_total_gb": (total_mb / 1024.0 * 100.0).round() / 100.0,
+        "temp_c": temp_c.map(|t| t.round()),
+    }))
+}
+
+fn sample_gpu_nvidia_smi() -> Option<Value> {
+    let mut cmd = std::process::Command::new("nvidia-smi");
+    cmd.args([
+        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+        "--format=csv,noheader,nounits",
+    ])
+    .stdin(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_nvidia_smi(&String::from_utf8_lossy(&out.stdout))
+}
+
 fn sample_telemetry(
     sys: &mut System,
     disks: &Disks,
     nets: &Networks,
     prev_net: &mut (u64, u64),
+    gpu: Option<Value>,
+    top_cache: &mut Vec<TopProcess>,
+    refresh_procs: bool,
 ) -> Telemetry {
     sys.refresh_cpu_usage();
     sys.refresh_memory();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    if refresh_procs {
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    }
 
     let cpu_percent = (sys.global_cpu_usage() as f64 * 10.0).round() / 10.0;
     let ram_total_gb = (sys.total_memory() as f64 / 1_073_741_824.0 * 100.0).round() / 100.0;
@@ -1923,37 +1989,40 @@ fn sample_telemetry(
     };
     *prev_net = (rx_total, tx_total);
 
-    let mut by_name: HashMap<String, (f64, f64, usize)> = HashMap::new();
-    for proc_info in sys.processes().values() {
-        let name = proc_info.name().to_string_lossy().into_owned();
-        let entry = by_name.entry(name).or_insert((0.0, 0.0, 0));
-        entry.0 += proc_info.memory() as f64 / 1_048_576.0;
-        entry.1 += proc_info.cpu_usage() as f64;
-        entry.2 += 1;
+    if refresh_procs {
+        let mut by_name: HashMap<String, (f64, f64, usize)> = HashMap::new();
+        for proc_info in sys.processes().values() {
+            let name = proc_info.name().to_string_lossy().into_owned();
+            let entry = by_name.entry(name).or_insert((0.0, 0.0, 0));
+            entry.0 += proc_info.memory() as f64 / 1_048_576.0;
+            entry.1 += proc_info.cpu_usage() as f64;
+            entry.2 += 1;
+        }
+        let mut top: Vec<TopProcess> = by_name
+            .into_iter()
+            .map(|(name, (mem_mb, cpu_percent, count))| TopProcess {
+                name,
+                mem_mb: (mem_mb * 10.0).round() / 10.0,
+                cpu_percent: (cpu_percent * 10.0).round() / 10.0,
+                count,
+            })
+            .collect();
+        top.sort_by(|a, b| b.mem_mb.partial_cmp(&a.mem_mb).unwrap_or(std::cmp::Ordering::Equal));
+        top.truncate(5);
+        *top_cache = top;
     }
-    let mut top: Vec<TopProcess> = by_name
-        .into_iter()
-        .map(|(name, (mem_mb, cpu_percent, count))| TopProcess {
-            name,
-            mem_mb: (mem_mb * 10.0).round() / 10.0,
-            cpu_percent: (cpu_percent * 10.0).round() / 10.0,
-            count,
-        })
-        .collect();
-    top.sort_by(|a, b| b.mem_mb.partial_cmp(&a.mem_mb).unwrap_or(std::cmp::Ordering::Equal));
-    top.truncate(5);
 
     Telemetry {
         cpu_percent,
         ram_percent,
         ram_used_gb,
         ram_total_gb,
-        gpu: None,
+        gpu,
         disks: disk_list,
         net_down_kbps: (net_down_kbps * 10.0).round() / 10.0,
         net_up_kbps: (net_up_kbps * 10.0).round() / 10.0,
         battery: None,
-        top,
+        top: top_cache.clone(),
     }
 }
 
@@ -2228,15 +2297,34 @@ pub fn spawn_server(
                     let mut disks = Disks::new_with_refreshed_list();
                     let mut nets = Networks::new_with_refreshed_list();
                     let mut prev_net = (0u64, 0u64);
-                    let mut ticker = tokio::time::interval(Duration::from_secs(1));
+                    let mut gpu_cache: Option<Value> = None;
+                    let mut top_cache: Vec<TopProcess> = Vec::new();
+                    let mut ticks: u64 = 0;
+                    let mut ticker = tokio::time::interval(Duration::from_secs(2));
                     loop {
                         ticker.tick().await;
                         if events.receiver_count() == 0 {
                             continue;
                         }
+                        let refresh_procs = ticks % 3 == 0;
+                        if ticks % 2 == 0 {
+                            gpu_cache = tokio::task::spawn_blocking(sample_gpu_nvidia_smi)
+                                .await
+                                .ok()
+                                .flatten();
+                        }
+                        ticks = ticks.wrapping_add(1);
                         disks.refresh(true);
                         nets.refresh(true);
-                        let sample = sample_telemetry(&mut sys, &disks, &nets, &mut prev_net);
+                        let sample = sample_telemetry(
+                            &mut sys,
+                            &disks,
+                            &nets,
+                            &mut prev_net,
+                            gpu_cache.clone(),
+                            &mut top_cache,
+                            refresh_procs,
+                        );
                         let mut val = serde_json::to_value(sample).unwrap_or_else(|_| json!({}));
                         if let Some(obj) = val.as_object_mut() {
                             obj.insert("type".into(), Value::String("telemetry".into()));
@@ -2313,6 +2401,9 @@ mod tests {
         assert!(verify_token(expected, expected));
         assert!(!verify_token("wrong", expected));
         assert!(!verify_token("0123456789abcdef0123456789abcdee", expected));
+        let parsed: ClientMessage =
+            serde_json::from_str(r#"{"type":"voice.preview","voice":"Microsoft George"}"#).unwrap();
+        assert!(matches!(parsed, ClientMessage::VoicePreview { voice } if voice == "Microsoft George"));
     }
 
     #[test]
@@ -2395,6 +2486,16 @@ mod tests {
             &json!({ "path": tmp.to_string_lossy(), "content": "hello" }),
             Autonomy::Trusted
         ));
+    }
+
+    #[test]
+    fn parses_nvidia_smi_csv_output() {
+        let g = parse_nvidia_smi("NVIDIA GeForce RTX 2050, 32, 682, 4096, 57\n").unwrap();
+        assert_eq!(g["name"], "NVIDIA GeForce RTX 2050");
+        assert_eq!(g["percent"], 32.0);
+        assert_eq!(g["vram_total_gb"], 4.0);
+        assert_eq!(g["temp_c"], 57.0);
+        assert!(parse_nvidia_smi("garbage").is_none());
     }
 
     #[tokio::test]

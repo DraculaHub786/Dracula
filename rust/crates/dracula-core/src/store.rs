@@ -103,7 +103,7 @@ pub fn default_settings() -> Value {
         "onboarding_complete": false,
         "assistant_name": "Dracula",
         "privacy_mode": "hybrid",
-        "routing": { "mode": "auto", "order": ["gemini"], "manual_provider": null },
+        "routing": { "mode": "auto", "order": ["gemini", "nvidia"], "manual_provider": null },
         "models": {},
         "voice": {
             "speak": true,

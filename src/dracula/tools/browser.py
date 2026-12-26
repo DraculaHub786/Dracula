@@ -203,7 +203,7 @@ async def browser_open(a: OpenArgs) -> dict:
         page = await _ensure()
         if a.new_tab:
             page = _page = await _ctx.new_page()
-        await _guard(page.goto(target_url, wait_until="domcontentloaded", timeout=30000), "Loading the page")
+        await _guard(page.goto(target_url, wait_until="domcontentloaded", timeout=15000), "Loading the page")
         await page.bring_to_front()
         return {"url": page.url, "title": await page.title()}
 

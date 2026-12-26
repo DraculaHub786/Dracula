@@ -19,34 +19,75 @@ from ..policy import Tier
 from .registry import Args, ToolError, tool
 
 
+def _search_html(query: str, max_results: int) -> list[dict]:
+    """Direct public YouTube search HTML fallback when yt-dlp returns empty."""
+    import httpx2
+
+    resp = httpx2.get(
+        "https://www.youtube.com/results",
+        params={"search_query": query},
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"},
+        timeout=10.0,
+    )
+    if resp.status_code != 200:
+        return []
+    ids = list(dict.fromkeys(re.findall(r'"videoId":"([A-Za-z0-9_-]{11})"', resp.text)))
+    return [
+        {
+            "title": query,
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "channel": "",
+            "duration": None,
+            "view_count": None,
+        }
+        for vid in ids[:max_results]
+    ]
+
+
 def _search(query: str, max_results: int) -> list[dict]:
+    results: list[dict] = []
     try:
         import yt_dlp  # type: ignore[import-untyped]
-    except ImportError as exc:
-        raise ToolError("yt-dlp is not installed. Install optional extra 'media' (`uv sync --extra media`).") from exc
 
-    opts: Any = {
-        "quiet": True, "no_warnings": True, "skip_download": True,
-        "extract_flat": True, "default_search": f"ytsearch{max_results}",
-    }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(query, download=False)
-    entries = info.get("entries") or [] if info else []
-    results = []
-    for e in entries:
-        duration = e.get("duration")
-        if isinstance(duration, (int, float)) and duration > 0:
-            mins, secs = divmod(int(duration), 60)
-            dur_str = f"{mins}:{secs:02d}"
-        else:
-            dur_str = None
-        results.append({
-            "title": e.get("title", ""),
-            "url": e.get("url") or f"https://www.youtube.com/watch?v={e.get('id', '')}",
-            "channel": e.get("channel") or e.get("uploader") or "",
-            "duration": dur_str,
-            "view_count": e.get("view_count"),
-        })
+        opts: Any = {
+            "quiet": True, "no_warnings": True, "skip_download": True,
+            "extract_flat": True,
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch{max_results}:{query}", download=False)
+        entries = info.get("entries") or [] if info else []
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            vid = e.get("id") or ""
+            duration = e.get("duration")
+            if isinstance(duration, (int, float)) and duration > 0:
+                mins, secs = divmod(int(duration), 60)
+                dur_str = f"{mins}:{secs:02d}"
+            else:
+                dur_str = None
+            url = e.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else "")
+            if url and not url.startswith("http"):
+                url = f"https://www.youtube.com/watch?v={vid or url}"
+            if not url:
+                continue
+            results.append({
+                "title": e.get("title") or query,
+                "url": url,
+                "channel": e.get("channel") or e.get("uploader") or "",
+                "duration": dur_str,
+                "view_count": e.get("view_count"),
+            })
+    except ImportError:
+        pass
+    except Exception:
+        results = []
+
+    if not results:
+        try:
+            results = _search_html(query, max_results)
+        except Exception:
+            results = []
     return results
 
 
@@ -68,12 +109,12 @@ class PlayArgs(Args):
     url: str = Field(..., min_length=10, max_length=500, description="YouTube video URL")
 
 
-@tool("youtube_play", "Open a YouTube video in the default browser.",
+@tool("youtube_play", "Open a YouTube video in Google Chrome (falls back to default browser).",
       PlayArgs, Tier.T1, sensitive=True, summary=lambda a: "Play YouTube video")
 async def youtube_play(a: PlayArgs) -> dict:
     if not re.match(r"https?://(www\.)?(youtube\.com|youtu\.be)/", a.url):
         raise ToolError("URL must be a YouTube link.")
-    await asyncio.to_thread(webbrowser.open, a.url)
+    await asyncio.to_thread(_open_in_chrome, a.url)
     return {"opened": a.url}
 
 

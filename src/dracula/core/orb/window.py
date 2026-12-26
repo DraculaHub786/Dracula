@@ -1101,7 +1101,9 @@ class OrbHost:
             if deadline is not None and now_after >= deadline:
                 return
             work_dt = now_after - t0
-            time.sleep(max(0.002, FRAME_INTERVAL_S - work_dt))
+            idle_orb = self.controller.state in ("hidden", "idle") and self.controller.pending is None
+            target_sleep = 0.06 if idle_orb else FRAME_INTERVAL_S
+            time.sleep(max(0.002, target_sleep - work_dt))
 
 
 def _foreground() -> int:
