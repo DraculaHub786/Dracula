@@ -16,8 +16,12 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number, n
     if (!canvas || !ctx) return;
     let raf = 0;
     let last = performance.now();
+    let lastDraw = 0;
     const loop = (now: number) => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (document.hidden) { raf = 0; return; }
+      if (now - lastDraw < 83) { raf = requestAnimationFrame(loop); return; }
+      lastDraw = now;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       if (w && h) {
@@ -31,7 +35,14 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number, n
       last = now;
       raf = requestAnimationFrame(loop);
     };
-    const resume = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(loop); };
+    const resume = () => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      if (document.hidden) return;
+      last = performance.now();
+      lastDraw = 0;
+      raf = requestAnimationFrame(loop);
+    };
     window.addEventListener('focus', resume);
     document.addEventListener('visibilitychange', resume);
     raf = requestAnimationFrame(loop);
@@ -159,12 +170,12 @@ const pad = (n: number, l = 2) => String(n).padStart(l, '0');
 export function ClockBlock() {
   const [now, setNow] = useState(() => new Date());
   const startedAt = useHud((s) => s.stats.startedAt);
-  useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 100); return () => window.clearInterval(id); }, []);
+  useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 1000); return () => window.clearInterval(id); }, []);
   const up = Math.max(0, Math.floor((now.getTime() - startedAt) / 1000));
   return (
     <div className="clock block" style={{ animationDelay: '120ms' }}>
       <time className="clock__time" dateTime={now.toISOString()} aria-label={now.toLocaleTimeString()}>
-        {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())}<span className="clock__ms">.{Math.floor(now.getMilliseconds() / 100)}</span>
+        {pad(now.getHours())}:{pad(now.getMinutes())}:{pad(now.getSeconds())}
       </time>
       <dl className="clock__meta">
         <div><dt>Date</dt><dd>{now.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase()}</dd></div>

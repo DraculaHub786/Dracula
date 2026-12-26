@@ -131,7 +131,7 @@ def load_stt(name: str = STT_MODEL) -> Any:
     from faster_whisper import WhisperModel
 
     STT_DIR.mkdir(parents=True, exist_ok=True)
-    threads = min(8, max(4, os.cpu_count() or 4))
+    threads = min(2, max(1, (os.cpu_count() or 4) // 4))
     return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads, download_root=str(STT_DIR))
 
 
@@ -373,7 +373,7 @@ class SpeechSegmenter:
     PRE_ROLL = 4          # frames kept from before the start so the first consonant is not clipped
 
     def __init__(self) -> None:
-        self.noise = 12.0
+        self.noise = 45.0
         self._pre: deque[Any] = deque(maxlen=self.PRE_ROLL)
         self._frames: list[Any] = []
         self._loud = 0
@@ -382,8 +382,9 @@ class SpeechSegmenter:
         self.active = False
 
     def threshold(self) -> float:
-        # Low enough for a soft voice on a quiet laptop microphone; the noise floor adapts to the room.
-        return max(self.noise * 2.2, 22.0)
+        # High enough to ignore quiet-room hiss/fan noise that otherwise triggers Whisper CPU spikes
+        # and silence hallucinations, while staying well below normal spoken voice (~300-4000 RMS).
+        return max(self.noise * 2.8, 160.0)
 
     def frames_so_far(self) -> int:
         return len(self._frames) if self.active else 0
