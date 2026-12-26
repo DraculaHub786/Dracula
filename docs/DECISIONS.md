@@ -440,3 +440,18 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Note on enforcement limits:** Dracula's domain, app, and step limits are **not** enforced inside NOCA's sandbox. Corrected guide fixes (valid `cosign` v3.1.3 URL, `https://integrate.api.nvidia.com`, `--os windows`, `noca router start`, firewall `RemoteAddress 172.16.0.0/12`, per-session API key) are documented in `docs/INSTALL.md`.
 
 **Revisit if:** NOCA adds native Windows hosting without WSL2/Docker or a verified JSON schema fixture from a live WSL2 run.
+
+---
+
+## DEC-027 2026-12-26 Prefer built-in multi-step orchestration, sandbox playbook training, and bridge TTS over mandatory NOCA downloads
+
+**Decision:** Keep `NocaAdapter` (`DEC-026`) opt-in and off by default, and deliver long-task reliability, safe multi-step learning, and spoken replies directly inside Dracula:
+1. Add a deterministic, in-memory `SandboxDesktopEnv` + data-only `PlaybookStore` (`src/dracula/core/playbook_trainer.py`, CLI `scripts/train_playbooks.py`) storing verified multi-step tool-chain playbooks in `data/playbooks.json` (strictly outside `src/` via `assert_learning_path_safe`, secrets redacted, `protected_file_hashes` verified unchanged per `AGENTS.md` §3.10).
+2. Expose `speak`, `stop_speech`, `playbook_hints`, and `playbook_record` in `src/dracula/rust_bridge.py` (reusing existing `speech.say()` + `ack.speak()` fallback and `speech.stop()` for kill switch / barge-in).
+3. Wire `PyBridge` client methods into `dracula-server`: default `max_steps` raised `12 -> 25` (clamped `1..=100`), consecutive identical-failure stuck-loop guard (`2` fails -> abort cleanly), `bg_task.step` progress events, periodic milestone speech on long runs, spoken answers / approval questions / completion / failure updates (respecting `settings.voice.speak` and `barge_in`), immediate async `stop_speech` on cancel, playbook hint injection (guidance only; never bypasses `ContractGate`), and automatic recording of verified `>= 2`-step traces.
+
+**Reason:** Running NOCA live on this PC requires ~3.3–3.8 GB of downloads (Docker Desktop reinstall, Ubuntu WSL2, `cosign`, `noca`, ~2.4 GB sandbox image) plus Admin PowerShell OpenSSH setup and 20–40 GB recommended disk, and sends screenshots to cloud outside Dracula's allowlist. Reusing Dracula's existing 70-tool bridge and `speech.py` adds zero new dependencies and works immediately with the verified `GEMINI_API_KEY` and `NVIDIA_API_KEY`.
+
+**Replaces:** Silent Rust desktop turns, the `max_steps` ceiling of `20`, and relying on NOCA downloads as the sole path for multi-step desktop chains.
+
+**Revisit if:** Live multi-app GUI tasks consistently fail with Dracula's 70 tools and the user opts into installing Docker Desktop + WSL2 Ubuntu + OpenSSH for NOCA.

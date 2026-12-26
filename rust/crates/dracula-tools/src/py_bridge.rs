@@ -267,6 +267,116 @@ impl PyBridge {
         })
     }
 
+    pub async fn speak(
+        &self,
+        text: &str,
+        settings: &Value,
+        reply_language: &str,
+    ) -> Result<(), String> {
+        if !self.is_available() || text.trim().is_empty() {
+            return Ok(());
+        }
+        let resp = self
+            .request(json!({
+                "op": "speak",
+                "text": text,
+                "settings": settings,
+                "reply_language": reply_language,
+            }))
+            .await?;
+        if resp.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+            Ok(())
+        } else {
+            Err(resp
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("speak failed")
+                .to_string())
+        }
+    }
+
+    pub async fn stop_speech(&self) {
+        if !self.is_available() {
+            return;
+        }
+        let _ = self.request(json!({ "op": "stop_speech" })).await;
+    }
+
+    pub async fn list_voices(&self) -> (Vec<Value>, String) {
+        if !self.is_available() {
+            return (Vec::new(), String::new());
+        }
+        let Ok(resp) = self.request(json!({ "op": "list_voices" })).await else {
+            return (Vec::new(), String::new());
+        };
+        if resp.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+            return (Vec::new(), String::new());
+        }
+        let voices = resp
+            .get("voices")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let default_voice = resp
+            .get("default_voice")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        (voices, default_voice)
+    }
+
+    pub async fn speech_status(&self) -> (bool, f64) {
+        if !self.is_available() {
+            return (false, 0.0);
+        }
+        let Ok(resp) = self.request(json!({ "op": "speech_status" })).await else {
+            return (false, 0.0);
+        };
+        if resp.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+            return (false, 0.0);
+        }
+        let active = resp.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
+        let level = resp.get("level").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        (active, level)
+    }
+
+    pub async fn playbook_hints(&self, query: &str, limit: usize) -> String {
+        if !self.is_available() || query.trim().is_empty() {
+            return String::new();
+        }
+        let resp = match self
+            .request(json!({
+                "op": "playbook_hints",
+                "query": query,
+                "limit": limit,
+            }))
+            .await
+        {
+            Ok(v) => v,
+            Err(_) => return String::new(),
+        };
+        if resp.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+            return String::new();
+        }
+        resp.get("hints")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    }
+
+    pub async fn playbook_record(&self, utterance: &str, tools: &[String]) {
+        if !self.is_available() || tools.len() < 2 {
+            return;
+        }
+        let _ = self
+            .request(json!({
+                "op": "playbook_record",
+                "utterance": utterance,
+                "tools": tools,
+            }))
+            .await;
+    }
+
     pub async fn shutdown(&self) {
         let mut guard = self.proc.lock().await;
         if let Some(mut proc) = guard.take() {

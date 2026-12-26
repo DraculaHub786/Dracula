@@ -23,11 +23,32 @@ from typing import Any
 # Route all logs to stderr so stdout remains clean JSON-lines IPC.
 logging.basicConfig(stream=sys.stderr, level=logging.WARNING, format="%(name)s: %(message)s")
 
+from . import ack, speech
 from .core.orb import border as orb_border
 from .core.orb.border_win32 import create_border_controller
+from .core.playbook_trainer import PlaybookStore
 from .tools import OFFERED, REGISTRY, RESTRICTED, ToolError, effects_for
 
 _BORDER = None
+_PLAYBOOKS: PlaybookStore | None = None
+_SPEECH_STATE: dict[str, Any] = {"active": False, "level": 0.0}
+_SPEECH_LOCK = threading.Lock()
+
+
+def _on_speech_level(active: bool, level: float) -> None:
+    with _SPEECH_LOCK:
+        _SPEECH_STATE["active"] = bool(active)
+        _SPEECH_STATE["level"] = round(max(0.0, min(1.0, float(level))), 3)
+
+
+speech.set_play_observer(_on_speech_level)
+
+
+def _playbooks() -> PlaybookStore:
+    global _PLAYBOOKS
+    if _PLAYBOOKS is None:
+        _PLAYBOOKS = PlaybookStore()
+    return _PLAYBOOKS
 
 
 def _border() -> Any:
@@ -174,6 +195,56 @@ async def _serve_loop() -> int:
             _emit({"id": req_id, "ok": True, "tools": _list_tools()})
         elif op == "call":
             _emit(await _handle_call(req))
+        elif op == "speak":
+            text = str(req.get("text") or "").strip()
+            settings = req.get("settings") if isinstance(req.get("settings"), dict) else {}
+            reply_language = str(req.get("reply_language") or "")
+            voice_name = str((settings.get("voice") or {}).get("tts_voice") or "")
+            if text:
+                try:
+                    speech.say(
+                        text,
+                        settings,
+                        lambda t=text, v=voice_name: ack.speak(t, v),
+                        reply_language=reply_language,
+                    )
+                except Exception as exc:
+                    _emit({"id": req_id, "ok": False, "error": f"speak failed: {exc}"})
+                    continue
+            _emit({"id": req_id, "ok": True})
+        elif op == "stop_speech":
+            try:
+                speech.stop()
+            except Exception:
+                pass
+            _on_speech_level(False, 0.0)
+            _emit({"id": req_id, "ok": True})
+        elif op == "list_voices":
+            try:
+                voices = ack.list_voices()
+                default = ack.default_voice()
+                _emit({"id": req_id, "ok": True, "voices": voices, "default_voice": default})
+            except Exception as exc:
+                _emit({"id": req_id, "ok": False, "error": str(exc), "voices": [], "default_voice": ""})
+        elif op == "speech_status":
+            with _SPEECH_LOCK:
+                snap = dict(_SPEECH_STATE)
+            _emit({"id": req_id, "ok": True, "active": snap["active"], "level": snap["level"]})
+        elif op == "playbook_hints":
+            query = str(req.get("query") or "")
+            try:
+                hints = _playbooks().format_prompt_hints(query, limit=int(req.get("limit") or 3))
+                _emit({"id": req_id, "ok": True, "hints": hints})
+            except Exception as exc:
+                _emit({"id": req_id, "ok": False, "error": str(exc)})
+        elif op == "playbook_record":
+            utterance = str(req.get("utterance") or "")
+            tools = [str(t) for t in (req.get("tools") or []) if str(t).strip()]
+            try:
+                pb = _playbooks().record_verified_trace(utterance, tools, source="live")
+                _emit({"id": req_id, "ok": True, "recorded": pb is not None, "id_pb": pb.id if pb else None})
+            except Exception as exc:
+                _emit({"id": req_id, "ok": False, "error": str(exc)})
         elif op == "border_clear":
             if _BORDER is not None:
                 try:

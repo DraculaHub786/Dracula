@@ -580,8 +580,8 @@ export function SettingsView() {
         )}
         <div className="field field--inline">
           <label htmlFor="max-steps">Step limit per request</label>
-          <input id="max-steps" type="number" min={1} max={40} value={settings.max_steps}
-            onChange={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 40) patch({ max_steps: n }); }} />
+          <input id="max-steps" type="number" min={1} max={100} value={settings.max_steps}
+            onChange={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 100) patch({ max_steps: n }); }} />
         </div>
       </section>
 

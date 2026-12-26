@@ -191,7 +191,7 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
         if (!last.text.trim()) t.pop(); // a turn that only called tools leaves no bubble
         else {
           t[t.length - 1] = { ...last, streaming: false };
-          if (!m.cancelled && !m.has_tools) spoken = { id: last.id, text: last.text };
+          if (!m.cancelled && !m.has_tools && !m.spoken) spoken = { id: last.id, text: last.text };
         }
       }
       if (m.cancelled) t.push({ kind: 'notice', id: nid(), level: 'warn', text: 'Cancelled.' });
@@ -262,6 +262,14 @@ export function reduce(s: HudState, m: ServerMessage): Partial<HudState> {
       return { voice: { ...s.voice, active: false, text: '', level: 0, levels: [] } };
     case 'voice.level':
       return s.voice.active ? { voice: { ...s.voice, level: m.level, levels: [...s.voice.levels.slice(-39), m.level] } } : {};
+    case 'bg_task.step': {
+      const step = typeof m.step === 'number' ? m.step : null;
+      const maxSteps = typeof m.max_steps === 'number' ? m.max_steps : null;
+      const tool = typeof m.tool === 'string' ? m.tool : 'step';
+      const status = typeof m.status === 'string' ? m.status : 'ok';
+      const label = step !== null && maxSteps !== null ? `step ${step}/${maxSteps} · ${tool} ${status}` : `${tool} ${status}`;
+      return { events: log(s, status === 'error' ? 'error' : 'info', label) };
+    }
     case 'voice.training': {
       const { type: _t, ...t } = m;
       return { training: t.state === 'cancelled' ? null : t,

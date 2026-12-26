@@ -63,6 +63,143 @@ fn build_system_prompt(latest_user_text: &str) -> String {
     }
 }
 
+fn build_system_prompt_with_hints(latest_user_text: &str, playbook_hints: &str) -> String {
+    let base = build_system_prompt(latest_user_text);
+    if playbook_hints.trim().is_empty() {
+        base
+    } else {
+        format!("{base}\n\n{playbook_hints}")
+    }
+}
+
+fn should_speak(settings: &Value) -> bool {
+    settings
+        .get("voice")
+        .and_then(|v| v.get("speak"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+}
+
+fn detect_reply_language(text: &str) -> &'static str {
+    if text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)) {
+        "hi"
+    } else {
+        "en"
+    }
+}
+
+fn concise_for_speech(text: &str, max_chars: usize) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| match c {
+            '*' | '`' | '#' => ' ',
+            _ => c,
+        })
+        .collect();
+    let flat = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max_chars {
+        return flat;
+    }
+    let truncated: String = flat.chars().take(max_chars).collect();
+    if let Some(pos) = truncated.rfind(". ") {
+        if pos >= 40 {
+            return truncated[..=pos].to_string();
+        }
+    }
+    if let Some(pos) = truncated.rfind(' ') {
+        if pos > 40 {
+            return format!("{}...", truncated[..pos].trim_end_matches([',', ';', ':', '-']));
+        }
+    }
+    format!("{truncated}...")
+}
+
+fn update_stuck_guard(
+    last_sig: &mut Option<String>,
+    consecutive_fails: &mut usize,
+    sig: &str,
+    is_err: bool,
+) -> bool {
+    if !is_err {
+        *last_sig = None;
+        *consecutive_fails = 0;
+        return false;
+    }
+    if last_sig.as_deref() == Some(sig) {
+        *consecutive_fails += 1;
+    } else {
+        *last_sig = Some(sig.to_string());
+        *consecutive_fails = 1;
+    }
+    *consecutive_fails >= 2
+}
+
+fn spawn_speak(state: &AppState, settings: &Value, utterance: &str, text: &str) -> bool {
+    if !should_speak(settings) || state.barge_in.is_tripped() {
+        return false;
+    }
+    let spoken = concise_for_speech(text, 240);
+    if spoken.is_empty() {
+        return false;
+    }
+    let bridge = state.py_bridge.clone();
+    let settings_clone = settings.clone();
+    let lang = detect_reply_language(utterance).to_string();
+    let events = state.events.clone();
+    let barge_in = state.barge_in.clone();
+    let active_run = state.active_run.clone();
+    let pending_approvals = state.pending_approvals.clone();
+    tokio::spawn(async move {
+        if bridge.speak(&spoken, &settings_clone, &lang).await.is_err() {
+            return;
+        }
+        let mut saw_active = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut idle_ticks = 0u8;
+        while tokio::time::Instant::now() < deadline {
+            if barge_in.is_tripped() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let (active, level) = bridge.speech_status().await;
+            if active {
+                if !saw_active {
+                    saw_active = true;
+                    let run_busy = active_run.lock().is_ok_and(|g| g.is_some());
+                    let approval_busy = pending_approvals.lock().is_ok_and(|g| !g.is_empty());
+                    if !run_busy && !approval_busy {
+                        broadcast_json(
+                            &events,
+                            &json!({ "type": "state", "state": AgentState::Speaking, "detail": "" }),
+                        );
+                    }
+                }
+                broadcast_json(&events, &json!({ "type": "speech.level", "level": level }));
+                idle_ticks = 0;
+            } else if saw_active {
+                break;
+            } else {
+                idle_ticks += 1;
+                if idle_ticks >= 25 {
+                    break; // SAPI synth took > 2.5s or failed silently
+                }
+            }
+        }
+        if saw_active {
+            broadcast_json(&events, &json!({ "type": "speech.level", "level": 0.0 }));
+            let run_busy = active_run.lock().is_ok_and(|g| g.is_some());
+            let approval_busy = pending_approvals.lock().is_ok_and(|g| !g.is_empty());
+            if !run_busy && !approval_busy {
+                broadcast_json(
+                    &events,
+                    &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }),
+                );
+            }
+        }
+    });
+    true
+}
+
 #[derive(Clone)]
 pub struct LoopContinuation {
     pub messages: Vec<ChatMessage>,
@@ -73,6 +210,11 @@ pub struct LoopContinuation {
     pub max_steps: usize,
     pub tainted: bool,
     pub remaining_calls: Vec<ToolCall>,
+    pub tool_trace: Vec<String>,
+    pub had_error: bool,
+    pub last_fail_sig: Option<String>,
+    pub consecutive_fails: usize,
+    pub playbook_hints: String,
 }
 
 #[derive(Clone)]
@@ -232,6 +374,12 @@ async fn ready_payload(state: &AppState) -> Value {
             })
         })
         .collect();
+    let (voices, default_voice) = tokio::time::timeout(
+        Duration::from_millis(1200),
+        state.py_bridge.list_voices(),
+    )
+    .await
+    .unwrap_or_default();
     json!({
         "type": "ready",
         "v": PROTOCOL_VERSION,
@@ -260,8 +408,8 @@ async fn ready_payload(state: &AppState) -> Value {
                 "utterances": 0,
                 "near_misses": []
             },
-            "voices": [],
-            "default_voice": "",
+            "voices": voices,
+            "default_voice": default_voice,
             "vault": vault
         }
     })
@@ -353,6 +501,10 @@ fn ensure_conversation(state: &AppState) -> Result<String, String> {
 
 fn cancel_active_run(state: &AppState) -> bool {
     state.barge_in.trip();
+    let bridge = state.py_bridge.clone();
+    tokio::spawn(async move {
+        bridge.stop_speech().await;
+    });
     let handle = state
         .active_run
         .lock()
@@ -496,6 +648,8 @@ async fn run_tool_execution(
                 &state.events,
                 &json!({ "type": "assistant.delta", "run_id": run_id, "text": reply }),
             );
+            let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+            spawn_speak(&state, &settings, &reply, &reply);
             broadcast_json(
                 &state.events,
                 &json!({ "type": "assistant.done", "run_id": run_id, "cancelled": false, "has_tools": true }),
@@ -518,6 +672,13 @@ async fn run_tool_execution(
                 Some(&err),
                 engine,
                 &contract_id,
+            );
+            let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+            spawn_speak(
+                &state,
+                &settings,
+                &tool_name,
+                &format!("Failed: {tool_name}. {err}"),
             );
             broadcast_json(
                 &state.events,
@@ -683,6 +844,13 @@ fn spawn_user_turn(state: AppState, text: String) {
                         "timeout_s": 120,
                     }),
                 );
+                let settings_for_ask = state_dispatch.store.get_settings().unwrap_or_else(|_| json!({}));
+                spawn_speak(
+                    &state_dispatch,
+                    &settings_for_ask,
+                    &contract.utterance,
+                    &format!("Permission needed for {name}. {reason}"),
+                );
                 broadcast_json(
                     &state_dispatch.events,
                     &json!({ "type": "state", "state": AgentState::AwaitingApproval, "detail": reason }),
@@ -706,12 +874,18 @@ fn spawn_user_turn(state: AppState, text: String) {
     let max_steps = settings
         .get("max_steps")
         .and_then(|v| v.as_u64())
-        .unwrap_or(12)
-        .clamp(1, 20) as usize;
+        .unwrap_or(25)
+        .clamp(1, 100) as usize;
 
     let state_task = state.clone();
     let run_id_task = run_id.clone();
     let handle = tokio::spawn(async move {
+        let playbook_hints = tokio::time::timeout(
+            Duration::from_millis(600),
+            state_task.py_bridge.playbook_hints(&contract.utterance, 3),
+        )
+        .await
+        .unwrap_or_default();
         run_agent_loop(
             state_task,
             run_id_task,
@@ -725,6 +899,11 @@ fn spawn_user_turn(state: AppState, text: String) {
                 max_steps,
                 tainted: false,
                 remaining_calls: Vec::new(),
+                tool_trace: Vec::new(),
+                had_error: false,
+                last_fail_sig: None,
+                consecutive_fails: 0,
+                playbook_hints,
             },
         )
         .await;
@@ -926,6 +1105,7 @@ async fn run_agent_loop(
                 } else {
                     "trusted_auto"
                 };
+                let sig = format!("{}:{}", name, tc.args);
                 let (result_json, is_err) = execute_single_call_for_loop(
                     &state,
                     &run_id,
@@ -938,6 +1118,49 @@ async fn run_agent_loop(
                     decided_by,
                 )
                 .await;
+                if is_err {
+                    cont.had_error = true;
+                } else {
+                    cont.tool_trace.push(name.clone());
+                }
+                broadcast_json(
+                    &state.events,
+                    &json!({
+                        "type": "bg_task.step",
+                        "run_id": run_id,
+                        "step": cont.step,
+                        "max_steps": cont.max_steps,
+                        "tool": name,
+                        "status": if is_err { "error" } else { "ok" },
+                    }),
+                );
+                if update_stuck_guard(
+                    &mut cont.last_fail_sig,
+                    &mut cont.consecutive_fails,
+                    &sig,
+                    is_err,
+                ) {
+                    let msg = format!(
+                        "Stopped because {name} failed twice in a row with the same arguments."
+                    );
+                    let _ = state.store.append_message(
+                        &conv_id,
+                        "assistant",
+                        &msg,
+                        Some("dracula"),
+                        Some("orchestrator"),
+                    );
+                    broadcast_json(
+                        &state.events,
+                        &json!({ "type": "assistant.start", "run_id": run_id, "provider": "dracula", "provider_label": "Dracula", "model": "orchestrator" }),
+                    );
+                    broadcast_json(&state.events, &json!({ "type": "assistant.delta", "run_id": run_id, "text": msg }));
+                    broadcast_json(&state.events, &json!({ "type": "assistant.done", "run_id": run_id, "cancelled": false, "has_tools": true }));
+                    broadcast_json(&state.events, &json!({ "type": "state", "state": AgentState::Error, "detail": msg }));
+                    spawn_speak(&state, &cont.settings, &cont.contract.utterance, &msg);
+                    *state.active_run.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    return;
+                }
                 if taints_run {
                     cont.tainted = true;
                 }
@@ -959,6 +1182,8 @@ async fn run_agent_loop(
                     .filter(|t| cont.contract.allowed_skills.contains(**t))
                     .map(|t| (*t).to_string())
                     .collect();
+                let ask_settings = cont.settings.clone();
+                let ask_utterance = cont.contract.utterance.clone();
                 state
                     .pending_approvals
                     .lock()
@@ -999,6 +1224,12 @@ async fn run_agent_loop(
                         "can_remember": can_remember,
                         "timeout_s": 120,
                     }),
+                );
+                spawn_speak(
+                    &state,
+                    &ask_settings,
+                    &ask_utterance,
+                    &format!("Permission needed for {name}. {reason}"),
                 );
                 broadcast_json(
                     &state.events,
@@ -1046,9 +1277,18 @@ async fn run_agent_loop(
             broadcast_json(&state.events, &json!({ "type": "assistant.delta", "run_id": run_id, "text": msg }));
             broadcast_json(&state.events, &json!({ "type": "assistant.done", "run_id": run_id, "cancelled": false, "has_tools": had_any_tool }));
             broadcast_json(&state.events, &json!({ "type": "state", "state": AgentState::Idle, "detail": "" }));
+            spawn_speak(&state, &cont.settings, &cont.contract.utterance, &msg);
             break;
         }
         cont.step += 1;
+        if cont.step >= 4 && cont.step % 4 == 0 {
+            spawn_speak(
+                &state,
+                &cont.settings,
+                &cont.contract.utterance,
+                &format!("Still working, step {} of {}.", cont.step, cont.max_steps),
+            );
+        }
 
         broadcast_json(
             &state.events,
@@ -1085,7 +1325,8 @@ async fn run_agent_loop(
             }
         });
 
-        let system_prompt = build_system_prompt(&cont.contract.utterance);
+        let system_prompt =
+            build_system_prompt_with_hints(&cont.contract.utterance, &cont.playbook_hints);
         let res = state
             .router
             .stream_with_fallback(&cont.settings, &system_prompt, &cont.messages, &tools, delta_tx)
@@ -1110,6 +1351,21 @@ async fn run_agent_loop(
                     Some(spec.id),
                     Some(&model),
                 );
+                if had_any_tool && !cont.had_error && cont.tool_trace.len() >= 2 {
+                    let bridge_rec = state.py_bridge.clone();
+                    let utt_rec = cont.contract.utterance.clone();
+                    let trace_rec = cont.tool_trace.clone();
+                    tokio::spawn(async move {
+                        bridge_rec.playbook_record(&utt_rec, &trace_rec).await;
+                    });
+                }
+                let spoken_reply = if comp.text.trim().is_empty() && had_any_tool {
+                    "Done."
+                } else {
+                    &comp.text
+                };
+                let spoken_by_backend =
+                    spawn_speak(&state, &cont.settings, &cont.contract.utterance, spoken_reply);
                 broadcast_json(
                     &state.events,
                     &json!({
@@ -1117,6 +1373,7 @@ async fn run_agent_loop(
                         "run_id": run_id,
                         "cancelled": false,
                         "has_tools": had_any_tool,
+                        "spoken": spoken_by_backend,
                         "input_tokens": comp.input_tokens,
                         "output_tokens": comp.output_tokens,
                     }),
@@ -1128,6 +1385,12 @@ async fn run_agent_loop(
                 break;
             }
             Err(err) => {
+                spawn_speak(
+                    &state,
+                    &cont.settings,
+                    &cont.contract.utterance,
+                    &format!("Task failed: {}", err.message),
+                );
                 broadcast_json(
                     &state.events,
                     &json!({
@@ -1200,6 +1463,11 @@ async fn handle_client_message(
                             "user",
                         )
                         .await;
+                        if is_err {
+                            cont.had_error = true;
+                        } else {
+                            cont.tool_trace.push(tc.name.clone());
+                        }
                         if req.taints_run {
                             cont.tainted = true;
                         }
@@ -1266,6 +1534,8 @@ async fn handle_client_message(
                     &state.events,
                     &json!({ "type": "state", "state": AgentState::Idle, "detail": "Denied." }),
                 );
+                let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+                spawn_speak(&state, &settings, &req.tool, "Cancelled.");
             }
         }
         ClientMessage::SettingsSet { patch } => match state.store.update_settings(&patch) {
@@ -1829,6 +2099,25 @@ mod tests {
         assert!(hi.contains("Devanagari"));
         let hl = build_system_prompt("chrome kholo aur volume kam karo");
         assert!(hl.contains("Hinglish"));
+    }
+
+    #[test]
+    fn speech_helpers_and_stuck_guard_behave_safely() {
+        assert!(should_speak(&json!({})));
+        assert!(!should_speak(&json!({ "voice": { "speak": false } })));
+        assert_eq!(detect_reply_language("Open Chrome"), "en");
+        assert_eq!(detect_reply_language("क्रोम खोलो"), "hi");
+        assert_eq!(concise_for_speech("**Done** `ok` #1", 80), "Done ok 1");
+
+        let mut last = None;
+        let mut count = 0;
+        assert!(!update_stuck_guard(&mut last, &mut count, "files_read:a", true));
+        assert!(update_stuck_guard(&mut last, &mut count, "files_read:a", true));
+        assert!(!update_stuck_guard(&mut last, &mut count, "files_read:a", false));
+        assert_eq!(count, 0);
+
+        let hinted = build_system_prompt_with_hints("Open notepad", "Playbook: search -> copy");
+        assert!(hinted.contains("Playbook: search -> copy"));
     }
 
     #[tokio::test]

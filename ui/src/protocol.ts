@@ -210,7 +210,7 @@ export type ServerMessage =
   | { type: 'user.echo'; text: string; run_id: string }
   | { type: 'assistant.start'; run_id: string; provider: string; provider_label: string; model: string }
   | { type: 'assistant.delta'; run_id: string; text: string }
-  | { type: 'assistant.done'; run_id: string; cancelled: boolean; has_tools?: boolean; input_tokens?: number; output_tokens?: number }
+  | { type: 'assistant.done'; run_id: string; cancelled: boolean; has_tools?: boolean; spoken?: boolean; input_tokens?: number; output_tokens?: number }
   | { type: 'tool.start'; run_id: string; call_id: string; tool: string; tier: Tier; summary: string; args: Record<string, unknown>; engine?: Engine; contract_id?: string }
   | { type: 'tool.end'; call_id: string; status: ToolStatus; duration_ms: number; error: string | null }
   | ({ type: 'approval.request' } & ApprovalRequest)

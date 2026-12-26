@@ -131,7 +131,7 @@ pub fn default_settings() -> Value {
             "tts_cloud_voice": ""
         },
         "background": { "keep_running": true, "start_at_login": false },
-        "max_steps": 12,
+        "max_steps": 25,
         "autonomy": "trusted",
         "theme": "dracula",
         "email": { "address": "", "imap_host": "", "imap_port": 993, "smtp_host": "", "smtp_port": 465 },
