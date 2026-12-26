@@ -170,9 +170,13 @@ async def _serve_loop() -> int:
 
     loop = asyncio.get_running_loop()
 
-    def _emit(payload: dict[str, Any]) -> None:
-        sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+    def _emit(payload: dict[str, Any]) -> bool:
+        try:
+            sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            return True
+        except (BrokenPipeError, OSError):
+            return False
 
     while True:
         raw_line = await loop.run_in_executor(None, sys.stdin.readline)
@@ -190,11 +194,14 @@ async def _serve_loop() -> int:
         req_id = req.get("id", "")
         op = req.get("op", "")
         if op == "ping":
-            _emit({"id": req_id, "ok": True, "runtime": "python", "offered": len(OFFERED)})
+            if not _emit({"id": req_id, "ok": True, "runtime": "python", "offered": len(OFFERED)}):
+                return 0
         elif op == "list_tools":
-            _emit({"id": req_id, "ok": True, "tools": _list_tools()})
+            if not _emit({"id": req_id, "ok": True, "tools": _list_tools()}):
+                return 0
         elif op == "call":
-            _emit(await _handle_call(req))
+            if not _emit(await _handle_call(req)):
+                return 0
         elif op == "speak":
             text = str(req.get("text") or "").strip()
             settings = req.get("settings") if isinstance(req.get("settings"), dict) else {}

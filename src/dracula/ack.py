@@ -132,6 +132,26 @@ def default_voice() -> str:
     return males[0] if males else (voices[0]["name"] if voices else "")
 
 
+def _synth_wav_com(text: str, wanted: str, path: Path) -> bytes:
+    """Run SAPI synthesis in its own frame so COM wrappers release before CoUninitialize()."""
+    import win32com.client
+
+    voice = win32com.client.Dispatch("SAPI.SpVoice")
+    if wanted:
+        for token in _tokens():
+            if str(token.GetDescription()) == wanted:
+                voice.Voice = token
+                break
+    stream = win32com.client.Dispatch("SAPI.SpFileStream")
+    stream.Open(str(path), _SSFM_CREATE_FOR_WRITE, False)
+    try:
+        voice.AudioOutputStream = stream
+        voice.Speak(text)
+    finally:
+        stream.Close()
+    return path.read_bytes()
+
+
 def synth_wav(text: str, voice_name: str = "") -> bytes:
     """Render the Windows voice to a WAV in memory. Blocking; raises if SAPI is unavailable.
 
@@ -141,27 +161,18 @@ def synth_wav(text: str, voice_name: str = "") -> bytes:
     would have had to invent one. SAPI can divert its output to a `SpFileStream`, which is the
     documented way to capture the same synthesis it would otherwise have played.
     """
-    import pythoncom
-    import win32com.client
+    import os
 
-    path = Path(tempfile.mkstemp(suffix=".wav")[1])
+    import pythoncom
+
+    # Resolve default voice BEFORE CoInitialize() because list_voices() calls CoUninitialize().
+    wanted = voice_name or default_voice()
+    fd, tmp_name = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    path = Path(tmp_name)
     pythoncom.CoInitialize()
     try:
-        voice = win32com.client.Dispatch("SAPI.SpVoice")
-        wanted = voice_name or default_voice()
-        if wanted:
-            for token in _tokens():
-                if str(token.GetDescription()) == wanted:
-                    voice.Voice = token
-                    break
-        stream = win32com.client.Dispatch("SAPI.SpFileStream")
-        stream.Open(str(path), _SSFM_CREATE_FOR_WRITE, False)
-        try:
-            voice.AudioOutputStream = stream
-            voice.Speak(text)
-        finally:
-            stream.Close()
-        return path.read_bytes()
+        return _synth_wav_com(text, wanted, path)
     finally:
         pythoncom.CoUninitialize()
         with suppress(OSError):

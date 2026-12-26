@@ -203,8 +203,17 @@ pub async fn list_models(
     Ok(ids)
 }
 
+#[cfg(test)]
+pub(crate) fn build_gemini_contents_for_test(messages: &[ChatMessage]) -> Vec<Value> {
+    gemini_contents(messages)
+}
+
 fn gemini_contents(messages: &[ChatMessage]) -> Vec<Value> {
     let mut contents: Vec<Value> = Vec::new();
+    // Gemini v1beta rejects historical `functionCall` parts lacking `thoughtSignature` (HTTP 400).
+    // When a tool call originated on a non-Gemini provider (e.g. fallback to NVIDIA/OpenAI),
+    // flatten that call and its matching tool result into plain text context instead.
+    let mut unsigned_call_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     for m in messages {
         match m.role {
             Role::User => {
@@ -217,18 +226,32 @@ fn gemini_contents(messages: &[ChatMessage]) -> Vec<Value> {
                         continue;
                     }
                 }
-                let mut parts: Vec<Value> = Vec::new();
+                let mut text_parts: Vec<String> = Vec::new();
                 if !m.content.is_empty() {
-                    parts.push(json!({ "text": m.content }));
+                    text_parts.push(m.content.clone());
                 }
                 for tc in &m.tool_calls {
-                    parts.push(json!({ "functionCall": { "name": tc.name, "args": tc.args } }));
+                    unsigned_call_ids.insert(tc.id.clone());
+                    text_parts.push(format!("[Previous tool call {}({})]", tc.name, tc.args));
                 }
-                if !parts.is_empty() {
-                    contents.push(json!({ "role": "model", "parts": parts }));
+                if !text_parts.is_empty() {
+                    contents.push(json!({ "role": "model", "parts": [{ "text": text_parts.join("\n") }] }));
                 }
             }
             Role::Tool => {
+                if m.tool_call_id
+                    .as_ref()
+                    .is_some_and(|id| unsigned_call_ids.contains(id))
+                {
+                    let name = m.tool_name.as_deref().unwrap_or("tool");
+                    let snippet: String = m.content.chars().take(1500).collect();
+                    let label = if m.is_error { "error" } else { "result" };
+                    contents.push(json!({
+                        "role": "user",
+                        "parts": [{ "text": format!("[Tool {label} from {name}: {snippet}]") }]
+                    }));
+                    continue;
+                }
                 let parsed: Value = serde_json::from_str(&m.content)
                     .unwrap_or_else(|_| json!({ "result": m.content }));
                 let response_obj = if m.is_error {

@@ -49,7 +49,7 @@ pub const DEFAULT_PORT: u16 = 47821;
 pub type SummonFn = Arc<dyn Fn() + Send + Sync + 'static>;
 pub type WindowControlFn = Arc<dyn Fn(&str) + Send + Sync + 'static>;
 const WS_CLOSE_UNAUTHORIZED: u16 = 4401;
-const SYSTEM_PROMPT: &str = "You are Dracula, a concise, capable desktop assistant. You have real desktop, browser, terminal, file, media, timer, and system tools available — call them whenever the user asks to open apps or browsers, search the web, play media, run terminal commands, control volume/settings, read/write files, or check system state. Never claim you executed an action unless a tool actually ran and verified it.";
+const SYSTEM_PROMPT: &str = "You are Dracula, a concise, capable desktop assistant. You have real desktop, browser, terminal, file, media, timer, clipboard, and system tools available — call them whenever the user asks to open apps or browsers, search the web, copy to clipboard, play media, run terminal commands, control volume/settings, read/write files, or check system state. Never claim you executed an action unless a tool actually ran and verified it. CRITICAL FOCUS RULE: Execute ONLY the user's latest message; never re-execute or resume an unrelated earlier task from conversation history. SEQUENCING RULE: When a later step depends on data from an earlier step (e.g. search results or system stats going into the clipboard or a file), call the read/search tools first, wait for their real results, and only then copy or write the final output containing those exact values.";
 
 fn build_system_prompt(latest_user_text: &str) -> String {
     if prefers_english_only(latest_user_text) {
@@ -214,6 +214,7 @@ pub struct LoopContinuation {
     pub had_error: bool,
     pub last_fail_sig: Option<String>,
     pub consecutive_fails: usize,
+    pub search_calls: usize,
     pub playbook_hints: String,
 }
 
@@ -731,10 +732,6 @@ fn spawn_user_turn(state: AppState, text: String) {
         &state.events,
         &json!({ "type": "user.echo", "text": trimmed, "run_id": run_id }),
     );
-    broadcast_json(
-        &state.events,
-        &json!({ "type": "state", "state": AgentState::Thinking, "detail": "Thinking..." }),
-    );
 
     let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
     let autonomy = if settings.get("autonomy").and_then(|v| v.as_str()) == Some("trusted") {
@@ -749,6 +746,10 @@ fn spawn_user_turn(state: AppState, text: String) {
         let run_id_d = run_id.clone();
         let conv_d = conv_id.clone();
         let handle = tokio::spawn(async move {
+            broadcast_json(
+                &state_dispatch.events,
+                &json!({ "type": "state", "state": AgentState::Thinking, "detail": "Thinking..." }),
+            );
             let args_val = serde_json::Value::Object(m.args.clone());
             let args_json = args_val.to_string();
             let resolved = if let Some(native) = lookup_tool(&m.tool) {
@@ -903,6 +904,7 @@ fn spawn_user_turn(state: AppState, text: String) {
                 had_error: false,
                 last_fail_sig: None,
                 consecutive_fails: 0,
+                search_calls: 0,
                 playbook_hints,
             },
         )
@@ -1100,6 +1102,19 @@ async fn run_agent_loop(
             let auto_allow = (verdict.allowed && decision.action == Action::Allow)
                 || (cont.autonomy == Autonomy::Trusted && !is_admin_or_dangerous);
             if auto_allow {
+                if name == "web_search" {
+                    cont.search_calls += 1;
+                    if cont.search_calls > 3 {
+                        let msg = "Search limit (3 web_search calls) reached for this request. Use the results already returned or answer/proceed with the remaining steps directly.";
+                        cont.messages.push(ChatMessage::tool_result(
+                            tc.id,
+                            name,
+                            json!({ "ok": false, "error": msg }).to_string(),
+                            true,
+                        ));
+                        continue;
+                    }
+                }
                 let decided_by = if verdict.allowed && decision.action == Action::Allow {
                     "policy"
                 } else {
@@ -1468,6 +1483,17 @@ async fn handle_client_message(
                         } else {
                             cont.tool_trace.push(tc.name.clone());
                         }
+                        broadcast_json(
+                            &state_resume.events,
+                            &json!({
+                                "type": "bg_task.step",
+                                "run_id": req.run_id,
+                                "step": cont.step,
+                                "max_steps": cont.max_steps,
+                                "tool": tc.name,
+                                "status": if is_err { "error" } else { "ok" },
+                            }),
+                        );
                         if req.taints_run {
                             cont.tainted = true;
                         }

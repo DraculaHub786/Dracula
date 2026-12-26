@@ -45,18 +45,20 @@ def test_playbook_store_refuses_writes_inside_src() -> None:
 
 
 def test_playbook_store_redacts_secrets_and_demotes_failures(tmp_path: Path) -> None:
+    fake_nv = "nvapi-" + "abcdefghijklmnopqrstuvwxyz012345"
+    fake_sk = "sk-" + "1234567890" + "abcdefghijklmnop"
     store = PlaybookStore(tmp_path / "pb.json")
     pb = store.upsert(
         playbook_id="secret_check",
-        title="Call API with nvapi-abcdefghijklmnopqrstuvwxyz012345",
-        keywords=["api", "nvapi-abcdefghijklmnopqrstuvwxyz012345"],
-        steps=[PlaybookStep(tool="system_status", note="token=sk-1234567890abcdefghijklmnop")],
+        title=f"Call API with {fake_nv}",
+        keywords=["api", fake_nv],
+        steps=[PlaybookStep(tool="system_status", note=f"token={fake_sk}")],
         passed=True,
     )
     assert pb.promoted is True
     raw = (tmp_path / "pb.json").read_text(encoding="utf-8")
-    assert "nvapi-abcdefghijklmnopqrstuvwxyz012345" not in raw
-    assert "sk-1234567890abcdefghijklmnop" not in raw
+    assert fake_nv not in raw
+    assert fake_sk not in raw
 
     failed = store.upsert(
         playbook_id="secret_check",

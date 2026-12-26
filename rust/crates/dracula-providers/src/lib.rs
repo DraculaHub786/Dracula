@@ -542,7 +542,7 @@ impl ProviderRouter {
             .get("routing")
             .and_then(|r| r.get("manual_provider"))
             .and_then(|v| v.as_str());
-        let order: Vec<String> = if manual {
+        let mut order: Vec<String> = if manual {
             manual_id.map(|m| vec![m.to_string()]).unwrap_or_default()
         } else {
             settings
@@ -554,8 +554,17 @@ impl ProviderRouter {
                         .filter_map(|v| v.as_str().map(str::to_string))
                         .collect()
                 })
-                .unwrap_or_else(|| vec!["gemini".into(), "openai".into(), "anthropic".into()])
+                .unwrap_or_else(|| vec!["gemini".into(), "nvidia".into(), "openai".into(), "anthropic".into()])
         };
+        if !manual {
+            // In auto mode, append remaining configured providers as fallbacks so a single
+            // provider rate-limit (HTTP 429) transparently continues on another ready key.
+            for spec in PROVIDERS {
+                if !order.iter().any(|existing| existing == spec.id) {
+                    order.push(spec.id.to_string());
+                }
+            }
+        }
 
         let cache = self.status.lock().unwrap_or_else(|e| e.into_inner());
         let models_cfg = settings.get("models");
@@ -646,6 +655,57 @@ mod tests {
         assert!(ensure_privacy_allowed("local", "http://127.0.0.1:11434/v1").is_ok());
         assert!(ensure_privacy_allowed("local", "http://localhost:1234/v1").is_ok());
         assert!(ensure_privacy_allowed("hybrid", "https://api.openai.com/v1").is_ok());
+    }
+
+    #[test]
+    fn gemini_flattens_unsigned_non_gemini_tool_calls() {
+        let msgs = vec![
+            ChatMessage::user("search and save"),
+            ChatMessage::assistant_tool_calls(
+                "",
+                vec![ToolCall {
+                    id: "call_nv_1".into(),
+                    name: "files_write".into(),
+                    args: json!({ "path": "a.txt", "content": "hi" }),
+                }],
+                Vec::new(),
+            ),
+            ChatMessage::tool_result("call_nv_1", "files_write", r#"{"ok":true}"#, false),
+        ];
+        let body = sse::build_gemini_contents_for_test(&msgs);
+        let serialized = serde_json::to_string(&body).unwrap();
+        assert!(!serialized.contains("functionCall"), "unsigned call leaked: {serialized}");
+        assert!(!serialized.contains("functionResponse"), "orphan response leaked: {serialized}");
+        assert!(serialized.contains("files_write"), "tool context missing: {serialized}");
+    }
+
+    #[test]
+    fn auto_routing_appends_other_configured_providers_for_fallback() {
+        let router = ProviderRouter::new();
+        router
+            .overrides
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert("gemini".into(), "fake-gem".into());
+        router
+            .overrides
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert("nvidia".into(), "fake-nv".into());
+        let settings = json!({
+            "privacy_mode": "hybrid",
+            "routing": { "mode": "auto", "order": ["gemini"], "manual_provider": null }
+        });
+        let cands: Vec<&str> = router.pick_candidates(&settings).into_iter().map(|(s, _)| s.id).collect();
+        assert_eq!(cands[0], "gemini");
+        assert!(cands.contains(&"nvidia"), "expected nvidia fallback in {cands:?}");
+
+        let manual = json!({
+            "privacy_mode": "hybrid",
+            "routing": { "mode": "manual", "order": ["gemini"], "manual_provider": "gemini" }
+        });
+        let mcands: Vec<&str> = router.pick_candidates(&manual).into_iter().map(|(s, _)| s.id).collect();
+        assert_eq!(mcands, vec!["gemini"]);
     }
 
     #[test]
