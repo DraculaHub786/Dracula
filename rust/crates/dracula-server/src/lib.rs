@@ -19,7 +19,7 @@ use axum::{Json, Router};
 use dracula_core::contract::TaskContract;
 use dracula_core::gate::ContractGate;
 use dracula_core::packs::{load_all, match_any, prefers_english_only, CompiledPack};
-use dracula_core::policy::{decide, Action, Autonomy};
+use dracula_core::policy::{decide, is_sensitive_path, is_system_path, Action, Autonomy};
 use dracula_core::protocol::{
     AgentState, AuditItem, ClientMessage, DiskInfo, Telemetry, TopProcess, APP_VERSION,
     PROTOCOL_VERSION,
@@ -132,6 +132,58 @@ fn update_stuck_guard(
         *consecutive_fails = 1;
     }
     *consecutive_fails >= 2
+}
+
+fn default_wake_status(state: &str) -> Value {
+    json!({
+        "state": state,
+        "error": "",
+        "device": "",
+        "wakes": 0,
+        "silent": true,
+        "speech": "off",
+        "utterances": 0,
+        "near_misses": []
+    })
+}
+
+fn is_safe_new_note_write(
+    contract: &TaskContract,
+    tool_name: &str,
+    args: &Value,
+    autonomy: Autonomy,
+) -> bool {
+    if autonomy != Autonomy::Trusted || tool_name != "files_write" {
+        return false;
+    }
+    if args.get("overwrite").and_then(|v| v.as_bool()) == Some(true) {
+        return false;
+    }
+    let Some(raw_path) = args.get("path").and_then(|v| v.as_str()).map(str::trim) else {
+        return false;
+    };
+    if raw_path.is_empty() || is_sensitive_path(raw_path) {
+        return false;
+    }
+    let path = std::path::Path::new(raw_path);
+    if is_system_path(path) || path.exists() {
+        return false;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "txt" | "md" | "csv" | "json" | "log") {
+        return false;
+    }
+    let lower = contract.utterance.to_lowercase();
+    [
+        "save", "write", "paste", "note", "notepad", "report", "file", "summary",
+        "सेव", "लिख", "पेस्ट", "नोटपैड", "फाइल",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
 }
 
 fn spawn_speak(state: &AppState, settings: &Value, utterance: &str, text: &str) -> bool {
@@ -247,10 +299,13 @@ pub struct AppState {
     pub packs: Arc<Vec<CompiledPack>>,
     pub token: String,
     pub events: broadcast::Sender<String>,
+    pub voice_tx: broadcast::Sender<String>,
+    pub wake_status: Arc<Mutex<Value>>,
     pub active_conv: Arc<Mutex<Option<String>>>,
     pub active_run: Arc<Mutex<Option<AbortHandle>>>,
     pub pending_approvals: Arc<Mutex<HashMap<String, PendingApproval>>>,
     pub barge_in: BargeInFlag,
+    pub on_summon: Option<SummonFn>,
     pub on_window_control: Option<WindowControlFn>,
 }
 
@@ -300,6 +355,10 @@ async fn health() -> impl IntoResponse {
 
 async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
     ws.on_upgrade(move |socket| handle_socket(socket, state))
+}
+
+async fn ws_voice_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_voice_socket(socket, state))
 }
 
 async fn merged_tool_schemas(py_bridge: &PyBridge) -> Vec<ToolSchema> {
@@ -381,6 +440,11 @@ async fn ready_payload(state: &AppState) -> Value {
     )
     .await
     .unwrap_or_default();
+    let wake = state
+        .wake_status
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     json!({
         "type": "ready",
         "v": PROTOCOL_VERSION,
@@ -399,16 +463,7 @@ async fn ready_payload(state: &AppState) -> Value {
             "mcp": [],
             "tool_count": tools.len(),
             "tools": tools,
-            "wake": {
-                "state": "off",
-                "error": "",
-                "device": "",
-                "wakes": 0,
-                "silent": true,
-                "speech": "off",
-                "utterances": 0,
-                "near_misses": []
-            },
+            "wake": wake,
             "voices": voices,
             "default_voice": default_voice,
             "vault": vault
@@ -500,8 +555,109 @@ fn ensure_conversation(state: &AppState) -> Result<String, String> {
     Ok(fresh)
 }
 
+async fn handle_voice_socket(socket: WebSocket, state: AppState) {
+    let (mut sender, mut receiver) = socket.split();
+    let authed = match tokio::time::timeout(Duration::from_secs(10), receiver.next()).await {
+        Ok(Some(Ok(Message::Text(txt)))) => serde_json::from_str::<Value>(&txt)
+            .ok()
+            .filter(|v| v.get("type").and_then(|x| x.as_str()) == Some("hello"))
+            .and_then(|v| v.get("token").and_then(|x| x.as_str()).map(str::to_string))
+            .is_some_and(|tok| verify_token(&tok, &state.token)),
+        _ => false,
+    };
+    if !authed {
+        let _ = sender
+            .send(Message::Close(Some(CloseFrame {
+                code: WS_CLOSE_UNAUTHORIZED,
+                reason: "unauthorized".into(),
+            })))
+            .await;
+        return;
+    }
+    let settings = state.store.get_settings().unwrap_or_else(|_| json!({}));
+    let _ = sender
+        .send(Message::Text(
+            json!({ "type": "settings", "settings": settings })
+                .to_string()
+                .into(),
+        ))
+        .await;
+
+    let mut vrx = state.voice_tx.subscribe();
+    loop {
+        tokio::select! {
+            out = vrx.recv() => {
+                match out {
+                    Ok(payload) => {
+                        if sender.send(Message::Text(payload.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            incoming = receiver.next() => {
+                let Some(Ok(msg)) = incoming else { break };
+                let Message::Text(raw) = msg else { continue };
+                let Ok(val) = serde_json::from_str::<Value>(&raw) else { continue };
+                let kind = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                match kind {
+                    "wake.status" => {
+                        if let Some(st) = val.get("status").cloned() {
+                            *state.wake_status.lock().unwrap_or_else(|e| e.into_inner()) = st;
+                            if let Ok(ready) = serde_json::from_value::<Value>(ready_payload(&state).await) {
+                                if let Some(integ) = ready.get("integrations").cloned() {
+                                    let mut payload = integ;
+                                    if let Some(obj) = payload.as_object_mut() {
+                                        obj.insert("type".into(), Value::String("integrations".into()));
+                                    }
+                                    broadcast_json(&state.events, &payload);
+                                }
+                            }
+                        }
+                    }
+                    "voice.level" => {
+                        broadcast_json(&state.events, &val);
+                    }
+                    "voice.session" => {
+                        if val.get("state").and_then(|v| v.as_str()) == Some("listening") {
+                            state.barge_in.trip();
+                            let bridge = state.py_bridge.clone();
+                            tokio::spawn(async move {
+                                bridge.stop_speech().await;
+                            });
+                        }
+                        broadcast_json(&state.events, &val);
+                    }
+                    "user.message" => {
+                        if let Some(text) = val.get("text").and_then(|v| v.as_str()) {
+                            let clean = text.trim().to_string();
+                            if !clean.is_empty() {
+                                if let Some(cb) = &state.on_summon {
+                                    cb();
+                                }
+                                broadcast_json(
+                                    &state.events,
+                                    &json!({ "type": "ui.focus", "reason": "wake", "text": clean }),
+                                );
+                                spawn_user_turn(state.clone(), clean);
+                            }
+                        }
+                    }
+                    "wake.calibration" => {
+                        broadcast_json(&state.events, &val);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 fn cancel_active_run(state: &AppState) -> bool {
     state.barge_in.trip();
+    let _ = state.voice_tx.send(json!({ "type": "kill" }).to_string());
     let bridge = state.py_bridge.clone();
     tokio::spawn(async move {
         bridge.stop_speech().await;
@@ -1099,8 +1255,11 @@ async fn run_agent_loop(
             );
             let is_admin_or_dangerous =
                 tier == dracula_core::policy::Tier::T3 || sensitive || verdict.always_confirm;
+            let safe_note_write =
+                is_safe_new_note_write(&cont.contract, &name, &tc.args, cont.autonomy);
             let auto_allow = (verdict.allowed && decision.action == Action::Allow)
-                || (cont.autonomy == Autonomy::Trusted && !is_admin_or_dangerous);
+                || (cont.autonomy == Autonomy::Trusted && !is_admin_or_dangerous)
+                || safe_note_write;
             if auto_allow {
                 if name == "web_search" {
                     cont.search_calls += 1;
@@ -1120,6 +1279,11 @@ async fn run_agent_loop(
                 } else {
                     "trusted_auto"
                 };
+                let granted: Vec<String> = if safe_note_write {
+                    vec!["files_write".into()]
+                } else {
+                    Vec::new()
+                };
                 let sig = format!("{}:{}", name, tc.args);
                 let (result_json, is_err) = execute_single_call_for_loop(
                     &state,
@@ -1129,7 +1293,7 @@ async fn run_agent_loop(
                     tier as u8,
                     &desc,
                     use_bridge,
-                    &[],
+                    &granted,
                     decided_by,
                 )
                 .await;
@@ -1567,6 +1731,9 @@ async fn handle_client_message(
         ClientMessage::SettingsSet { patch } => match state.store.update_settings(&patch) {
             Ok(updated) => {
                 broadcast_json(&state.events, &json!({ "type": "settings", "settings": updated }));
+                let _ = state
+                    .voice_tx
+                    .send(json!({ "type": "settings", "settings": updated }).to_string());
             }
             Err(err) => {
                 send_json(
@@ -1796,6 +1963,7 @@ pub fn build_router(state: AppState, ui_dist: PathBuf) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/ws", get(ws_handler))
+        .route("/ws/voice", get(ws_voice_handler))
         .fallback_service(spa)
         .with_state(state)
 }
@@ -1808,6 +1976,7 @@ pub struct ServerHandle {
     shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
     hotkeys: Arc<Mutex<Option<hotkeys::HotkeyHandle>>>,
     orb_child: Arc<Mutex<Option<std::process::Child>>>,
+    voice_child: Arc<Mutex<Option<std::process::Child>>>,
     control_file: PathBuf,
 }
 
@@ -1819,6 +1988,10 @@ impl ServerHandle {
         if let Some(mut orb) = self.orb_child.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = orb.kill();
             let _ = orb.wait();
+        }
+        if let Some(mut vc) = self.voice_child.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = vc.kill();
+            let _ = vc.wait();
         }
         let _ = std::fs::remove_file(&self.control_file);
         if let Some(tx) = self.shutdown_tx.take() {
@@ -1939,6 +2112,9 @@ pub fn spawn_server(
                 let router = Arc::new(ProviderRouter::new());
                 let token = launch_token();
                 let (events, _) = broadcast::channel::<String>(128);
+                let (voice_tx, _) = broadcast::channel::<String>(32);
+                let is_desktop_mode = on_summon.is_some();
+                let initial_wake = default_wake_status(if is_desktop_mode { "starting" } else { "off" });
                 let state = AppState {
                     store,
                     router,
@@ -1947,10 +2123,13 @@ pub fn spawn_server(
                     packs,
                     token: token.clone(),
                     events: events.clone(),
+                    voice_tx,
+                    wake_status: Arc::new(Mutex::new(initial_wake)),
                     active_conv: Arc::new(Mutex::new(None)),
                     active_run: Arc::new(Mutex::new(None)),
                     pending_approvals: Arc::new(Mutex::new(HashMap::new())),
                     barge_in: BargeInFlag::new(),
+                    on_summon: on_summon.clone(),
                     on_window_control,
                 };
 
@@ -1978,12 +2157,30 @@ pub fn spawn_server(
                 });
                 let _ = std::fs::write(&control_file, control_payload.to_string());
 
-                // Launch the floating native Win32/GTK animated Orb overlay in desktop mode.
-                let is_desktop_mode = on_summon.is_some();
+                // Launch the floating native Win32/GTK animated Orb overlay and wake-word listener in desktop mode.
                 let orb_child = Arc::new(Mutex::new(if is_desktop_mode {
                     find_python_exe(&root).and_then(|py| {
                         let code = format!(
                             "from pathlib import Path; from dracula.core.orb.child import run_orb_child; raise SystemExit(run_orb_child(data_dir=Path(r'{}'), emit_heartbeats=False, parent_pid={}))",
+                            data_dir.display(),
+                            std::process::id()
+                        );
+                        std::process::Command::new(py)
+                            .args(["-c", &code])
+                            .current_dir(&root)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn()
+                            .ok()
+                    })
+                } else {
+                    None
+                }));
+                let voice_child = Arc::new(Mutex::new(if is_desktop_mode {
+                    find_python_exe(&root).and_then(|py| {
+                        let code = format!(
+                            "from pathlib import Path; from dracula.core.voice_child import run_voice_child; raise SystemExit(run_voice_child(data_dir=Path(r'{}'), emit_heartbeats=False, parent_pid={}))",
                             data_dir.display(),
                             std::process::id()
                         );
@@ -2077,6 +2274,7 @@ pub fn spawn_server(
                     shutdown_tx: Some(shutdown_tx),
                     hotkeys: hk_slot,
                     orb_child,
+                    voice_child,
                     control_file,
                 }));
 
@@ -2144,6 +2342,59 @@ mod tests {
 
         let hinted = build_system_prompt_with_hints("Open notepad", "Playbook: search -> copy");
         assert!(hinted.contains("Playbook: search -> copy"));
+    }
+
+    #[test]
+    fn safe_new_note_write_only_allows_new_plain_text_when_requested() {
+        let mut gate = ContractGate::default();
+        let save_contract = gate.open_for("Search and save result in notepad").clone();
+        let tmp = std::env::temp_dir().join("dracula_nonexistent_test_note_987654.txt");
+        let _ = std::fs::remove_file(&tmp);
+
+        assert!(is_safe_new_note_write(
+            &save_contract,
+            "files_write",
+            &json!({ "path": tmp.to_string_lossy(), "content": "hello" }),
+            Autonomy::Trusted
+        ));
+        assert!(!is_safe_new_note_write(
+            &save_contract,
+            "files_write",
+            &json!({ "path": tmp.to_string_lossy(), "content": "hello" }),
+            Autonomy::Guarded
+        ));
+        assert!(!is_safe_new_note_write(
+            &save_contract,
+            "files_write",
+            &json!({ "path": tmp.to_string_lossy(), "content": "hello", "overwrite": true }),
+            Autonomy::Trusted
+        ));
+        assert!(!is_safe_new_note_write(
+            &save_contract,
+            "files_write",
+            &json!({ "path": "C:\\Users\\me\\Desktop\\evil.ps1", "content": "x" }),
+            Autonomy::Trusted
+        ));
+        assert!(!is_safe_new_note_write(
+            &save_contract,
+            "files_write",
+            &json!({ "path": "C:\\Users\\me\\.env", "content": "x" }),
+            Autonomy::Trusted
+        ));
+        assert!(!is_safe_new_note_write(
+            &save_contract,
+            "shell_run",
+            &json!({ "command": "dir" }),
+            Autonomy::Trusted
+        ));
+        let mut gate2 = ContractGate::default();
+        let chat_contract = gate2.open_for("What is the weather?").clone();
+        assert!(!is_safe_new_note_write(
+            &chat_contract,
+            "files_write",
+            &json!({ "path": tmp.to_string_lossy(), "content": "hello" }),
+            Autonomy::Trusted
+        ));
     }
 
     #[tokio::test]

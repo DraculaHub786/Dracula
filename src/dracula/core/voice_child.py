@@ -118,12 +118,48 @@ async def _voice_ws_loop(
             await asyncio.sleep(0.5)
 
 
-def run_voice_child(*, data_dir: Path | None = None, emit_heartbeats: bool = True) -> int:
+def _parent_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        SYNCHRONIZE = 0x00100000
+        handle = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+        if not handle:
+            return False
+        try:
+            return ctypes.windll.kernel32.WaitForSingleObject(handle, 0) == 258
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def run_voice_child(
+    *,
+    data_dir: Path | None = None,
+    emit_heartbeats: bool = True,
+    parent_pid: int | None = None,
+) -> int:
     """Run real supervised voice worker: WakeListener/VAD/STT + loopback WS + pipe heartbeat."""
     ensure_dirs()
     target_dir = data_dir or DATA_DIR
     stop = threading.Event()
     crash.install_hooks("voice", on_shutdown=stop.set)
+
+    if parent_pid is not None and parent_pid > 0:
+        def _watch_parent() -> None:
+            while not stop.is_set():
+                if not _parent_alive(parent_pid):
+                    stop.set()
+                    return
+                time.sleep(1.0)
+
+        threading.Thread(target=_watch_parent, name="dracula-voice-parent-watch", daemon=True).start()
 
     outbound: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
     last_level_emit = [0.0, -1.0]
