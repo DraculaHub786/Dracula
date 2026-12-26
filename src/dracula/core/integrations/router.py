@@ -39,17 +39,33 @@ _SIMPLE_DESKTOP_ONLY = re.compile(
 )
 
 
+_EXPLICIT_NOCA = re.compile(r"(?i)\b(?:use|with|via)\s+noca\b")
+
+
 def classify_route(
     utterance: str,
     contract: TaskContract | None = None,
     *,
     browser_use_enabled: bool = False,
     ufo2_enabled: bool = False,
+    noca_enabled: bool = False,
 ) -> RouteDecision:
-    """Choose `dracula_tools`, `browser_use`, or `ufo2` deterministically from the utterance."""
+    """Choose `dracula_tools`, `browser_use`, `ufo2`, or `noca` deterministically from the utterance."""
     text = (utterance or "").strip()
     if not text:
         return RouteDecision(engine="dracula_tools", reason="Empty utterance defaults to Dracula tools.")
+
+    if _EXPLICIT_NOCA.search(text):
+        return RouteDecision(
+            engine="noca",
+            reason=(
+                "Explicitly routed to NOCA."
+                if noca_enabled
+                else "Requested NOCA, but NOCA is not enabled."
+            ),
+            complex_desktop=True,
+            requires_specialist=True,
+        )
 
     has_browser = bool(_BROWSER_HINTS.search(text))
     complex_browser = has_browser and bool(_COMPLEX_BROWSER_HINTS.search(text))
@@ -71,6 +87,13 @@ def classify_route(
     has_desktop = bool(_DESKTOP_HINTS.search(text))
     multi_app = bool(_MULTI_APP_HINTS.search(text)) and not _SIMPLE_DESKTOP_ONLY.match(text)
     if (has_desktop or multi_app) and multi_app:
+        if noca_enabled and not ufo2_enabled:
+            return RouteDecision(
+                engine="noca",
+                reason="Multi-application Windows workflow routed to NOCA.",
+                complex_desktop=True,
+                requires_specialist=True,
+            )
         return RouteDecision(
             engine="ufo2",
             reason=(
@@ -123,6 +146,7 @@ async def dispatch_specialist(
     *,
     browser_runner: SpecialistRunner | None = None,
     ufo2_runner: SpecialistRunner | None = None,
+    noca_runner: SpecialistRunner | None = None,
     timeout_seconds: int = 90,
     budget_seconds: float | None = None,
     approval_grant_id: str | None = None,
@@ -137,6 +161,7 @@ async def dispatch_specialist(
         contract,
         browser_use_enabled=browser_runner is not None,
         ufo2_enabled=ufo2_runner is not None,
+        noca_enabled=noca_runner is not None,
     )
     req = build_specialist_request(
         utterance,
@@ -152,7 +177,12 @@ async def dispatch_specialist(
             summary="Use Dracula's built-in tools directly; no external specialist needed.",
         )
 
-    runner = browser_runner if decision.engine == "browser_use" else ufo2_runner
+    runners: dict[str, SpecialistRunner | None] = {
+        "browser_use": browser_runner,
+        "ufo2": ufo2_runner,
+        "noca": noca_runner,
+    }
+    runner = runners.get(decision.engine)
     if runner is None:
         return decision, SpecialistResult(
             task_id=req.task_id,

@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Engine = Literal["dracula_tools", "browser_use", "ufo2"]
+Engine = Literal["dracula_tools", "browser_use", "ufo2", "noca"]
 SpecialistStatus = Literal["verified", "failed", "unsupported", "needs_user_input", "cancelled"]
 
 
@@ -22,7 +22,7 @@ class SpecialistRequest(BaseModel):
     allowed_apps: list[str] = Field(default_factory=list)
     allowed_effects: list[str] = Field(default_factory=list)
     max_steps: int = Field(8, ge=1, le=25)
-    timeout_seconds: int = Field(90, ge=5, le=300)
+    timeout_seconds: int = Field(90, ge=5, le=900)
     approval_grant_id: str | None = None
 
 

@@ -449,9 +449,11 @@ function ToolsCatalog() {
 
 function SpecialistsSection() {
   const specialists = useHud((s) => s.integrations?.specialists);
+  const nocaEnabled = Boolean(useHud((s) => s.settings?.specialists?.noca));
   const rows = [
     { key: 'browser_use' as const, label: 'Browser Use (1.0.12)', info: specialists?.browser_use },
     { key: 'ufo2' as const, label: 'Microsoft UFO² (Windows)', info: specialists?.ufo2 },
+    { key: 'noca' as const, label: 'NVIDIA NOCA (WSL2 + OpenSSH, opt-in)', info: specialists?.noca },
   ];
   return (
     <section className="card" aria-labelledby="s-specialists">
@@ -460,7 +462,16 @@ function SpecialistsSection() {
       </div>
       <p className="field__help">
         Isolated worker environments routed only for complex multi-page browser research or multi-app Windows workflows.
+        NOCA sends screenshots to your cloud model provider and runs outside Dracula&apos;s tool allowlist.
       </p>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={nocaEnabled}
+          onChange={(e) => patch({ specialists: { noca: e.target.checked } })}
+        />
+        <span>Enable NOCA specialist (always asks approval before running)</span>
+      </label>
       <ul className="rows">
         {rows.map((r) => (
           <li key={r.key} className="row">

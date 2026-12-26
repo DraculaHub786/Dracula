@@ -427,3 +427,16 @@ supported per-pixel hit-testing hook that does not require owning the message lo
 **Replaces:** Python/FastAPI/uvicorn/pywebview runtime as the target production backend (retained as legacy code under `src/dracula/` during migration). `native/dracula_accel` remains available for the legacy Python runtime and its pure-Rust kernels are reused inside `rust/`.
 
 **Revisit if:** A specific ML/OS capability (e.g. offline local wake-word training) has no viable Rust crate or cloud equivalent.
+
+
+---
+
+## DEC-026 2026-12-26 Add NVIDIA NOCA as an opt-in third specialist adapter (`core/integrations/noca.py`)
+
+**Decision:** Add `NocaAdapter` as an optional Windows-only third specialist engine alongside `browser_use` and `ufo2`, invoked strictly via `wsl.exe -d Ubuntu --exec noca` (never through a shell), disabled by default, blocked under `privacy_mode="local"`, and always gated on explicit Dracula approval (`Tier.T3`, cloud-screenshot warning). Never pass `--approve-tools`, relay pending feedback requests to Dracula's approval UI, call `task stop` on timeout/cancel, and fail closed on unknown statuses. Fix `router.py` runner dispatch to use an engine-keyed dict and add `"specialists"` boolean validation in `gateway.py`.
+
+**Reason:** NOCA enables long multi-app desktop chains when WSL2 Ubuntu + Docker Desktop + OpenSSH controllers are installed, but it sends screenshots to cloud providers and runs PowerShell outside Dracula's tool allowlist. Keeping it opt-in and approval-gated preserves Dracula's security boundary. Meanwhile, Dracula's built-in multi-step tool loop already uses `NVIDIA_API_KEY` directly via `https://integrate.api.nvidia.com/v1` with zero heavy downloads.
+
+**Note on enforcement limits:** Dracula's domain, app, and step limits are **not** enforced inside NOCA's sandbox. Corrected guide fixes (valid `cosign` v3.1.3 URL, `https://integrate.api.nvidia.com`, `--os windows`, `noca router start`, firewall `RemoteAddress 172.16.0.0/12`, per-session API key) are documented in `docs/INSTALL.md`.
+
+**Revisit if:** NOCA adds native Windows hosting without WSL2/Docker or a verified JSON schema fixture from a live WSL2 run.

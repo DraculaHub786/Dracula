@@ -27,6 +27,7 @@ from .core.gate import ContractGate
 from .core.integrations import (
     BrowserUseAdapter,
     Engine,
+    NocaAdapter,
     RouteDecision,
     SpecialistResult,
     UFO2Adapter,
@@ -134,6 +135,7 @@ class Orchestrator:
         *,
         browser_use: BrowserUseAdapter | None = None,
         ufo2: UFO2Adapter | None = None,
+        noca: NocaAdapter | None = None,
         verifier: OutcomeVerifier | None = None,
         border: border_win32.BorderController | None = None,
     ) -> None:
@@ -142,6 +144,7 @@ class Orchestrator:
         self._broadcast = broadcast
         self.browser_use = browser_use or BrowserUseAdapter()
         self.ufo2 = ufo2 or UFO2Adapter()
+        self.noca = noca or NocaAdapter()
         self.verifier = verifier or OutcomeVerifier()
         self._border = border or border_win32.create_border_controller()
         self._border_task: asyncio.Task[Any] | None = None
@@ -266,6 +269,8 @@ class Orchestrator:
                     await self.browser_use.cancel(task_id)
                 elif engine == "ufo2":
                     await self.ufo2.cancel(task_id)
+                elif engine == "noca":
+                    await self.noca.cancel(task_id)
             except Exception:
                 log.debug("specialist cancel failed for %s", task_id, exc_info=True)
         if was_running and task is not None:
@@ -517,16 +522,19 @@ class Orchestrator:
         # before fast-path open/copy templates greedily swallow multi-step sentences.
         bu_enabled = self._specialist_enabled(settings, "browser_use")
         ufo_enabled = self._specialist_enabled(settings, "ufo2")
-        if run.gate.contract is not None and (bu_enabled or ufo_enabled):
+        noca_enabled = self._specialist_enabled(settings, "noca")
+        if run.gate.contract is not None and (bu_enabled or ufo_enabled or noca_enabled):
             route_decision = classify_route(
                 text,
                 run.gate.contract,
                 browser_use_enabled=bu_enabled,
                 ufo2_enabled=ufo_enabled,
+                noca_enabled=noca_enabled,
             )
             if route_decision.requires_specialist and (
                 (route_decision.engine == "browser_use" and bu_enabled)
                 or (route_decision.engine == "ufo2" and ufo_enabled)
+                or (route_decision.engine == "noca" and noca_enabled)
             ):
                 if await self._run_specialist(run, text, route_decision, settings):
                     return
@@ -964,6 +972,10 @@ class Orchestrator:
     def _specialist_enabled(self, settings: dict[str, Any], engine: Engine) -> bool:
         """Whether an optional specialist adapter is enabled and ready on this host."""
         spec_cfg = settings.get("specialists") or {}
+        if engine == "noca":
+            if not host.IS_WINDOWS or settings.get("privacy_mode") == "local":
+                return False
+            return bool(spec_cfg.get("noca", False))
         if engine in spec_cfg:
             return bool(spec_cfg[engine])
         if engine == "browser_use":
@@ -985,19 +997,29 @@ class Orchestrator:
         if contract is None or engine == "dracula_tools":
             return False
 
-        req_preview = build_specialist_request(text, contract)
+        req_preview = build_specialist_request(
+            text,
+            contract,
+            timeout_seconds=900 if engine == "noca" else 90,
+        )
         effects = set(req_preview.allowed_effects)
         needs_approval = (
-            (engine == "browser_use" and not effects <= {"read", "navigate"})
+            engine == "noca"
+            or (engine == "browser_use" and not effects <= {"read", "navigate"})
             or (engine == "ufo2" and bool(effects & {"delete", "install", "spend", "auth_grant", "send_external"}))
+        )
+        approval_reason = (
+            f"{route_decision.reason} NOCA sends screenshots to the configured cloud model provider."
+            if engine == "noca"
+            else route_decision.reason
         )
         approval_grant_id: str | None = None
         if needs_approval:
             call_stub = ToolCall(id=req_preview.task_id, name=f"specialist:{engine}", args={"objective": text[:200]})
             pol_decision = decide(
                 f"specialist:{engine}",
-                Tier.T2,
-                route_decision.reason,
+                Tier.T3 if engine == "noca" else Tier.T2,
+                approval_reason,
                 tainted=run.tainted,
                 session_grants=self._session_grants,
                 autonomy=run.autonomy,
@@ -1008,7 +1030,7 @@ class Orchestrator:
                     run,
                     call_stub,
                     f"specialist:{engine}",
-                    route_decision.reason,
+                    approval_reason,
                     {"objective": text[:200]},
                     pol_decision,
                 )
@@ -1041,6 +1063,17 @@ class Orchestrator:
             self._active_specialist = (r.task_id, "ufo2")
             return await self.ufo2.run_bounded_task(r)
 
+        async def _noca_feedback(req_id: str, tool_name: str, args: dict[str, Any]) -> bool:
+            fb_call = ToolCall(id=req_id or uuid.uuid4().hex[:8], name=f"noca:{tool_name}", args=args)
+            fb_dec = decide(f"noca:{tool_name}", Tier.T3, f"NOCA wants to run {tool_name}.", tainted=True,
+                            session_grants=set(), autonomy="guarded", sensitive=True)
+            verdict, _ = await self._ask(run, fb_call, f"noca:{tool_name}", f"NOCA requested {tool_name}.", args, fb_dec)
+            return verdict == "allow"
+
+        async def _noca_runner(r: Any) -> SpecialistResult:
+            self._active_specialist = (r.task_id, "noca")
+            return await self.noca.run_bounded_task(r, on_feedback=_noca_feedback)
+
         await self._set_state("acting", route_decision.reason)
         await self._broadcast(
             msg(
@@ -1062,6 +1095,8 @@ class Orchestrator:
                 contract,
                 browser_runner=_browser_runner if engine == "browser_use" else None,
                 ufo2_runner=_ufo_runner if engine == "ufo2" else None,
+                noca_runner=_noca_runner if engine == "noca" else None,
+                timeout_seconds=900 if engine == "noca" else 90,
                 approval_grant_id=approval_grant_id,
                 verifier=self.verifier,
             )

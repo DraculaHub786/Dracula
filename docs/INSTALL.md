@@ -109,3 +109,41 @@ uv run python scripts/setup_local_specialists.py --ufo2        # Windows only (P
 - **`needs_user_input` (CAPTCHA / Login)**: Dracula stops the specialist immediately and hands over so you enter credentials yourself.
 - **Permission / Self-target refusal**: Browser Use requires `allowed_domains` from your request; UFO² refuses actions without Windows or targeting Dracula's own UI.
 
+### Optional NVIDIA NOCA Specialist (Windows + WSL2 Ubuntu, `DEC-026`)
+
+NOCA is **off by default**, **Windows-only**, and blocked when `privacy_mode = "local"`. It sends screenshots to your cloud model provider and runs PowerShell outside Dracula's tool allowlist, so **Dracula's domain, app, and step limits are not enforced inside NOCA**. Only enable it after completing the external WSL2/Docker/OpenSSH setup yourself:
+
+1. **Windows (Admin PowerShell):** Install WSL2 Ubuntu, Docker Desktop (WSL integration enabled), and OpenSSH Server (`sshd`), restricting firewall rules to WSL2 only:
+   ```powershell
+   Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -RemoteAddress 172.16.0.0/12
+   New-NetFirewallRule -Name NOCA-Controllers -DisplayName "NOCA Controllers" -Direction Inbound -Protocol TCP -LocalPort 8000-8002 -RemoteAddress 172.16.0.0/12 -Action Allow
+   ```
+2. **Ubuntu WSL2 prerequisites:** Confirm `systemctl --user status`, install `curl tar lsof`, and download the real `cosign` binary:
+   ```bash
+   curl -fsSLO https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64
+   sudo install -m 0755 cosign-linux-amd64 /usr/local/bin/cosign
+   ```
+3. **Install NOCA (`v0.0.1`), start gateway & router** (use per-session key entry rather than `~/.bashrc`, and use `https://integrate.api.nvidia.com`):
+   ```bash
+   export NOCA_TAG=v0.0.1
+   curl -fsSL "https://github.com/NVIDIA/NOCA/releases/download/$NOCA_TAG/install.sh" | NOCA_INSTALL_VERSION="$NOCA_TAG" sh
+   noca gateway start
+   read -rs -p 'NVIDIA API key: ' NVIDIA_API_KEY; export NVIDIA_API_KEY
+   noca router provider create --name nvidia-nim --type nvidia --base-url https://integrate.api.nvidia.com --from-existing
+   noca router route add --alias noca/planning --provider nvidia-nim --model "nvidia/nemotron-3.5-super-vl-120b-a12b" --timeout 600
+   noca router route add --alias noca/general --provider nvidia-nim --model "nvidia/nemotron-3.5-lightning-30b-a3b" --timeout 600
+   noca router start
+   ```
+4. **Register Windows target (`--os windows`), sandbox & smoke test:**
+   ```bash
+   read -rs -p 'Windows password: ' PW; echo
+   printf '%s\n' "$PW" | noca vm add --kind byovm --os windows --name win-desktop --host <wsl-vethernet-ip> --user <windows-user> --password-stdin --service-tag "$NOCA_TAG"
+   unset PW
+   noca sandbox create --name win-agent --base-tag "$NOCA_TAG"
+   noca sandbox link win-agent win-desktop
+   noca router probe win-agent
+   ```
+5. Enable **Settings → Optional Specialists → Enable NOCA specialist** in Dracula. Every NOCA run still requires explicit human approval and supports mid-task feedback cards.
+
+> **No WSL2/Docker installed?** Dracula already uses `NVIDIA_API_KEY` directly from `.env` via `https://integrate.api.nvidia.com/v1` for multi-step desktop chains with zero extra downloads.
+

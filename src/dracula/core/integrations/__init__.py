@@ -11,12 +11,14 @@ from .models import (
     SpecialistResult,
     SpecialistStatus,
 )
+from .noca import NocaAdapter
 from .router import build_specialist_request, classify_route, dispatch_specialist
 from .ufo2 import UFO2Adapter
 
 __all__ = [
     "BrowserUseAdapter",
     "Engine",
+    "NocaAdapter",
     "RouteDecision",
     "SpecialistEvidence",
     "SpecialistRequest",

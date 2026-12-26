@@ -87,7 +87,7 @@ log = logging.getLogger(__name__)
 HOTKEYS = host.HOTKEYS
 _SETTINGS_KEYS = {"onboarding_complete", "assistant_name", "privacy_mode", "routing", "models", "voice",
                   "max_steps", "autonomy", "email", "mcp_servers", "custom_providers", "integrations",
-                  "theme", "persona", "response_style", "background", "advanced"}
+                  "theme", "persona", "response_style", "background", "advanced", "specialists"}
 
 
 def allowed_origins(port: int = PORT) -> set[str]:
@@ -138,7 +138,13 @@ def validate_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
     for key, value in patch.items():
         if key not in _SETTINGS_KEYS:
             raise ValueError(f"unknown setting: {key}")
-        if key == "privacy_mode":
+        if key == "specialists":
+            if not isinstance(value, dict) or not set(value) <= {"browser_use", "ufo2", "noca"}:
+                raise ValueError("invalid specialists settings")
+            if not all(isinstance(v, bool) for v in value.values()):
+                raise ValueError("specialists values must be true or false")
+            clean[key] = dict(value)
+        elif key == "privacy_mode":
             if value not in ("local", "hybrid", "cloud"):
                 raise ValueError("privacy_mode must be local, hybrid or cloud")
         elif key == "routing":
@@ -1154,11 +1160,12 @@ class Hub:
         }
 
     async def specialists_status(self) -> dict[str, Any]:
-        """Availability of optional isolated specialist workers (Browser Use & UFO²)."""
-        from .core.integrations import BrowserUseAdapter, UFO2Adapter
+        """Availability of optional isolated specialist workers (Browser Use, UFO², NOCA)."""
+        from .core.integrations import BrowserUseAdapter, NocaAdapter, UFO2Adapter
 
         bu = BrowserUseAdapter()
         ufo = UFO2Adapter()
+        noca = NocaAdapter()
         bu_installed = bu.worker_python.is_file()
         ufo_installed = host.IS_WINDOWS and ufo.worker_python.is_file()
         bu_health = await bu.health_check() if bu_installed else {
@@ -1168,9 +1175,13 @@ class Hub:
             "available": False, "engine": "ufo2",
             "detail": "Not installed" if host.IS_WINDOWS else "Windows-only",
         }
+        noca_health = await noca.health_check() if host.IS_WINDOWS else {
+            "available": False, "engine": "noca", "detail": "Windows-only",
+        }
         return {
             "browser_use": {"installed": bu_installed, **bu_health},
             "ufo2": {"installed": ufo_installed, **ufo_health},
+            "noca": {"installed": bool(noca_health.get("available")), **noca_health},
         }
 
     async def browser_status(self) -> dict[str, Any]:

@@ -32,6 +32,7 @@ export interface Settings {
   email: { address: string; imap_host: string; imap_port: number; smtp_host: string; smtp_port: number };
   mcp_servers: Record<string, McpServerConfig | null>;
   custom_providers: Record<string, { label: string; base_url: string; needs_key?: boolean } | null>;
+  specialists?: { browser_use?: boolean; ufo2?: boolean; noca?: boolean };
 }
 
 export type McpServerConfig =
@@ -61,7 +62,7 @@ export interface BrowserOnboarding {
   pairing_in_progress: boolean;
 }
 
-export type Engine = 'dracula_tools' | 'browser_use' | 'ufo2';
+export type Engine = 'dracula_tools' | 'browser_use' | 'ufo2' | 'noca';
 
 export interface SpecialistStatusItem {
   installed: boolean;
@@ -82,7 +83,7 @@ export interface Integrations {
   vault: string[];
   speech?: { stt: SpeechEngine[]; tts: SpeechEngine[] };
   browser?: BrowserOnboarding;
-  specialists?: { browser_use: SpecialistStatusItem; ufo2: SpecialistStatusItem };
+  specialists?: { browser_use: SpecialistStatusItem; ufo2: SpecialistStatusItem; noca?: SpecialistStatusItem };
 }
 
 export interface ProviderStatus {

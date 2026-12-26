@@ -81,7 +81,7 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         base_url: "https://integrate.api.nvidia.com/v1",
         local: false,
         needs_key: true,
-        default_model: "meta/llama-3.3-70b-instruct",
+        default_model: "nvidia/nemotron-3.5-lightning-30b-a3b",
         key_help: "build.nvidia.com -> API key (nvapi-...)",
     },
     ProviderSpec {
